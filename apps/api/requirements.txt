@@ -10,7 +10,7 @@ anthropic==0.125.0
 openai==2.54.0
 litellm==1.103.2
 python-dotenv==1.2.4
-httpx==0.28.1
+httpx==0.29.0
 boto3==1.44.9  # S3-compatible verified audit archives (#2331)
 brotli==1.2.1
 cryptography>=50.0.2,<51
