@@ -53,7 +53,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "@vitest/coverage-v8": "^4.1.11",
     "@vitest/ui": "^4.1.11",
-    "autoprefixer": "^10.4.20",
+    "autoprefixer": "^10.7.0",
     "dotenv": "^16.6.1",
     "eslint": "^8",
     "eslint-config-next": "15.5.29",
