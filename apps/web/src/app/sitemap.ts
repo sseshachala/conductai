@@ -6,6 +6,7 @@ const staticRoutes: Array<{ path: string; priority: number; changeFrequency: "da
   { path: "/", priority: 1.0, changeFrequency: "weekly" },
   { path: "/guard", priority: 0.9, changeFrequency: "weekly" },
   { path: "/solutions", priority: 0.8, changeFrequency: "monthly" },
+  { path: "/solutions/ai-agent-security", priority: 0.8, changeFrequency: "monthly" },
   { path: "/solutions/engineering-leaders", priority: 0.8, changeFrequency: "monthly" },
   { path: "/solutions/security-compliance", priority: 0.8, changeFrequency: "monthly" },
   { path: "/registry", priority: 0.8, changeFrequency: "weekly" },

@@ -22,7 +22,7 @@ export default function BookDemoPage() {
         </p>
         <div className="flex flex-wrap justify-center gap-3 mb-6">
           <a
-            href="mailto:sales@conductai.ai?subject=Conduct%20Demo%20Request"
+            href="mailto:hello@conductai.ai?subject=Conduct%20Demo%20Request"
             className="inline-block rounded-xl bg-stone-900 text-white px-7 py-3.5 text-sm font-semibold hover:bg-stone-700 transition-colors"
           >
             Email us to schedule
@@ -35,7 +35,7 @@ export default function BookDemoPage() {
           </Link>
         </div>
         <p className="mt-8 text-sm text-stone-400">
-          Prefer chat? sales@conductai.ai
+          Prefer chat? hello@conductai.ai
         </p>
       </main>
     </div>

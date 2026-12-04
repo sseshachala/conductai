@@ -11,8 +11,8 @@ export default function HomePage() {
   return (
     <>
       <HeroSection />
-      <ProblemSection />
       <CoreLoopSection />
+      <ProblemSection />
       <ConsequentialActionsSection />
       <OnePolicySection />
       <NativeControlsSection />
@@ -32,39 +32,28 @@ function HeroSection() {
         {/* Left: copy */}
         <div>
           <p className="text-xs font-mono font-bold uppercase tracking-widest text-stone-400 mb-5 sm:mb-6">
-            Built for engineering teams.
+            AI Agent Security
           </p>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-stone-900 leading-[1.05] mb-5 sm:mb-6">
-            One policy across your AI agent stack.
+            Control what AI agents can do.
           </h1>
-          <p className="text-base sm:text-lg text-stone-500 leading-relaxed mb-4 sm:mb-5 max-w-xl">
-            Conduct Guard enforces runtime policy across any MCP-compatible AI agent, model gateway, and MCP tool — before consequential actions execute.
+          <p className="text-base sm:text-lg text-stone-500 leading-relaxed mb-7 sm:mb-8 max-w-xl">
+            Conduct Guard checks sensitive actions before they execute. Allow routine work, require approval for high-risk changes, and block unauthorized actions across supported tools.
           </p>
-          <p className="text-sm sm:text-base font-semibold text-stone-700 mb-7 sm:mb-8 max-w-xl">
-            Install in 10 minutes. Evidence for the CISO from day one.
-          </p>
-
-          {/* Verbs */}
-          <div className="flex items-center gap-2 sm:gap-3 mb-8 sm:mb-10 font-mono text-sm font-bold flex-wrap">
-            <span className="text-emerald-600">Allow.</span>
-            <span className="text-amber-500">Approve.</span>
-            <span className="text-red-600">Block.</span>
-            <span className="text-stone-600">Prove.</span>
-          </div>
 
           {/* CTAs */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
             <a
-              href="/discovery"
+              href="/guard"
               className="rounded-xl bg-stone-900 text-white px-7 py-3.5 text-base font-semibold hover:bg-stone-700 transition-colors text-center min-h-[48px] flex items-center justify-center"
             >
-              Start Agent Discovery — 14 days free
+              See Guard in Action
             </a>
             <a
-              href="/book-demo"
+              href="/solutions/ai-agent-security"
               className="rounded-xl border border-stone-200 text-stone-700 px-7 py-3.5 text-base font-semibold hover:bg-stone-50 transition-colors text-center min-h-[48px] flex items-center justify-center"
             >
-              Book a Demo
+              Scope a Security Pilot
             </a>
           </div>
           <a
@@ -77,12 +66,16 @@ function HeroSection() {
 
         {/* Right: Decision card — stacks below copy on mobile */}
         <div className="flex flex-col gap-4 mt-2 lg:mt-0">
+          <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-stone-400 -mb-2">
+            Example policy decision
+          </p>
           <DecisionCard
             agent="claude-code / deploy-agent"
             action="deploy_production"
             resource="payments-api"
             policy="production-change-v4"
             decision="APPROVE"
+            reason="Production deployments pause for human approval before they execute."
             showButtons
           />
           <AgentSurfaceStrip />
@@ -134,74 +127,77 @@ function ProblemSection() {
 
 /* ─── 3. Core loop ────────────────────────────────────────────────────── */
 
+// One deployment-agent scenario across all four outcomes. Illustrative data,
+// labelled as such on the page.
+const CORE_LOOP = [
+  {
+    word: "Allow.",
+    tag: "ALLOW",
+    action: "inspect · staging/payments-api",
+    line: "Routine inspection of staging runs immediately. No friction for compliant work.",
+  },
+  {
+    word: "Approve.",
+    tag: "REQUIRES APPROVAL",
+    action: "deploy_production · payments-api",
+    line: "The production deployment pauses until a human approves or rejects it.",
+  },
+  {
+    word: "Block.",
+    tag: "BLOCK",
+    action: "read_secret · prod/payments-api",
+    line: "Access to production secrets is stopped before the agent reaches them.",
+  },
+  {
+    word: "Prove.",
+    tag: "RECORDED",
+    action: "audit · hash-chained",
+    line: "Each decision is recorded with the matched policy and reason, plus the execution outcome where available.",
+  },
+]
+
+const CORE_LOOP_DOT: Record<string, string> = {
+  "Allow.": "bg-emerald-400",
+  "Approve.": "bg-amber-400",
+  "Block.": "bg-red-400",
+  "Prove.": "bg-stone-400",
+}
+const CORE_LOOP_VERB: Record<string, string> = {
+  "Allow.": "text-emerald-400",
+  "Approve.": "text-amber-400",
+  "Block.": "text-red-400",
+  "Prove.": "text-white",
+}
+
 function CoreLoopSection() {
-  const verbs = [
-    {
-      word: "Allow.",
-      colour: "text-emerald-600",
-      line: "Actions within policy proceed immediately. No friction for compliant work.",
-      decision: "ALLOW" as const,
-    },
-    {
-      word: "Approve.",
-      colour: "text-amber-500",
-      line: "Consequential actions pause for human review before they execute.",
-      decision: "APPROVE" as const,
-    },
-    {
-      word: "Block.",
-      colour: "text-red-600",
-      line: "Actions outside policy are stopped before they reach a model or tool.",
-      decision: "BLOCK" as const,
-    },
-    {
-      word: "Prove.",
-      colour: "text-stone-700",
-      line: "Every decision lands in a hash-chained audit trail. Integrity is verifiable.",
-      decision: null,
-    },
-  ]
-
-  const DOT: Record<string, string> = {
-    ALLOW: "bg-emerald-400",
-    APPROVE: "bg-amber-400",
-    BLOCK: "bg-red-400",
-    PROVE: "bg-stone-400",
-  }
-  const VERB_ON_DARK: Record<string, string> = {
-    "Allow.": "text-emerald-400",
-    "Approve.": "text-amber-400",
-    "Block.": "text-red-400",
-    "Prove.": "text-white",
-  }
-
   return (
     <section className="py-16 sm:py-24 px-4 sm:px-6 bg-stone-950">
       <div className="max-w-5xl mx-auto">
         <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white tracking-tight mb-4">
           Allow. Approve. Block. Prove.
         </h2>
-        <p className="text-stone-400 mb-10 sm:mb-14 max-w-2xl text-sm sm:text-base">
-          Four outcomes. Every agent action gets one. Runtime, not retrospective.
+        <p className="text-stone-400 mb-3 max-w-2xl text-sm sm:text-base">
+          One deployment agent, four outcomes. Guard decides at runtime, before the action executes.
         </p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
-          {verbs.map((v) => {
-            const key = v.decision ?? "PROVE"
-            return (
-              <div key={v.word} className="border border-stone-800 rounded-2xl bg-stone-900 p-5 sm:p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className={`inline-block w-2 h-2 rounded-full ${DOT[key]}`} />
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-stone-400">
-                    {v.decision ?? "Hash-chained"}
-                  </span>
-                </div>
-                <p className={`text-2xl sm:text-3xl font-black tracking-tight mb-3 ${VERB_ON_DARK[v.word]}`}>
-                  {v.word}
-                </p>
-                <p className="text-stone-400 text-sm leading-relaxed">{v.line}</p>
+        <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-stone-500 mb-10 sm:mb-14">
+          Example policy decisions · agent: claude-code / deploy-agent
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
+          {CORE_LOOP.map((v) => (
+            <div key={v.word} className="border border-stone-800 rounded-2xl bg-stone-900 p-5 sm:p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <span className={`inline-block w-2 h-2 rounded-full ${CORE_LOOP_DOT[v.word]}`} />
+                <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-stone-400">
+                  {v.tag}
+                </span>
               </div>
-            )
-          })}
+              <p className={`text-2xl sm:text-3xl font-black tracking-tight mb-3 ${CORE_LOOP_VERB[v.word]}`}>
+                {v.word}
+              </p>
+              <p className="font-mono text-[11px] text-stone-300 mb-2 break-words">{v.action}</p>
+              <p className="text-stone-400 text-sm leading-relaxed">{v.line}</p>
+            </div>
+          ))}
         </div>
       </div>
     </section>
@@ -312,7 +308,7 @@ function NativeControlsSection() {
       <div className="max-w-5xl mx-auto">
         <div className="text-center mb-10 sm:mb-14">
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-stone-900 tracking-tight mb-4">
-            One policy across your agent stack.
+            One policy across your AI agent stack.
           </h2>
           <p className="text-stone-500 leading-relaxed max-w-2xl mx-auto text-sm sm:text-base">
             Native platform controls stay in place. Conduct applies one policy and evidence model <em>across</em> the mix of agent tools your team actually runs.

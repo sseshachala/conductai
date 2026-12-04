@@ -137,6 +137,7 @@ function ProductDropdown() {
 function SolutionsDropdown() {
   return (
     <Dropdown label="Solutions" minWidth={240}>
+      <NavItem href="/solutions/ai-agent-security" title="AI Agent Security" desc="Four-week pilot to get one agent ready for production" />
       <NavItem href="/use-cases" title="Use cases" desc="Prove, kill, contain, answer, discover" />
       <div className="my-1 border-t border-stone-100" role="separator" />
       <div className="px-4 py-1.5">
@@ -234,6 +235,7 @@ function MarketingNav() {
               <MobileNavItem href="/mcp-gateway" label="MCP" />
             </MobileNavGroup>
             <MobileNavGroup label="Solutions">
+              <MobileNavItem href="/solutions/ai-agent-security" label="AI Agent Security" />
               <MobileNavItem href="/solutions/engineering-leaders" label="Engineering Agents" />
               <MobileNavItem href="/solutions/security-compliance" label="Security Teams" />
               <MobileNavItem href="/solutions/action-governance" label="Business Actions" />
@@ -320,6 +322,7 @@ function MarketingFooter() {
     {
       heading: "Solutions",
       links: [
+        ["AI Agent Security", "/solutions/ai-agent-security"],
         ["Use cases", "/use-cases"],
         ["Engineering Agents", "/solutions/engineering-leaders"],
         ["Security Teams", "/solutions/security-compliance"],
