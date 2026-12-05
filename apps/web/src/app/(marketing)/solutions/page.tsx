@@ -8,6 +8,12 @@ const SOLUTIONS = [
     featured: true,
   },
   {
+    href: "/solutions/ai-agent-security",
+    title: "AI agent security pilot",
+    desc: "Four weeks to map one agent's access, agree which actions run, need approval, or are blocked, and validate Guard's decisions in staging.",
+    featured: false,
+  },
+  {
     href: "/solutions/security-compliance",
     title: "Security and compliance",
     desc: "SHA-256 hash-chained audit log, PII screening, credential leak detection. Everything a SOC2 auditor or CISO needs without a custom integration.",
