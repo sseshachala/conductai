@@ -82,7 +82,8 @@ def test_mcp_findings_exclude_names_values_endpoints_and_paths(local_home):
 )
 def test_loopback_and_tls_are_not_remote_plaintext_findings(local_home, endpoint):
     write_json("cursor", {"mcpServers": {"example": {"url": endpoint}}})
-    assert not scan().findings
+    # A remote HTTPS endpoint with no declared authentication is MCP-003, not MCP-002.
+    assert Rule.INSECURE_TRANSPORT not in {finding.rule_id for finding in scan().findings}
 
 
 @pytest.mark.parametrize(
@@ -245,8 +246,11 @@ def test_project_is_explicit_and_does_not_implicitly_scan_cwd(local_home, monkey
     monkeypatch.chdir(project)
     assert not scan().findings
     report = scan(project)
-    assert {finding.rule_id for finding in report.findings} == {Rule.INSECURE_TRANSPORT}
-    assert report.findings[0].scope == "project"
+    assert {finding.rule_id for finding in report.findings} == {
+        Rule.INSECURE_TRANSPORT,
+        Rule.REMOTE_WITHOUT_DECLARED_AUTH,
+    }
+    assert {finding.scope for finding in report.findings} == {"project"}
     assert CANARY not in json.dumps(report.to_dict())
 
 

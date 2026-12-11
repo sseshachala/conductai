@@ -26,8 +26,14 @@ Existing startup, auto-update, environment migration and authenticated telemetry
 | --- | --- | --- |
 | MCP-001 | Literal credentials in known MCP environment/header fields, credential arguments, URL user information or secret query fields | Use a supported secret reference/store and rotate credentials if shared or committed |
 | MCP-002 | HTTP remote endpoint; loopback endpoints are excluded | Use authenticated HTTPS; endpoint authentication is not tested by this scan |
+| MCP-003 (low, unreleased) | `url`/`serverUrl` endpoint other than loopback with no declared authentication (no header/env reference, credential command or literal) | Configure a referenced header/token, or confirm the client completes OAuth; OAuth and server-side access control are not visible in configuration |
+| MCP-004 (medium, unreleased) | `npx`, `bunx`, `uvx` or `pipx` runs a package without an exact version (including `@latest`) | Pin a reviewed version; container image tags and lockfiles are not assessed |
+| MCP-005 (medium, unreleased) | Launch through inline code: POSIX shell `-c` or `cmd /c` text that chains, pipes, redirects or substitutes; PowerShell `-Command`/`-EncodedCommand`; interpreter eval (`python -c`, `node -e`, `deno eval`, …) before any script operand. Plain wrappers such as `cmd /c npx pkg` are not flagged | Launch a reviewed executable or script file with explicit arguments |
+| MCP-006 (high, unreleased) | Literal `NODE_TLS_REJECT_UNAUTHORIZED=0` or `PYTHONHTTPSVERIFY=0` in the entry `env`, or explicit insecure TLS options such as `--insecure` | Remove the override and trust the required CA through a supported bundle setting; inherited shell settings are not visible |
 | AGENT-001 | Codex combines `danger-full-access` sandbox mode with `never` approval policy | Review sandbox/approval settings and runtime overrides |
 | AGENT-002 | Claude Code default mode is `bypassPermissions` | Review the default permission mode and allowlist |
+
+MCP-003 to MCP-006 skip disabled entries, Conduct-managed bridge entries and entries reported as invalid; environment references (`${VAR}`, `$VAR`, `%VAR%`) are not evaluated. Every MCP finding carries `mcp_server_id` (the matching `mcp_servers[].id`); MCP-003 to MCP-006 also carry `evidence` (fixed vocabulary only, for example `{"inline_code": "encoded_command"}` or `{"launcher": "npx", "package_version_pinned": false}`) and a `limitation`. Names, commands, arguments, hosts, paths and environment names or values are never included.
 
 These are configuration checks, not a comprehensive vulnerability assessment. Disabled/shadowed references can still contain stored credentials; findings refer to the inspected source and do not imply that a reference is active. Profiles, runtime flags, nested project entries, effective tool permissions and actual enforcement remain unverified. No score or protection percentage is inferred.
 

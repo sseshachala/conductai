@@ -3,7 +3,7 @@
 from enum import Enum
 
 SCHEMA_VERSION = 1
-RULESET_VERSION = "2026-12-10.1"
+RULESET_VERSION = "2026-12-11.1"
 MAX_SERVERS_PER_SOURCE = 100
 EXIT_SUCCESS = 0
 EXIT_INCOMPLETE = 2
@@ -19,6 +19,7 @@ class ScanStatus(str, Enum):
 class Severity(str, Enum):
     HIGH = "high"
     MEDIUM = "medium"
+    LOW = "low"
 
 
 class IssueCode(str, Enum):
@@ -35,6 +36,11 @@ class IssueCode(str, Enum):
 class Rule(str, Enum):
     INLINE_CREDENTIAL = "MCP-001"
     INSECURE_TRANSPORT = "MCP-002"
+    # MCP configuration checks (#2693); details live in mcp_config_constants.
+    REMOTE_WITHOUT_DECLARED_AUTH = "MCP-003"
+    UNPINNED_PACKAGE = "MCP-004"
+    INLINE_CODE_LAUNCHER = "MCP-005"
+    TLS_VERIFICATION_DISABLED = "MCP-006"
     UNRESTRICTED_CODEX = "AGENT-001"
     BYPASSED_APPROVAL = "AGENT-002"
 
