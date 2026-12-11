@@ -78,7 +78,9 @@ class ToolAdapter:
 
     def root(self):
         default = Path.home().joinpath(*self.home_parts)
-        return Path(os.environ.get(self.home_env, str(default))).expanduser() if self.home_env else default
+        # A blank override would otherwise resolve to the current directory.
+        override = os.environ.get(self.home_env, "") if self.home_env else ""
+        return Path(override).expanduser() if override.strip() else default
 
     def mcp_sources(self, project=None):
         root = self.root()

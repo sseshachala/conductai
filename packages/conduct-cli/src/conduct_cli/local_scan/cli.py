@@ -86,10 +86,37 @@ def _text(report: ScanReport) -> str:
         "ConductAI local scan",
         "",
         f"Status: {report.status.value}",
-        f"Agent configurations detected: {len(report.subjects)}",
+        f"Agent configuration locations detected: {len(report.subjects)}",
         f"Findings: {len(report.findings)}",
         "",
     ]
+    if report.subjects:
+        lines.append("Configuration evidence:")
+        for subject in report.subjects:
+            lines.append(
+                f"  {subject.framework}: {subject.configuration_status.value}; "
+                f"runtime: {subject.runtime_status.replace('_', ' ')}; "
+                f"version: {subject.version_status.replace('_', ' ')}"
+            )
+            if subject.home_variable:
+                lines.append(f"    home: set by {subject.home_variable}")
+            lines.extend(
+                f"    {surface.surface}: installation "
+                f"{surface.installation_status.value.replace('_', ' ')}; "
+                f"running {surface.runtime_status.replace('_', ' ')}"
+                for surface in subject.surfaces
+            )
+            if subject.cross_scope_duplicate_server_count:
+                lines.append(
+                    "    MCP names defined in more than one scope: "
+                    f"{subject.cross_scope_duplicate_server_count} "
+                    f"(documented precedence: {' > '.join(subject.documented_precedence)})"
+                )
+            lines.extend(
+                f"    {source.scope} / {source.source}: {source.status.value}"
+                for source in subject.configuration_sources
+            )
+        lines.append("")
     for finding in report.findings:
         location = (
             f"{subjects[finding.subject_id]} / {finding.scope} / {finding.source}"

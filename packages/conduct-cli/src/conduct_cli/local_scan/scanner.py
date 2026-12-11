@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
 from uuid import uuid4
 
 from conduct_cli.config_documents import read_document
@@ -13,11 +14,14 @@ from .constants import (
     MAX_SERVERS_PER_SOURCE,
     RULE_DETAILS,
     SOURCE_SIBLING_LABEL,
+    ConfigurationStatus,
     IssueCode,
     Rule,
     ScanStatus,
+    SourceStatus,
 )
-from .models import Finding, ScanIssue, ScanReport, Subject
+from .discovery import count_cross_scope_duplicates, describe
+from .models import ConfigurationSource, Finding, ScanIssue, ScanReport, Subject
 from .rules import agent_rules, server_rules
 
 
@@ -50,8 +54,13 @@ def _add_findings(
 
 
 def _scan_document(
-    report: ScanReport, subject: Subject, source: ConfigSource, label: str
-) -> None:
+    report: ScanReport,
+    subject: Subject,
+    source: ConfigSource,
+    label: str,
+    names: set[str],
+) -> SourceStatus:
+    issue_count = len(report.issues)
     document = read_document(source.path)
     subject.configuration_count += 1
     _add_findings(
@@ -62,15 +71,16 @@ def _scan_document(
         report.issues.append(
             ScanIssue(IssueCode.INVALID_SERVER_MAP, subject.id, label, source.scope)
         )
-        return
+        return SourceStatus.INVALID
     if len(servers) > MAX_SERVERS_PER_SOURCE:
         report.issues.append(
             ScanIssue(IssueCode.SERVER_LIMIT_EXCEEDED, subject.id, label, source.scope)
         )
-    for index, entry in enumerate(servers.values(), start=1):
+    for index, (name, entry) in enumerate(servers.items(), start=1):
         if index > MAX_SERVERS_PER_SOURCE:
             break
         subject.mcp_server_count += 1
+        names.add(str(name))
         if not isinstance(entry, dict):
             report.issues.append(
                 ScanIssue(
@@ -89,13 +99,33 @@ def _scan_document(
             )
             continue
         _add_findings(report, rules, subject, label, source.scope, index)
+    # Entry-level problems leave the rest of the source assessed, but not all of it.
+    return (
+        SourceStatus.PARTIAL
+        if len(report.issues) > issue_count
+        else SourceStatus.PARSED
+    )
 
 
 def _scan_tool(
     report: ScanReport, tool: str, adapter: ToolAdapter, project: Path | None
 ) -> None:
     subject = Subject(f"agent-{len(report.subjects) + 1}", tool)
+    describe(subject, tool, adapter)
     detected = adapter.root().exists()
+    if sys.platform not in adapter.platforms:
+        if detected:
+            subject.configuration_status = ConfigurationStatus.INCOMPLETE
+            report.subjects.append(subject)
+        report.issues.append(
+            ScanIssue(
+                IssueCode.UNSUPPORTED_PLATFORM,
+                subject.id if detected else tool,
+                "tool configuration",
+                "user",
+            )
+        )
+        return
     try:
         sources = adapter.mcp_sources(project)
     except ValueError:
@@ -109,6 +139,11 @@ def _scan_tool(
                 "project",
             )
         )
+        for anchor, filename, scope, _ in adapter.sources:
+            if anchor == "project":
+                subject.configuration_sources.append(
+                    ConfigurationSource(filename, scope, SourceStatus.OUTSIDE_SCOPE)
+                )
         detected = True
     descriptors = [
         descriptor
@@ -119,9 +154,12 @@ def _scan_tool(
         descriptors = [
             descriptor for descriptor in adapter.sources if descriptor[0] != "project"
         ]
+    names_by_source: list[set[str]] = []
     for descriptor, source in zip(descriptors, sources):
         anchor, filename, _, _ = descriptor
         label = SOURCE_SIBLING_LABEL if anchor == "root-sibling" else filename
+        evidence = ConfigurationSource(label, source.scope)
+        subject.configuration_sources.append(evidence)
         try:
             # lstat recognises broken symlinks as unreadable rather than absent/clean.
             try:
@@ -141,19 +179,38 @@ def _scan_tool(
                     boundary.resolve(strict=True)
                 )
             except ValueError:
+                evidence.status = SourceStatus.OUTSIDE_SCOPE
                 report.issues.append(
                     ScanIssue(
                         IssueCode.PATH_OUTSIDE_SCOPE, subject.id, label, source.scope
                     )
                 )
                 continue
-            _scan_document(report, subject, source, label)
-        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            names: set[str] = set()
+            evidence.status = _scan_document(report, subject, source, label, names)
+            names_by_source.append(names)
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as error:
             detected = True
+            # Access failures are unreadable; parse, encoding, shape and size failures are invalid.
+            evidence.status = (
+                SourceStatus.UNREADABLE
+                if isinstance(error, OSError)
+                else SourceStatus.INVALID
+            )
             report.issues.append(
                 ScanIssue(IssueCode.CONFIG_UNREADABLE, subject.id, label, source.scope)
             )
+    subject.cross_scope_duplicate_server_count = count_cross_scope_duplicates(
+        names_by_source
+    )
     if detected:
+        if any(
+            source.status not in (SourceStatus.MISSING, SourceStatus.PARSED)
+            for source in subject.configuration_sources
+        ):
+            subject.configuration_status = ConfigurationStatus.INCOMPLETE
+        elif subject.configuration_count:
+            subject.configuration_status = ConfigurationStatus.DETECTED
         report.subjects.append(subject)
 
 

@@ -37,6 +37,41 @@ Exit `0` means the inspected scan completed, including when findings exist. `--f
 
 Reports carry `schema_version`, `ruleset_version`, a random `scan_id`, timestamps, explicit scope/completeness, scan-scoped subjects, findings, safe issue codes, limitations and protection guidance. Every subject has `protection_status: unverified`. `account_linked` is false and `installation_id` is null.
 
+### Discovery evidence (unreleased)
+
+Each reported subject keeps three kinds of evidence separate: configuration, installation and runtime.
+
+**Configuration.** `configuration_status` is `detected`, `root_only` or `incomplete`. A tool directory alone is `root_only`; a parsed configuration is `detected`; a rejected, partial, invalid or unreadable selected source makes the subject `incomplete` and the scan `partial`. Per-source `configuration_sources` carry only catalog-relative labels, scope and a status:
+
+| Source status | Meaning |
+| --- | --- |
+| `missing` | Optional file absent; not a claim that the client is uninstalled |
+| `parsed` | Read and assessed |
+| `partial` | Read, but some MCP entries were invalid or over the per-source bound |
+| `invalid` | Malformed JSON/TOML, non-UTF-8, non-object, oversized, or an invalid server map |
+| `unreadable` | Access failure such as permission denied or a broken link |
+| `outside_scope` | Resolved outside the tool home or selected project; not read |
+
+**Homes.** `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME` replace the default home when set to a non-blank value; a blank value falls back to the default rather than the current directory. `home_location` is `default` or `environment`, and `home_variable` names the variable, never its path value.
+
+**Installation.** `surfaces` lists each catalog client surface for the subject. The surface id (`claude-code`, `codex-cli`, `codex-desktop`, `cursor`, `windsurf`, `copilot-cli`) is the stable, non-identifying runtime key: it is the same on every machine and carries no path, user or device data. `installation_status` is `found`, `not_found` or `not_assessed`, based only on executable presence on `PATH` (`claude`, `codex`, `cursor`, `windsurf`, `copilot`) and, on macOS, `Codex.app`, `Cursor.app` or `Windsurf.app` in `/Applications` or `~/Applications`. Nothing is executed or opened, and no path is reported. Codex CLI and Desktop share one configuration subject, but each surface has its own installation evidence; the shared configuration is never attributed to either one. A probe that cannot run is `not_assessed`, not `not_found`. An installed client without a configuration home is not reported as a subject.
+
+**Runtime and version.** `runtime_status`, `version_status` and `effective_configuration_status` remain `not_assessed`. The scanner never runs a binary to read its version and never enumerates processes.
+
+**Precedence.** `documented_precedence` lists the vendor-documented MCP scope order, highest first (for example `project > user > legacy-user` for Claude Code). `cross_scope_duplicate_server_count` counts MCP names defined in more than one inspected scope, without reporting the names. Neither field is the client's effective merged configuration: project trust, runtime flags and Claude Code local-scope entries in `~/.claude.json` are not assessed.
+
+**Authorization.** A server labelled `conduct` or any other name never changes `protection_status`, which is always `unverified`. Installation presence does not imply configuration, a running session or enforcement.
+
+| Client | Platforms | Homes | Scopes read |
+| --- | --- | --- | --- |
+| Claude Code | macOS, Linux, Windows | `~/.claude` or `CLAUDE_CONFIG_DIR` | `settings.json` (legacy-user), sibling `.json` (user), `.mcp.json` (project) |
+| Codex CLI / Desktop | macOS, Linux, Windows | `~/.codex` or `CODEX_HOME` | `config.toml` (user), `.codex/config.toml` (project) |
+| Cursor | macOS, Linux, Windows | `~/.cursor` | `mcp.json` (user), `.cursor/mcp.json` (project) |
+
+Other operating systems produce `unsupported_platform` and partial coverage without parsing. Client versions are not assessed, so no version is claimed as supported or unsupported.
+
+Subject IDs (`agent-N`) remain scan-scoped references and are not installation identities. These evidence fields are additive; consumers must ignore unknown fields and preserve explicit unknown/not-assessed states. Durable, consent-bound installation identity remains with the opt-in sync story ([E03-S05](https://github.com/sseshachala/conductai/issues/2697)).
+
 The command does not read Conduct login state, derive a fingerprint, generate a persistent installation ID, save scan history or upload data. A new random scan ID is generated each time; it cannot correlate a person across machines. A user can explicitly save JSON through shell redirection. Local reports remain user-controlled files and are not promoted to authoritative server evidence.
 
 ## Connecting a user later
