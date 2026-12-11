@@ -1,0 +1,107 @@
+"""Versioned local-scan vocabulary, bounds and user-safe rule descriptions."""
+
+from enum import Enum
+
+SCHEMA_VERSION = 1
+RULESET_VERSION = "2026-12-10.1"
+MAX_SERVERS_PER_SOURCE = 100
+EXIT_SUCCESS = 0
+EXIT_INCOMPLETE = 2
+EXIT_FINDINGS = 1
+
+
+class ScanStatus(str, Enum):
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
+class Severity(str, Enum):
+    HIGH = "high"
+    MEDIUM = "medium"
+
+
+class IssueCode(str, Enum):
+    CONFIG_UNREADABLE = "config_unreadable"
+    PATH_OUTSIDE_SCOPE = "path_outside_scope"
+    PROJECT_UNAVAILABLE = "project_unavailable"
+    INVALID_SERVER_MAP = "invalid_server_map"
+    INVALID_SERVER_ENTRY = "invalid_server_entry"
+    SERVER_LIMIT_EXCEEDED = "server_limit_exceeded"
+    SCAN_FAILED = "scan_failed"
+
+
+class Rule(str, Enum):
+    INLINE_CREDENTIAL = "MCP-001"
+    INSECURE_TRANSPORT = "MCP-002"
+    UNRESTRICTED_CODEX = "AGENT-001"
+    BYPASSED_APPROVAL = "AGENT-002"
+
+
+RULE_DETAILS = {
+    Rule.INLINE_CREDENTIAL: (
+        Severity.HIGH,
+        "Credential stored directly in MCP configuration",
+        (
+            "Move the credential to a supported environment reference or credential store. "
+            "Rotate it if the configuration has been shared or committed."
+        ),
+    ),
+    Rule.INSECURE_TRANSPORT: (
+        Severity.HIGH,
+        "Remote MCP endpoint uses unencrypted HTTP",
+        (
+            "Use an HTTPS endpoint with verified authentication. "
+            "This scan does not contact the endpoint or verify its authentication."
+        ),
+    ),
+    Rule.UNRESTRICTED_CODEX: (
+        Severity.HIGH,
+        "Codex is configured without sandboxing or human approval",
+        (
+            "Use a restricted sandbox and an approval policy appropriate to the project. "
+            "Review effective runtime settings before running an agent."
+        ),
+    ),
+    Rule.BYPASSED_APPROVAL: (
+        Severity.MEDIUM,
+        "Claude Code default mode bypasses permission prompts",
+        (
+            "Remove the bypassPermissions default and review the tool permission allowlist. "
+            "Runtime overrides are outside this scan's scope."
+        ),
+    ),
+}
+
+SECRET_FIELD_PARTS = frozenset({"token", "secret", "password", "passwd", "credential"})
+SECRET_REFERENCE_FIELDS = frozenset({"bearer_token_env_var", "env_http_headers"})
+SECRET_FIELD_NAMES = frozenset(
+    {"authorization", "apikey", "privatekey", "accesskey", "clientsecret"}
+)
+PLACEHOLDER_PATTERN = r"(?:\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)"
+HTTP_SCHEME = "http"
+REMOTE_SCHEMES = frozenset({"http", "https"})
+LOCAL_HOSTS = frozenset({"localhost", "localhost."})
+PROTECTION_UNVERIFIED = "unverified"
+UNRESTRICTED_SANDBOX = "danger-full-access"
+NO_APPROVAL_POLICY = "never"
+BYPASS_PERMISSION_MODE = "bypassPermissions"
+SOURCE_SIBLING_LABEL = ".json beside configured tool root"
+
+LIMITATIONS = (
+    "Only supported configuration files are inspected; running processes and sessions are not inspected.",
+    "MCP commands are never executed; endpoints, tool capabilities and authentication are not verified.",
+    "No findings does not mean secure. Runtime overrides, effective permissions and enforcement are unverified.",
+    "Only explicitly selected project files are inspected; nested project entries are not traversed.",
+    "Reports remain local and anonymous. No account, device fingerprint, telemetry or upload is created.",
+)
+
+LOGIN_COMMAND = "conduct login --no-sync"
+WORKSPACE_COMMAND = "conduct switch"
+POLICY_PREVIEW_COMMAND = "conduct guard sync --dry-run"
+TOOL_SETUP_COMMAND = "conduct guard tool setup --tool {tool}"
+TOOL_VERIFY_COMMAND = "conduct guard tool verify --tool {tool}"
+
+EVENT_STARTED = "local_scan_started"
+EVENT_COMPLETED = "local_scan_completed"
+EVENT_FAILED = "local_scan_failed"

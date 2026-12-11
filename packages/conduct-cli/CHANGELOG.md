@@ -8,8 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Added
 
+- `conduct scan`: account-free, network-free configuration assessment for Claude Code,
+  Codex, Cursor, Windsurf and Copilot CLI using the existing tool catalog adapters.
+  Text and versioned JSON reports include remediation for inline MCP credentials,
+  remote HTTP endpoints and selected unsafe approval/sandbox settings.
+- Explicit project scope, partial/failed coverage, redacted diagnostics and
+  `--fail-on-findings` for CI. Scanning does not execute configured commands,
+  read Conduct account credentials, change configuration or create a device fingerprint.
+- Optional guidance for the existing login, workspace review and tool protection
+  commands. Report upload/account adoption and installed-enforcement proof remain separate work.
 - `conduct audit verify` checks signed chain-head checkpoints (export trailer, `--checkpoint`, `--keys`, `--require-checkpoint`) and fails when an export ends before the checkpoint head, which detects tail truncation (#2524). New dependency: `cryptography>=41`.
 - `conduct audit feed --token-file PATH` (or `CONDUCT_FEED_TOKEN`): authenticate the SIEM feed with a
   workspace-owned, read-only feed token instead of a person's login, so the feed survives staff changes.
