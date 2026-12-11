@@ -4,7 +4,7 @@ import type { Project } from "./types"
 // ── Breadcrumb logic ──────────────────────────────────────────────────────────
 
 export function getBreadcrumbs(pathname: string, projects: Project[]): string[] {
-  if (pathname.startsWith('/dashboard')) return ['Dashboard']
+  if (pathname.startsWith('/dashboard')) return ['Overview']
   if (pathname.startsWith('/theguard/inbox')) return ['Guard', 'Inbox']
   if (pathname.startsWith('/theguard/spend')) return ['Guard', 'Spend']
   if (pathname.startsWith('/theguard/policies')) return ['Guard', 'Controls', 'Policies']
@@ -49,7 +49,7 @@ export const PALETTE_COMMANDS = [
   { group: "BUILD", label: "Projects", href: "/projects", icon: "Grid" as const },
   { group: "BUILD", label: "Workflows", href: "/workflows", icon: "Flow" as const },
   { group: "BUILD", label: "Registry", href: "/packs", icon: "Store" as const },
-  { group: "OBSERVE", label: "Dashboard", href: "/dashboard", icon: "Spark" as const },
+  { group: "OBSERVE", label: "Overview", href: "/dashboard", icon: "Spark" as const },
   { group: "OBSERVE", label: "Runs", href: "/runs", icon: "Pulse" as const },
   { group: "GOVERN", label: "Runtime Governance", href: "/governance", icon: "Shield" as const },
   { group: "ASK", label: "Lens", href: "/lens", icon: "Spark" as const },
@@ -59,5 +59,5 @@ export const PALETTE_COMMANDS = [
   { group: "CONNECT", label: "Agent ID", href: "/agent-identity", icon: "Lock" as const },
   { group: "CONNECT", label: "MCP Registry", href: "/integrations", icon: "Plug" as const },
   { group: "CONNECT", label: "Gateways", href: "/proxy/gateway-profiles", icon: "Plug" as const },
-  { group: "WORKSPACE", label: "Settings · Vault", href: "/settings", icon: "Gear" as const },
+  { group: "WORKSPACE", label: "Settings", href: "/settings", icon: "Gear" as const },
 ]
