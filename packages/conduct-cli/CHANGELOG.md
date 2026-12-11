@@ -8,6 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
+### Changed
+- Ruleset `2026-12-11.1` adds MCP-003 to MCP-006 and PERM-001 to PERM-004, and the new `low` severity. Pipelines using `conduct scan --fail-on-findings` may now exit 1 on configurations that previously passed. JSON output changes are additive; `schema_version` stays 1.
+
 ### Added
 - `conduct scan` reports per-subject configuration, installation and runtime evidence separately: per-source status (`missing`, `parsed`, `partial`, `invalid`, `unreadable`, `outside_scope`), custom-home origin, per-surface installation presence (Codex CLI and Desktop reported separately), documented scope precedence and a count of MCP names defined in more than one scope. Runtime, version and effective configuration remain `not_assessed` (#2691).
 - `conduct scan` adds an `mcp_servers` inventory and a matching text section: one record per configured MCP reference with a stable pseudonymous ID, client, scope, transport, launcher/endpoint shape, authentication evidence kind, declared tool allow/deny settings, disabled state and documented precedence override. Names, commands, hosts, paths and values are withheld; servers are never started or contacted, so offered tools remain `not_assessed`. Malformed tool permission fields are reported as invalid entries (#2692).
