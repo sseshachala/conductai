@@ -4,7 +4,7 @@
   "workspaces": ["apps/web"],
   "devDependencies": {
     "@clerk/shared": "^4.48.0",
-    "turbo": "^2.5.0"
+    "turbo": "^2.11.13"
   },
   "overrides": {
     "next": {
