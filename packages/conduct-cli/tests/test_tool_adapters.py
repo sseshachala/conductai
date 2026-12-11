@@ -147,7 +147,7 @@ def test_sync_removes_its_own_old_claude_user_entry_but_not_custom_ones(isolated
     claude_root = ADAPTERS["claude-code"].root()
     claude_root.mkdir(parents=True)
     source = next(s for s in ADAPTERS["claude-code"].mcp_sources() if s.scope == "user")
-    old = {"command": "npx", "args": ["-y", "mcp-remote", "https://test.invalid/mcp", "--header", "Authorization: Bearer old"]}
+    old = {"command": "npx", "args": ["-y", "mcp-remote", "https://test.invalid/mcp", "--header", "Authorization: Bearer cond_agt_old_fixture"]}
     source.path.write_text(json.dumps({source.key: {"conduct": old, "thirdparty": {"command": "x"}}}))
     servers = _sync_with_project(isolated, monkeypatch, {"type": "http", "url": "https://test.invalid/mcp"})
     assert servers("claude-code") == {"thirdparty": {"command": "x"}}

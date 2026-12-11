@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 from conduct_cli.deployment import api_url as configured_api, is_hosted_mcp_move, resolve
 from conduct_cli.tool_adapters import ADAPTERS, CONDUCT_MCP_KEY, LEGACY_MCP_KEYS
+from conduct_cli.mcp_client_config import entry_endpoint, managed_entry
 
 from . import instructions as _guard_instructions
 from . import shared as _guard_shared
@@ -48,9 +49,8 @@ def _register_mcp(workspace_id: str, agent_token: str, api_url: str, dry_run: bo
     since the retired `conductguard-mcp` binary no longer exists. Native
     Python bridge tracked in #1229 for enterprise SBOM ask.
 
-    The Bearer token is embedded in the args list because mcp-remote needs
-    it to authenticate against the remote /mcp endpoint. This is the same
-    token guard sync writes to ~/.conduct/config.json — treat as sensitive.
+    Authentication is read from the current private Conduct sign-in by a
+    destination-bound credential command; no token is embedded in client files.
     """
     import shutil
     selected = _deployment(api_url)
@@ -58,15 +58,7 @@ def _register_mcp(workspace_id: str, agent_token: str, api_url: str, dry_run: bo
     if dry_run:
         print(f"  Would register Conduct MCP at {_mcp_url}; no files written")
         return
-    servers: dict[str, dict] = {
-        "conduct": {
-            "command": "npx",
-            "args": [
-                "-y", "mcp-remote", _mcp_url,
-                "--header", f"Authorization: Bearer {agent_token}",
-            ],
-        },
-    }
+    servers: dict[str, dict] = {CONDUCT_MCP_KEY: managed_entry(_mcp_url)}
     # Register agent-booster only if the binary is available
     if shutil.which("booster"):
         servers["agent-booster"] = {"command": "booster", "args": ["serve"]}
@@ -123,17 +115,17 @@ def _register_mcp(workspace_id: str, agent_token: str, api_url: str, dry_run: bo
                 # OAuth entry; a second, token-bearing user entry only makes
                 # Claude warn about two endpoints for one server name.
                 prior = mcp.get(name)
-                if (isinstance(prior, dict) and prior.get("command") == "npx"
-                        and isinstance(prior.get("args"), list) and "mcp-remote" in prior["args"]):
+                from .tool_lifecycle import managed_mcp
+                if managed_mcp(prior):
                     mcp.pop(name)  # our own earlier token-bearing entry
                     changed = True
                 print(f"  {_guard_shared.GRAY}{name} MCP for Claude Code comes from {project_oauth} (OAuth); "
                       f"user entry not written{_guard_shared.RESET}")
                 continue
             prior = mcp.get(name)
+            from .tool_lifecycle import managed_mcp
             if prior is not None and prior != entry and not (
-                isinstance(prior, dict) and prior.get("command") in {"npx", "conductguard-mcp", "conduct-mcp", "booster"}
-                and (prior.get("command") != "npx" or isinstance(prior.get("args"), list) and "mcp-remote" in prior["args"])
+                managed_mcp(prior) or isinstance(prior, dict) and prior.get("command") == "booster"
             ):
                 print(f"  {name} MCP override in {label}; left unchanged")
                 continue
@@ -206,11 +198,7 @@ def _patch_copilot_mcp(agent_token: str, api_url: str) -> None:
     from .tool_lifecycle import disabled
     if disabled("copilot-cli"):
         return
-    sse_entry = {
-        "type": "http",
-        "url": _deployment(api_url).mcp,
-        "headers": {"Authorization": f"Bearer {agent_token}"},
-    }
+    sse_entry = managed_entry(_deployment(api_url).mcp)
     booster_entry = {"command": "booster", "args": ["serve"]} if shutil.which("booster") else None
 
     # ~/.copilot/mcp-config.json (global Copilot config)
@@ -323,6 +311,7 @@ def _write_mcp_file(
             mcp.setdefault(guard_key, mcp.pop(legacy))
             changed = True
     current = mcp.get(guard_key)
+    target_endpoint = entry_endpoint(sse_entry)
     # Headerless remote entries use native OAuth discovery, including DCR.
     preserve_oauth = isinstance(current, dict) and (
         any(key.startswith("oauth") for key in current)
@@ -333,15 +322,15 @@ def _write_mcp_file(
             and not any(key.lower() == "authorization" for key in current.get("headers", {}))
         )
     )
-    if preserve_oauth and is_hosted_mcp_move(current.get("url"), sse_entry.get("url")):
+    if preserve_oauth and is_hosted_mcp_move(current.get("url"), target_endpoint):
         # Same issuer, new hosted MCP host: the gateway advertises its own resource
         # metadata and tokens are not host-bound, so the OAuth registration carries over.
-        mcp[guard_key] = {**current, "url": sse_entry["url"]}
+        mcp[guard_key] = {**current, "url": target_endpoint}
         changed = True
-        print(f"  {_guard_shared.GREEN}Conduct MCP moved to {sse_entry['url']} in {label}; existing sign-in kept{_guard_shared.RESET}")
-    elif preserve_oauth and current.get("url") != sse_entry.get("url"):
+        print(f"  {_guard_shared.GREEN}Conduct MCP endpoint updated in {label}; existing sign-in kept{_guard_shared.RESET}")
+    elif preserve_oauth and current.get("url") != target_endpoint:
         # OAuth registrations belong to the old issuer; never carry them across.
-        mcp[guard_key] = {"type": current.get("type", "http"), "url": sse_entry["url"]}
+        mcp[guard_key] = {"type": current.get("type", "http"), "url": target_endpoint}
         changed = True
         print(f"  Conduct MCP endpoint updated in {label}; sign in again for this deployment.")
     elif preserve_oauth:

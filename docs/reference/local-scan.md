@@ -68,6 +68,14 @@ See the [FY27 initiative](https://github.com/sseshachala/conductai/issues/2668) 
 
 ## Release operation
 
+### Conduct-owned credential findings
+
+Version 0.16.1 adds `conduct mcp harden` (preview) and `conduct mcp harden --apply` for legacy Conduct-owned entries. The migration removes redundant tokens from MCP configuration and keeps the existing owner-private Conduct sign-in store. A pinned MCP bridge invokes a destination-bound credential command at startup and after a 401, so token rotation no longer requires another inline configuration copy. Native OAuth and unrelated/custom entries remain untouched. It uses no network and does not change hooks or policies.
+
+Restart/reconnect affected clients after applying migration; running bridge processes retain their old in-memory credentials until then. A clean scan confirms the inspected configuration only. It does not prove installed enforcement, erase shell/process history, remove arbitrary backups or establish encrypted credential storage. Secret bytes remain only in the pre-existing sign-in store and the authenticated runtime protocol; credential-command output is captured by the bridge rather than logged.
+
+### Publishing and recovery
+
 The CLI release workflow uses Ubuntu 24.04 for its Python 3.9/3.11/3.12 gate. Floating Ubuntu images can drop older Python distributions before the CLI's declared support window changes.
 
 Tag pushes use the triggering commit. If a release stops before publication, an authorised maintainer can dispatch `publish-cli.yml` from main with `release_tag` set to an existing tag such as `cli/v0.16.0`. The workflow resolves that tag once, pins tests/builds to the resolved commit, checks package/tag version agreement, and runs all release gates before OIDC upload. Preserve existing tags and never reuse an already published PyPI version.

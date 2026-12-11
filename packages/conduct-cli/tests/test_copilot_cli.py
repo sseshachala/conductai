@@ -28,7 +28,8 @@ def test_fresh_cli_install_gets_mcp_and_hooks_without_vscode(home):
     guard._install_copilot_hooks(hook)
     root = guard._copilot_home()
     mcp = json.loads((root / "mcp-config.json").read_text())
-    assert mcp["mcpServers"]["conduct"]["headers"]["Authorization"] == "Bearer test-token"
+    assert "test-token" not in json.dumps(mcp["mcpServers"]["conduct"])
+    assert "--header-command" in mcp["mcpServers"]["conduct"]["args"]
     assert "conduct-guard" not in mcp["mcpServers"]
     cfg = json.loads((root / "hooks" / "conduct-guard.json").read_text())
     assert set(cfg["hooks"]) == {"preToolUse", "postToolUse", "postToolUseFailure", "sessionStart", "sessionEnd"}

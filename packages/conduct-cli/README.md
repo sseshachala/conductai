@@ -35,6 +35,15 @@ The report stays anonymous and local, including on a machine already signed in. 
 
 ## Quick start with an account
 
+If an older Conduct setup copied tokens into MCP configuration, upgrade to 0.16.1 or later and migrate those entries:
+
+```bash
+conduct mcp harden
+conduct mcp harden --apply
+```
+
+Preview is the default. Migration is local, preserves unrelated integrations and native OAuth, and loads authentication from the existing private Conduct credential store when MCP connects. Restart/reconnect affected clients after applying it. Existing running connections keep their current credentials until restarted.
+
 ```bash
 # Authenticate (one-time)
 conduct login \

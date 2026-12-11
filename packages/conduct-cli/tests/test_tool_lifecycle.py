@@ -109,7 +109,9 @@ def test_managed_mcp_refresh_switches_deployment_but_preserves_custom_entries(lo
     assert _write_mcp_config(path, api_url="https://different.test.invalid", token="cond_agt_new_fixture")
     entry = json.loads(path.read_text())["mcpServers"]["conduct"]
     assert entry["args"][2] == "https://different.test.invalid/mcp"
-    assert entry["args"][-1] == "Authorization: Bearer cond_agt_new_fixture"
+    assert "cond_agt_new_fixture" not in json.dumps(entry)
+    assert "--header-command" in entry["args"]
+    assert lifecycle.managed_mcp(entry)
 
 
 def test_disabled_state_survives_sync_and_stops_collectors(local, monkeypatch):
@@ -160,7 +162,8 @@ def test_copilot_legacy_conduct_guard_key_is_renamed(local):
     with edit_document(user.path) as document:
         servers = document[user.key]
         assert set(servers) == {"conduct", "third-party"}
-        assert servers["conduct"]["headers"]["Authorization"] == "Bearer " + local["agent_token"]
+        assert local["agent_token"] not in json.dumps(servers["conduct"])
+        assert lifecycle.managed_mcp(servers["conduct"])
 
 
 def test_claude_code_stale_project_and_local_entries_are_dropped(local, tmp_path):
@@ -176,5 +179,6 @@ def test_claude_code_stale_project_and_local_entries_are_dropped(local, tmp_path
     assert json.loads((project / ".mcp.json").read_text())["mcpServers"] == {"other": custom}
     document = json.loads(user.read_text())
     assert document["projects"][str(project)]["mcpServers"] == {"other": custom}
-    assert document["mcpServers"]["conduct"]["args"][-1] == "Authorization: Bearer cond_agt_fixture_only"
+    assert local["agent_token"] not in json.dumps(document["mcpServers"]["conduct"])
+    assert lifecycle.managed_mcp(document["mcpServers"]["conduct"])
     assert not lifecycle.configure_mcp("claude-code", local, project=str(project))

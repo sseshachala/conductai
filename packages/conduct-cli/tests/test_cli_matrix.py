@@ -31,6 +31,7 @@ CONDUCT = shutil.which("conduct") or "conduct"
 # Kept small on purpose — add sparingly, with a comment.
 OFFLINE_ONLY: set[tuple[str, ...]] = {
     ("scan",),                     # account-free passive scan; startup/telemetry are bypassed
+    ("mcp", "harden"),             # explicit local credential migration; no API traffic
     ("login",),                    # opens browser, no direct API from CLI process
     ("mcp", "install"),            # writes local Claude/Codex config
     ("session-report",),           # scans local files
