@@ -15,7 +15,7 @@ boto3==1.44.18  # S3-compatible verified audit archives (#2331)
 brotli==1.2.1
 cryptography>=50.0.2,<51
 PyJWT[crypto]>=2.15.1
-modal~=1.6
+modal~=1.7
 paramiko>=4.0.0,<5
 click>=8.5.1
 pytest==9.2.0
