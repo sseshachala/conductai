@@ -23,7 +23,8 @@ from .constants import (
     IssueCode,
     ScanStatus,
 )
-from .models import ScanIssue, ScanReport
+from .inventory_constants import EvidenceStatus, PermissionStatus
+from .models import McpServer, ScanIssue, ScanReport
 from .scanner import scan, timestamp
 
 
@@ -80,6 +81,54 @@ def protection_steps(report: ScanReport) -> list[dict]:
     return steps
 
 
+def _label(value: str) -> str:
+    return value.replace("_", " ")
+
+
+def _server_line(server: McpServer) -> str:
+    """One concise line per reference; the record itself carries no configured values."""
+    location = f"{server.framework} / {server.scope} / {server.source} / MCP entry {server.server_index}"
+    if server.evidence_status != EvidenceStatus.OBSERVED:
+        return f"  {location}: {_label(server.evidence_status.value)}; not assessed"
+    shape = server.transport.value
+    if server.launcher:
+        shape += f" via {server.launcher}"
+        if server.package_version_pinned is not None:
+            shape += " (pinned)" if server.package_version_pinned else " (unpinned)"
+    elif server.command_location:
+        shape += f" ({server.command_location.value} command)"
+    for endpoint in server.endpoints:
+        shape += f"; {endpoint.scheme} {_label(endpoint.host_kind.value)}"
+    permissions = server.tool_permissions
+    declared = _label(permissions.status.value)
+    if permissions.status == PermissionStatus.DECLARED:
+        counts = [
+            f"{len(values)} {kind}"
+            for kind, values in (
+                ("allowed", permissions.allowed_tools),
+                ("denied", permissions.denied_tools),
+                ("ask", permissions.ask_tools),
+            )
+            if values is not None
+        ]
+        if permissions.allows_all_tools:
+            counts[0] = "all allowed (*)"
+        declared = ", ".join(counts)
+    parts = [
+        shape,
+        "auth: " + ", ".join(_label(kind.value) for kind in server.auth_evidence),
+        f"tool permissions: {declared}",
+        f"tools offered: {_label(server.tools_status)}",
+    ]
+    if server.disabled:
+        parts.append("disabled")
+    if server.overridden_by_scope:
+        parts.append(f"documented override by {server.overridden_by_scope} scope")
+    if server.conduct_managed:
+        parts.append("Conduct-managed entry shape")
+    return f"  {location}: " + "; ".join(parts)
+
+
 def _text(report: ScanReport) -> str:
     subjects = {subject.id: subject.framework for subject in report.subjects}
     lines = [
@@ -116,6 +165,12 @@ def _text(report: ScanReport) -> str:
                 f"    {source.scope} / {source.source}: {source.status.value}"
                 for source in subject.configuration_sources
             )
+        lines.append("")
+    if report.mcp_servers:
+        lines.append(
+            "MCP server inventory (from configuration; servers were not started or contacted):"
+        )
+        lines.extend(_server_line(server) for server in report.mcp_servers)
         lines.append("")
     for finding in report.findings:
         location = (

@@ -67,8 +67,44 @@ Each reported subject keeps three kinds of evidence separate: configuration, ins
 | Claude Code | macOS, Linux, Windows | `~/.claude` or `CLAUDE_CONFIG_DIR` | `settings.json` (legacy-user), sibling `.json` (user), `.mcp.json` (project) |
 | Codex CLI / Desktop | macOS, Linux, Windows | `~/.codex` or `CODEX_HOME` | `config.toml` (user), `.codex/config.toml` (project) |
 | Cursor | macOS, Linux, Windows | `~/.cursor` | `mcp.json` (user), `.cursor/mcp.json` (project) |
+| Windsurf | macOS, Linux, Windows | `~/.codeium/windsurf` | `mcp_config.json` (user) |
+| Copilot CLI | macOS, Linux, Windows | `~/.copilot` or `COPILOT_HOME` | `mcp-config.json` (user) |
 
 Other operating systems produce `unsupported_platform` and partial coverage without parsing. Client versions are not assessed, so no version is claimed as supported or unsupported.
+
+### MCP server inventory (unreleased)
+
+Story: [E03-S03](https://github.com/sseshachala/conductai/issues/2692). `mcp_servers` lists one record per configured MCP reference, per client, scope and source, in source order. It is built from the files already read above: no server is launched, no endpoint is contacted and nothing is resolved on `PATH`. The text report prints one line per record under "MCP server inventory".
+
+Server names, commands, arguments, hostnames, paths, environment/header names and all values are withheld. Records carry shape and evidence kinds only:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable pseudonymous digest of client, scope, source label and server name (`mcp-…`). Same configuration gives the same ID across scans. |
+| `reference_group` | Digest of client and server name; equal across scopes that define the same name. |
+| `subject_id`, `framework`, `source`, `scope`, `server_index` | Locate the entry; `server_index` matches the one-based index on findings. |
+| `evidence_status` | `observed_from_config`, or `invalid_entry` when the entry could not be assessed (also reported in `issues`). |
+| `transport`, `transport_evidence` | `stdio`, `http` (including streamable HTTP), `sse` or `unknown`; `declared` from `type`, or `inferred` from `command`/`url`. |
+| `launcher`, `command_location`, `argument_count`, `package_version_pinned` | Well-known launcher name only (`npx`, `uvx`, `node`, `python`, `docker`, …; any other executable is `null`); location is `bare`, `absolute`, `relative` or `home`. Windows drive, UNC and `.exe`/`.cmd`/`.bat`/`.ps1` forms are recognised. Pinning is reported for package launchers (`npx`, `bunx`, `uvx`, `pipx`). |
+| `endpoints` | Per URL (field or bridge argument): scheme, `host_kind` (`loopback`, `private_address`, `public_address`, `dns_name`), and whether a port, path, query or user information is present. |
+| `auth_evidence` | Kinds only: `env_reference`, `header_reference`, `credential_command`, `inline_literal` (the MCP-001 condition) or `none_declared`. Runtime OAuth is not assessed. |
+| `tool_permissions` | Declared tool permission settings: `status` `declared`, `not_declared` or `not_assessed`; `source` `server_entry` or `client_settings`; `allowed_tools`, `denied_tools`, `ask_tools`; `allows_all_tools` when an allow list exists. Tool names that look like credentials or paths are `redacted`. |
+| `tools_status`, `runtime_status` | Always `not_assessed`: the tools a server offers and whether it runs are never queried or guessed. |
+| `disabled`, `disabled_source` | `entry` (`disabled: true` / `enabled = false`) or `client_settings` (Claude Code `disabledMcpjsonServers` for project servers). |
+| `overridden_by_scope` | The documented higher-precedence scope that defines the same name; documentation, not the client's verified merge. |
+| `conduct_managed` | Structural match for the Conduct-managed MCP bridge entry. It is not protection evidence. |
+
+Declared tool permission sources by client:
+
+| Client | Fields read | Without them |
+| --- | --- | --- |
+| Codex | `enabled_tools`, `disabled_tools` in the server entry | `not_declared` |
+| Copilot CLI | `tools` in the server entry (`["*"]` allows all) | `not_declared` |
+| Windsurf | `disabledTools` in the server entry | `not_declared` |
+| Claude Code | `permissions.allow/deny/ask` rules `mcp__<server>` / `mcp__<server>__<tool>` in user `settings.json` | `not_assessed` (project, local and managed settings are not read) |
+| Cursor | none in the entry format | `not_assessed` |
+
+Malformed tool lists or entries produce `invalid_entry`, an `invalid_server_entry` issue and a `partial` source; they never become a clean record. Limits: `~/.claude.json` per-project (local-scope) servers, Claude Code project approval stored outside `settings.json`, managed/enterprise settings, profiles and runtime flags are not read.
 
 Subject IDs (`agent-N`) remain scan-scoped references and are not installation identities. These evidence fields are additive; consumers must ignore unknown fields and preserve explicit unknown/not-assessed states. Durable, consent-bound installation identity remains with the opt-in sync story ([E03-S05](https://github.com/sseshachala/conductai/issues/2697)).
 

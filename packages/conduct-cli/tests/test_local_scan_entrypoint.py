@@ -240,3 +240,32 @@ def test_unexpected_failure_uses_safe_report_and_stderr(tmp_path, monkeypatch, c
     events = [json.loads(line) for line in captured.err.splitlines()]
     assert events[0]["event"] == "local_scan_failed"
     assert events[0]["level"] == "error"
+
+
+def test_mcp_inventory_is_passive_through_real_entrypoint(tmp_path):
+    # Configured commands and endpoints would fail the audit hook if launched or contacted.
+    result = run_scan(
+        tmp_path,
+        ["scan", "--format", "json"],
+        json.dumps(
+            {
+                "mcpServers": {
+                    CANARY: {"command": sys.executable, "args": ["-c", CANARY]},
+                    "remote": {
+                        "type": "sse",
+                        "url": f"https://{CANARY}.invalid/sse",
+                        "headers": {"Authorization": "Bearer ${MCP_TOKEN}"},
+                    },
+                }
+            }
+        ),
+    )
+    assert result.returncode == 0, result.stderr
+    local, remote = json.loads(result.stdout)["mcp_servers"]
+    assert local["transport"] == "stdio" and local["launcher"] in ("python", "python3")
+    assert remote["transport"] == "sse"
+    assert remote["auth_evidence"] == ["header_reference"]
+    for server in (local, remote):
+        assert server["tools_status"] == server["runtime_status"] == "not_assessed"
+        assert server["tool_permissions"]["status"] == "not_assessed"
+    assert "MCP_TOKEN" not in result.stdout

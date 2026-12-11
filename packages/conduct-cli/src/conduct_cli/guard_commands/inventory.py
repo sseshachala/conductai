@@ -175,12 +175,13 @@ def collect(config_only=False, project=None):
                     evidence["hooks_configured"] = all(
                         any(owned(entry, tool) for entry in hooks.get(event, []))
                         for event, mode in EVENTS[tool].items() if mode == "pre")
-            from .mcp_inventory import summarize_servers
-            mcp_servers = summarize_servers(tool, installation_id(tool), _document, project)
+            from .mcp_inventory import summarize
+            mcp_servers, named, managed = summarize(tool, installation_id(tool), _document, project)
             if mcp_servers:
                 evidence["mcp_servers"] = mcp_servers
-            effective = {s["name"]: s for s in mcp_servers}
-            evidence["mcp_configured"] = any(s["name"] in {"conduct", "conduct-guard"} and not s["disabled"] for s in effective.values())
+            # A "conduct" label is reported as a named server; only the managed shape counts.
+            evidence["conduct_named_mcp_server"] = named
+            evidence["mcp_configured"] = managed
         except (OSError, ValueError, TypeError, AttributeError):
             evidence.clear()
             evidence.update(signals=["tool_installation"], config_unreadable=True)

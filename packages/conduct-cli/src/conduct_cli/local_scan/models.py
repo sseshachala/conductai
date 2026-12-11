@@ -4,6 +4,18 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
+from .inventory_constants import (
+    AuthEvidence,
+    CommandLocation,
+    DisabledSource,
+    EndpointSource,
+    EvidenceStatus,
+    HostKind,
+    PermissionSource,
+    PermissionStatus,
+    Transport,
+    TransportEvidence,
+)
 from .constants import (
     LIMITATIONS,
     NOT_ASSESSED,
@@ -77,6 +89,60 @@ class Subject:
 
 
 @dataclass
+class EndpointShape:
+    """Endpoint structure only: no host, path, query or user information values."""
+
+    source: EndpointSource
+    scheme: str
+    host_kind: HostKind
+    port_declared: bool = False
+    path_present: bool = False
+    query_present: bool = False
+    userinfo_present: bool = False
+
+
+@dataclass
+class ToolPermissions:
+    """Declared allow/deny settings; the server's actual tools are never enumerated."""
+
+    status: PermissionStatus = PermissionStatus.NOT_ASSESSED
+    source: PermissionSource | None = None
+    allowed_tools: list[str] | None = None
+    denied_tools: list[str] | None = None
+    ask_tools: list[str] | None = None
+    allows_all_tools: bool | None = None
+
+
+@dataclass
+class McpServer:
+    """One configured MCP reference per client, scope and source; values withheld."""
+
+    id: str
+    reference_group: str
+    subject_id: str
+    framework: str
+    source: str
+    scope: str
+    server_index: int
+    evidence_status: EvidenceStatus = EvidenceStatus.OBSERVED
+    transport: Transport = Transport.UNKNOWN
+    transport_evidence: TransportEvidence = TransportEvidence.NOT_ASSESSED
+    launcher: str | None = None
+    command_location: CommandLocation | None = None
+    argument_count: int | None = None
+    package_version_pinned: bool | None = None
+    endpoints: list[EndpointShape] = field(default_factory=list)
+    auth_evidence: list[AuthEvidence] = field(default_factory=list)
+    tool_permissions: ToolPermissions = field(default_factory=ToolPermissions)
+    tools_status: str = NOT_ASSESSED
+    disabled: bool = False
+    disabled_source: DisabledSource | None = None
+    overridden_by_scope: str | None = None
+    conduct_managed: bool = False
+    runtime_status: str = NOT_ASSESSED
+
+
+@dataclass
 class ScanReport:
     scan_id: str
     started_at: str
@@ -89,6 +155,7 @@ class ScanReport:
     installation_id: str | None = None
     subjects: list[Subject] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    mcp_servers: list[McpServer] = field(default_factory=list)
     issues: list[ScanIssue] = field(default_factory=list)
     limitations: tuple[str, ...] = LIMITATIONS
 

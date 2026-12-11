@@ -21,14 +21,14 @@ from .constants import (
 )
 
 
-def _secret_field(key: str) -> bool:
+def secret_field(key: str) -> bool:
     normalised = re.sub(r"[^a-z0-9]", "", key.lower())
     return any(normalised.endswith(name) for name in SECRET_FIELD_NAMES) or any(
         part in normalised for part in SECRET_FIELD_PARTS
     )
 
 
-def _literal(value: object) -> bool:
+def literal_value(value: object) -> bool:
     if not isinstance(value, str) or not value.strip():
         return False
     candidate = re.sub(r"(?i)^Bearer\s+", "", value.strip())
@@ -41,12 +41,12 @@ def _credential_arguments(args: list) -> bool:
             raise TypeError("Invalid argument")
         if value.startswith("--"):
             key, separator, inline = value.partition("=")
-            if _secret_field(key):
+            if secret_field(key):
                 following = args[index + 1] if index + 1 < len(args) else None
-                if _literal(inline if separator else following):
+                if literal_value(inline if separator else following):
                     return True
         key, separator, content = value.partition(":")
-        if separator and _secret_field(key) and _literal(content):
+        if separator and secret_field(key) and literal_value(content):
             return True
     return False
 
@@ -58,10 +58,10 @@ def server_rules(entry: dict) -> set[Rule]:
         values = entry.get(field, {})
         if not isinstance(values, dict):
             raise TypeError("Invalid credential mapping")
-        if any(_secret_field(key) and _literal(value) for key, value in values.items()):
+        if any(secret_field(key) and literal_value(value) for key, value in values.items()):
             rules.add(Rule.INLINE_CREDENTIAL)
     if any(
-        key not in SECRET_REFERENCE_FIELDS and _secret_field(key) and _literal(value)
+        key not in SECRET_REFERENCE_FIELDS and secret_field(key) and literal_value(value)
         for key, value in entry.items()
     ):
         rules.add(Rule.INLINE_CREDENTIAL)
@@ -89,7 +89,7 @@ def server_rules(entry: dict) -> set[Rule]:
             url.username
             or url.password
             or any(
-                _secret_field(key) and _literal(value)
+                secret_field(key) and literal_value(value)
                 for key, value in parse_qsl(url.query)
             )
         ):

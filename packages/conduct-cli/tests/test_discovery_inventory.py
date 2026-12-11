@@ -43,7 +43,8 @@ def test_config_and_process_are_one_finding_without_arguments(local, monkeypatch
     agent = report["agents"][0]
     assert agent["detection"] == "running"
     assert agent["evidence"] == {"signals": ["running_executable", "tool_installation"], "hooks_configured": True,
-                                 "gateway_configured": True, "mcp_configured": False}
+                                 "gateway_configured": True, "mcp_configured": False,
+                                 "conduct_named_mcp_server": False}
     assert str(home) not in json.dumps(report)
     assert "cmdline" not in json.dumps(report)
 

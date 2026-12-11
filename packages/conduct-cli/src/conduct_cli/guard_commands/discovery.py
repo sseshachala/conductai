@@ -198,7 +198,7 @@ def cmd_guard_discover(args):
         mcp = item.get("mcp_configured", evidence.get("mcp_configured", False))
         gateway = item.get("gateway_status", evidence.get("gateway_connection_status",
                            "configured" if evidence.get("gateway_configured") else "unverified"))
-        print(f"  {item['framework']} [{item['detection']}] | hooks: {hooks} | MCP: {'configured' if mcp else 'unverified'} | gateway: {gateway}")
+        print(f"  {item['framework']} [{item['detection']}] | hooks: {hooks} | MCP: {'configured' if mcp else 'named server only' if evidence.get('conduct_named_mcp_server') else 'unverified'} | gateway: {gateway}")
         for server in evidence.get("mcp_servers", []):
             print(f"    MCP {server['name']} [{server['scope']}; {server['transport']}] | {'disabled' if server['disabled'] else 'configured'}; activity unverified")
     print("Configuration is not proof of enforcement. Run conduct guard sync for supported tool setup.")

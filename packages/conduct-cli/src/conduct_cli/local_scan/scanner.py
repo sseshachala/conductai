@@ -21,6 +21,7 @@ from .constants import (
     SourceStatus,
 )
 from .discovery import count_cross_scope_duplicates, describe
+from .mcp_inventory import build_inventory
 from .models import ConfigurationSource, Finding, ScanIssue, ScanReport, Subject
 from .rules import agent_rules, server_rules
 
@@ -59,9 +60,11 @@ def _scan_document(
     source: ConfigSource,
     label: str,
     names: set[str],
+    documents: list,
 ) -> SourceStatus:
     issue_count = len(report.issues)
     document = read_document(source.path)
+    documents.append((label, source.scope, source.key, document))
     subject.configuration_count += 1
     _add_findings(
         report, agent_rules(subject.framework, document), subject, label, source.scope
@@ -105,6 +108,22 @@ def _scan_document(
         if len(report.issues) > issue_count
         else SourceStatus.PARSED
     )
+
+
+def _inventory(report: ScanReport, subject: Subject, documents: list) -> None:
+    """Attach per-server records; inventory-only shape errors make the source partial."""
+    records, malformed = build_inventory(subject.id, subject.framework, documents)
+    report.mcp_servers.extend(records)
+    for label, scope in malformed:
+        report.issues.append(
+            ScanIssue(IssueCode.INVALID_SERVER_ENTRY, subject.id, label, scope)
+        )
+        for evidence in subject.configuration_sources:
+            if (
+                (evidence.source, evidence.scope) == (label, scope)
+                and evidence.status == SourceStatus.PARSED
+            ):
+                evidence.status = SourceStatus.PARTIAL
 
 
 def _scan_tool(
@@ -155,6 +174,7 @@ def _scan_tool(
             descriptor for descriptor in adapter.sources if descriptor[0] != "project"
         ]
     names_by_source: list[set[str]] = []
+    documents: list = []
     for descriptor, source in zip(descriptors, sources):
         anchor, filename, _, _ = descriptor
         label = SOURCE_SIBLING_LABEL if anchor == "root-sibling" else filename
@@ -187,7 +207,9 @@ def _scan_tool(
                 )
                 continue
             names: set[str] = set()
-            evidence.status = _scan_document(report, subject, source, label, names)
+            evidence.status = _scan_document(
+                report, subject, source, label, names, documents
+            )
             names_by_source.append(names)
         except (OSError, ValueError, TypeError, AttributeError, RecursionError) as error:
             detected = True
@@ -203,6 +225,7 @@ def _scan_tool(
     subject.cross_scope_duplicate_server_count = count_cross_scope_duplicates(
         names_by_source
     )
+    _inventory(report, subject, documents)
     if detected:
         if any(
             source.status not in (SourceStatus.MISSING, SourceStatus.PARSED)
