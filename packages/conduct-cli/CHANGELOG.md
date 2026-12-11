@@ -11,8 +11,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ### Added
 - `conduct scan` reports per-subject configuration, installation and runtime evidence separately: per-source status (`missing`, `parsed`, `partial`, `invalid`, `unreadable`, `outside_scope`), custom-home origin, per-surface installation presence (Codex CLI and Desktop reported separately), documented scope precedence and a count of MCP names defined in more than one scope. Runtime, version and effective configuration remain `not_assessed` (#2691).
 - `conduct scan` adds an `mcp_servers` inventory and a matching text section: one record per configured MCP reference with a stable pseudonymous ID, client, scope, transport, launcher/endpoint shape, authentication evidence kind, declared tool allow/deny settings, disabled state and documented precedence override. Names, commands, hosts, paths and values are withheld; servers are never started or contacted, so offered tools remain `not_assessed`. Malformed tool permission fields are reported as invalid entries (#2692).
+- `conduct scan` adds MCP configuration checks (#2693): MCP-003 remote endpoint with no declared authentication (low), MCP-004 unpinned `npx`/`bunx`/`uvx`/`pipx` package (medium), MCP-005 launch through inline shell/interpreter code or an encoded PowerShell command (medium) and MCP-006 disabled TLS certificate verification (high). MCP findings now carry `mcp_server_id` linking them to the inventory record; the new checks add fixed-vocabulary `evidence` and a `limitation`. Severity `low` is new. Ruleset `2026-12-11.1`.
 
 ### Fixed
+- The MCP inventory recognises `--package=<pkg>@<version>` / `--from=<pkg>==<version>` as pinned.
 - `conduct guard discover` no longer reports Conduct MCP as configured because a server is named `conduct`. A named entry is reported as `conduct_named_mcp_server` ("named server only"); `mcp_configured` requires the Conduct-managed bridge entry shape (#2692).
 - A blank `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME` falls back to the default home instead of the current directory.
 

@@ -105,7 +105,10 @@ def test_user_and_project_duplicates_are_references_not_effective_precedence(loc
     assert [source.scope for source in subject.configuration_sources] == ["user", "project"]
     assert all(source.status == SourceStatus.PARSED for source in subject.configuration_sources)
     assert {finding.scope for finding in report.findings} == {"user", "project"}
-    assert {finding.rule_id for finding in report.findings} == {Rule.INSECURE_TRANSPORT}
+    assert {finding.rule_id for finding in report.findings} == {
+        Rule.INSECURE_TRANSPORT,
+        Rule.REMOTE_WITHOUT_DECLARED_AUTH,
+    }
     assert_private(report, local)
 
 

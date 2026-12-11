@@ -69,7 +69,10 @@ def test_preview_has_no_mutations_or_secret_output(configured):
 def test_apply_removes_redundant_copies_and_is_idempotent(configured):
     store, paths = configured
     original_store = store.read_bytes()
-    assert len(scan().findings) == 4
+    findings = scan().findings
+    # The legacy entry also launches an unpinned bridge package (MCP-004).
+    assert [f.rule_id.value for f in findings].count("MCP-001") == 4
+    assert {f.rule_id.value for f in findings} == {"MCP-001", "MCP-004"}
     result = harden(apply=True)
     assert result["restart_required"]
     assert not result["issues"]

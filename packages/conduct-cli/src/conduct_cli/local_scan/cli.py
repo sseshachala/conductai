@@ -183,9 +183,14 @@ def _text(report: ScanReport) -> str:
                 f"[{finding.severity.value}] {finding.rule_id.value}: {finding.title}",
                 f"  {location}",
                 f"  Fix: {finding.remediation}",
-                "",
             ]
         )
+        if finding.evidence:
+            evidence = ", ".join(f"{key}={value}" for key, value in finding.evidence.items())
+            lines.append(f"  Evidence: {evidence}")
+        if finding.limitation:
+            lines.append(f"  Limits: {finding.limitation}")
+        lines.append("")
     if report.issues:
         lines.append("Incomplete coverage — these areas were not assessed:")
         lines.extend(
