@@ -114,6 +114,40 @@ Malformed tool lists or entries produce `invalid_entry`, an `invalid_server_entr
 
 Subject IDs (`agent-N`) remain scan-scoped references and are not installation identities. These evidence fields are additive; consumers must ignore unknown fields and preserve explicit unknown/not-assessed states. Durable, consent-bound installation identity remains with the opt-in sync story ([E03-S05](https://github.com/sseshachala/conductai/issues/2697)).
 
+### Tool permissions and excessive authority (unreleased)
+
+Story: [E04-S02](https://github.com/sseshachala/conductai/issues/2694). `tool_authority` explains, from configuration alone, how much MCP tool authority each client declares, what was inferred and what is unknown. It is built from the parsed documents and `mcp_servers` above: servers are never started, tools are never listed and descriptions are never read. Output is enums, counts and `mcp_servers` IDs only, never server names, tool names, paths or values. The text report adds a "Tool authority" section: one line per client, plus one line per server that triggered a rule.
+
+| Rule | Severity | Check (declared configuration) | Confidence |
+| --- | --- | --- | --- |
+| PERM-001 | medium | A Claude Code `settings.json` allow rule pre-approves every tool of a server (`mcp__<server>` or `mcp__<server>__*`) with no deny or ask rule for that server | declared |
+| PERM-002 | medium | A Claude Code allow rule names no single server (`mcp__*`, `mcp__*__<tool>`, `mcp__`); whether the client honors it is not verified | declared |
+| PERM-003 | high | Client auto-approval (Claude Code `defaultMode: bypassPermissions`, Codex `approval_policy = "never"`) combined with a cross-server wildcard or an effective server that exposes all tools (`*`, or no allowlist in Codex, Copilot CLI or Windsurf) | declared |
+| PERM-004 | medium | Tools that run without approval have names matching command execution, filesystem write or network access patterns | name heuristic |
+
+Severity is informational about declared authority; it is not an exploitability score. Disabled servers and references a documented higher-precedence scope redefines are `not_effective` and raise no rule, so a server defined in two scopes is counted once.
+
+**Grants.** Claude Code allow rules are `pre_approved` (the tool runs without a prompt). Server-entry lists (Codex `enabled_tools`, Copilot CLI `tools`, Windsurf `disabledTools`) are `exposed`: the agent can see the tool, and approval is decided by the client. A wildcard exposure alone, such as the common Copilot CLI `tools: ["*"]`, is reported as `not_restricted` rather than a finding; it becomes PERM-003 only with a declared auto-approval mode.
+
+**Unknowns.** `not_assessed` permissions (Cursor, or Claude Code servers without a matching rule in user `settings.json`) are `assessment: unknown`. They are never counted as all-tools or as scoped, and they never trigger or suppress a rule; Claude Code bypass mode with only unknown servers is reported by AGENT-002 and an `unknown` authority level. Invalid entries and unrecognised approval modes (`approval_mode: not_assessed`) are also explicit unknowns. Every server carries `tools_offered_not_assessed`; Claude Code carries `other_settings_scopes_not_read` because project, local and managed settings are not read.
+
+**Heuristic categories.** Tool names are split on separators and camelCase. `command_execution` needs a shell token (`shell`, `bash`, `sh`, `zsh`, `powershell`, `pwsh`, `cmd`, `terminal`, `subprocess`, `spawn`) or an exec/run/eval verb with a command/script/code/process object; `filesystem_write` needs a write verb with a file/directory/path object, or `mkdir`, `rmdir`, `unlink`, `chmod`, `chown`; `network_access` needs `curl`, `wget`, `http(s)`, `url`, `webhook`, `download`, `upload`, `navigate`, or `fetch` alone or with a web/url/page object. Names such as `read_file`, `create_pull_request`, `fetch_issue` and `execute_sql` are not classified. Wildcards and `redacted` names are never classified. Only categories, never names, are reported, with `category_confidence: name_heuristic`, and `unclassified_allowed_count` shows what the heuristic could not label. A tool's real behavior is not verified.
+
+| Server field | Meaning |
+| --- | --- |
+| `server_id` | Joins to `mcp_servers[].id` |
+| `assessment` | `assessed`, `unknown` or `not_effective` |
+| `grant`, `tool_scope` | `pre_approved`/`exposed`/`not_assessed`; `all_tools`, `listed_tools`, `no_allowlist` or `not_assessed` |
+| `allowed_count`, `denied_count`, `ask_count` | Declared counts (`ask_count` only where the client has ask rules) |
+| `runs_without_approval` | `true` when a declared allow or auto-approval mode lets at least one tool run unprompted, `false` when the client declares prompts, otherwise `null` |
+| `high_risk_categories`, `category_confidence`, `unclassified_allowed_count` | Heuristic categories of tools that run without approval |
+| `controls` | Benign controls observed: `listed_allowlist`, `deny_rules`, `ask_rules`, `disabled`, `documented_override` (configuration only, not verified enforcement) |
+| `unknowns`, `recommendations`, `rule_ids` | Explicit unknown coverage, least-privilege recommendation codes and triggered PERM rules |
+
+Per client: `authority_level` (`excessive`, `broad`, `not_restricted`, `unknown`, `scoped`, `no_effective_servers`), `approval_mode` (`auto_approve`, `prompts`, `not_declared`, `not_assessed`) with `approval_mode_confidence`, `cross_server_wildcard_allow`, server counts, `high_risk_categories_without_approval`, `unknowns`, `recommendations` and `rule_ids`.
+
+Not covered: the tools a server actually offers, tool schemas and descriptions, OAuth scopes, runtime flags (`--dangerously-skip-permissions`, Codex `--full-auto`, Copilot CLI `--allow-all-tools`), Codex profiles, Claude Code project/local/managed settings and effective merged permissions. Deeper inspection that connects to or runs a server needs separate authorization and is not part of `conduct scan`.
+
 The command does not read Conduct login state, derive a fingerprint, generate a persistent installation ID, save scan history or upload data. A new random scan ID is generated each time; it cannot correlate a person across machines. A user can explicitly save JSON through shell redirection. Local reports remain user-controlled files and are not promoted to authoritative server evidence.
 
 ## Connecting a user later

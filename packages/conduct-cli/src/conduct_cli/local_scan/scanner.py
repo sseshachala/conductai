@@ -23,6 +23,7 @@ from .constants import (
 from .discovery import count_cross_scope_duplicates, describe
 from .mcp_config_rules import config_findings, link_findings
 from .mcp_inventory import build_inventory
+from .permission_analysis import analyze as analyze_permissions
 from .models import ConfigurationSource, Finding, ScanIssue, ScanReport, Subject
 from .rules import agent_rules, server_rules
 
@@ -116,6 +117,8 @@ def _inventory(report: ScanReport, subject: Subject, documents: list) -> None:
     records, malformed = build_inventory(subject.id, subject.framework, documents)
     report.mcp_servers.extend(records)
     report.findings.extend(config_findings(records, documents))
+    if documents:
+        analyze_permissions(report, subject, documents, records)
     link_findings(report.findings, records)
     for label, scope in malformed:
         report.issues.append(

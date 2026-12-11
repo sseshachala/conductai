@@ -24,6 +24,7 @@ from .constants import (
     ScanStatus,
 )
 from .inventory_constants import EvidenceStatus, PermissionStatus
+from .permission_analysis import authority_lines
 from .models import McpServer, ScanIssue, ScanReport
 from .scanner import scan, timestamp
 
@@ -172,6 +173,7 @@ def _text(report: ScanReport) -> str:
         )
         lines.extend(_server_line(server) for server in report.mcp_servers)
         lines.append("")
+    lines.extend(authority_lines(report))
     for finding in report.findings:
         location = (
             f"{subjects[finding.subject_id]} / {finding.scope} / {finding.source}"

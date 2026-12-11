@@ -43,6 +43,11 @@ class Rule(str, Enum):
     TLS_VERIFICATION_DISABLED = "MCP-006"
     UNRESTRICTED_CODEX = "AGENT-001"
     BYPASSED_APPROVAL = "AGENT-002"
+    # Declared tool authority (#2694); details live in permission_constants.
+    ALL_TOOLS_PRE_APPROVED = "PERM-001"
+    CROSS_SERVER_WILDCARD = "PERM-002"
+    EXCESSIVE_AUTHORITY = "PERM-003"
+    HIGH_RISK_TOOLS_UNAPPROVED = "PERM-004"
 
 
 RULE_DETAILS = {
