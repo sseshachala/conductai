@@ -3,6 +3,7 @@
 import { type MouseEvent as ReactMouseEvent } from "react"
 import Link from "next/link"
 import { Icons } from "./icons"
+import { ModuleNav } from "./ModuleNav"
 import { EnableGuardButton, SideNavItem } from "./nav-items"
 import type { AppShellState } from "./useAppShellState"
 
@@ -28,20 +29,15 @@ export function SidebarNav({ shell, getToken }: { shell: AppShellState; getToken
     submitProjectRename,
     activeProjectId,
     canSeeGuard,
+    userRole,
     canSeeProjects,
     canCreateProject,
   } = shell
   return (
         <nav style={{ flex: 1, overflowY: "auto", padding: "4px 10px 8px" }}>
 
-          {/* Dashboard — always first */}
-          <SideNavItem
-            href="/dashboard"
-            label="Dashboard"
-            icon={<Icons.Spark />}
-            active={pathname.startsWith("/dashboard")}
-            collapsed={collapsed}
-          />
+          {/* Console modules — shared shell IA (E01-S06) */}
+          <ModuleNav pathname={pathname} collapsed={collapsed} role={userRole} guardEnabled={canSeeGuard} />
 
           {/* Lens — platform-wide assistant */}
           <SideNavItem
@@ -101,12 +97,6 @@ export function SidebarNav({ shell, getToken }: { shell: AppShellState; getToken
           )}
           {canSeeGuard && (
             <div>
-              {!collapsed && (
-                <div style={{ padding: "12px 10px 5px", fontSize: 10, fontWeight: 700, letterSpacing: ".12em", textTransform: "uppercase", color: "var(--text-muted)" }}>
-                  Govern
-                </div>
-              )}
-              {collapsed && <div style={{ borderTop: "1px solid var(--border)", margin: "6px 0" }} />}
               <SideNavItem
                 href="/governance"
                 label="Governance"
@@ -114,15 +104,6 @@ export function SidebarNav({ shell, getToken }: { shell: AppShellState; getToken
                 active={pathname.startsWith("/governance")}
                 collapsed={collapsed}
               />
-              <SideNavItem
-                href="/theguard"
-                label="Guard"
-                icon={<Icons.Shield />}
-                active={pathname.startsWith("/theguard") || pathname.startsWith("/logs/guard")}
-                collapsed={collapsed}
-              />
-              {/* Guard sub-nav removed — GuardShell now owns the section rail so both don't render the same six items. */}
-              {/* Secure nav item removed entirely (PR #1846 / issue #1840) — code-scan module deleted; Guard Inbox tab lands in PR 2. */}
             </div>
           )}
           {/* BUILD group */}
@@ -256,20 +237,6 @@ export function SidebarNav({ shell, getToken }: { shell: AppShellState; getToken
               </div>
             )}
             {collapsed && <div style={{ borderTop: "1px solid var(--border)", margin: "6px 0" }} />}
-            <SideNavItem
-              href="/agent-identity"
-              label="Agent ID"
-              icon={<Icons.Lock />}
-              active={pathname.startsWith("/agent-identity")}
-              collapsed={collapsed}
-            />
-            <SideNavItem
-              href="/integrations"
-              label="MCP Registry"
-              icon={<Icons.Plug />}
-              active={pathname.startsWith("/integrations")}
-              collapsed={collapsed}
-            />
             <SideNavItem
               href="/proxy/gateway-profiles"
               label="Gateways"

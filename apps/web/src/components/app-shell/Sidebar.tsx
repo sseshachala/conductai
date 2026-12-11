@@ -17,9 +17,6 @@ export function Sidebar({ shell, getToken }: { shell: AppShellState; getToken: (
     sidebarRef,
     collapsed,
     setCollapsed,
-    workspaceRouteActive,
-    workspaceGroupOpen,
-    setWorkspaceGroupOpen,
   } = shell
   return (
       <aside ref={sidebarRef} onClickCapture={e => { if (isMobile && (e.target as Element).closest("a[href]")) setMobileNavOpen(false) }} role={isMobile && mobileNavOpen ? "dialog" : undefined} aria-modal={isMobile && mobileNavOpen ? true : undefined} aria-label="Main navigation" style={{
@@ -105,38 +102,6 @@ export function Sidebar({ shell, getToken }: { shell: AppShellState; getToken: (
             >
               <PanelLeftOpen size={16} />
             </button>
-          )}
-          {/* Workspace group — collapsible header. In the icon-only rail
-              (collapsed sidebar) items always render; in the expanded rail
-              they render only when the group is open or a workspace route
-              is active. */}
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={() => setWorkspaceGroupOpen(v => !v)}
-              aria-expanded={workspaceGroupOpen || workspaceRouteActive}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-                width: "100%", padding: "8px 10px", marginBottom: 2,
-                background: "transparent", border: "none", cursor: "pointer",
-                fontSize: 10, fontWeight: 700, letterSpacing: ".12em",
-                textTransform: "uppercase", color: "var(--text-muted)",
-              }}
-            >
-              <span>Workspace</span>
-              <span aria-hidden style={{ fontSize: 11, transition: "transform .15s", transform: (workspaceGroupOpen || workspaceRouteActive) ? "rotate(90deg)" : "rotate(0deg)" }}>›</span>
-            </button>
-          )}
-          {(collapsed || workspaceGroupOpen || workspaceRouteActive) && (
-            <>
-              <SideNavItem
-                href="/settings"
-                label="Settings"
-                icon={<Icons.Gear />}
-                active={pathname.startsWith("/settings")}
-                collapsed={collapsed}
-              />
-            </>
           )}
         </div>
       </aside>

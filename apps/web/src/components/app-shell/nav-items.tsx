@@ -74,6 +74,7 @@ export function SideNavItem({
   return (
     <Link
       href={href}
+      aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       title={collapsed ? label : undefined}
       style={{

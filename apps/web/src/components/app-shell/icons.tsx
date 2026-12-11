@@ -46,6 +46,8 @@ export const Icons = {
     </Icon>
   ),
   Pulse: () => <Icon><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></Icon>,
+  Check: () => <Icon><path d="M20 6 9 17l-5-5" /></Icon>,
+  Doc: () => <Icon><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></Icon>,
   Eye: () => <Icon><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></Icon>,
   Star: () => <Icon><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></Icon>,
   Trophy: () => <Icon><path d="M6 9H3V3h18v6h-3" /><path d="M12 15a6 6 0 006-6V3H6v6a6 6 0 006 6z" /><path d="M12 15v6M8 21h8" /></Icon>,
