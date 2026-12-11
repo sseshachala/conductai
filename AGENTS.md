@@ -1,3 +1,13 @@
+# ConductAI coding standards
+
+Read this file, root and scoped CLAUDE.md instructions, [CONTRIBUTING.md](CONTRIBUTING.md#coding-standards), and the relevant architecture/CI guidance before implementation. Apply the latest user requirements alongside the existing security and migration rules.
+
+- Target **500 physical lines or fewer** per maintained source file, including tests and constants. Cohesive files may contain up to **1,000 physical lines**; split by responsibility when needed, without forced fragmentation at 500. New or modified maintained files must not exceed 1,000 lines. Do not compress code to evade the limit; preserve deployed migration history.
+- Put meaningful domain/protocol constants and defaults in separate cohesive constants/types files. Use validated configuration for deployment/runtime values and approved storage for secrets; avoid magic values and duplicated sources of truth.
+- Use structured shared logging with appropriate levels, stable events, correlation IDs, lifecycle/outcome and safe error context. Redact before output/storage/transmission; never log secrets, raw prompts/tool payloads or unnecessary personal data.
+- Preserve clean CLI stdout and send diagnostics to stderr. Honor local-only/no-network modes on success, warning and exception paths; logging must not upload telemetry implicitly.
+- Include relevant failure, permission, redaction and operational verification. These standards are part of every FY27 story's definition of done. E01-S07 (#2684) tracks CI enforcement and the existing oversized-file inventory.
+
 <!-- rtk-instructions v2 -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
 
