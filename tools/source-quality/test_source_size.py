@@ -3,6 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -164,18 +165,31 @@ class GitTreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["violations"][0]["path"], "renamed.txt")
 
+    def run_main(self, arguments, github_actions):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        environment = {"GITHUB_ACTIONS": "true"} if github_actions else {}
+        with patch.dict("os.environ", environment, clear=False), patch("sys.argv", ["check", *arguments]), redirect_stdout(stdout), redirect_stderr(stderr):
+            if not github_actions:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            exit_code = gate.main()
+        return exit_code, stdout.getvalue(), stderr.getvalue()
+
     def test_measures_committed_tree_not_dirty_worktree_and_outputs_json(self):
         self.write("space name.py", b"# canary-secret-must-not-be-output\n" * 1_001)
         head = self.commit()
         self.write("space name.py", b"# uncommitted short replacement\n")
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with patch("sys.argv", ["check", "--repo", str(self.repo), "--base", self.base, "--head", head]), redirect_stdout(stdout), redirect_stderr(stderr):
-            exit_code = gate.main()
-        self.assertEqual(exit_code, 1)
-        report = json.loads(stdout.getvalue())
-        self.assertEqual(report["violations"][0]["lines"], 1_001)
-        self.assertNotIn("canary-secret-must-not-be-output", stdout.getvalue() + stderr.getvalue())
-        self.assertIn("source-size: FAIL 'space name.py'", stderr.getvalue())
+        arguments = ["--repo", str(self.repo), "--base", self.base, "--head", head]
+        for github_actions, expected in (
+            (False, "source-size: FAIL 'space name.py'"),
+            (True, "::error file=space name.py,title=Source size::1001 lines exceeds"),
+        ):
+            with self.subTest(github_actions=github_actions):
+                exit_code, stdout, stderr = self.run_main(arguments, github_actions)
+                self.assertEqual(exit_code, 1)
+                report = json.loads(stdout)
+                self.assertEqual(report["violations"][0]["lines"], 1_001)
+                self.assertNotIn("canary-secret-must-not-be-output", stdout + stderr)
+                self.assertIn(expected, stderr)
 
     def test_changed_legacy_source_is_not_exempted(self):
         self.write("untouched.py", b"# modified legacy\n" * 1_002)
