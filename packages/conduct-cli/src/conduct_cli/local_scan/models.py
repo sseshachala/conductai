@@ -43,6 +43,10 @@ class Finding:
     source: str
     scope: str
     server_index: int | None = None
+    # Links MCP findings to their inventory record; evidence uses fixed vocabularies only.
+    mcp_server_id: str | None = None
+    evidence: dict[str, object] = field(default_factory=dict)
+    limitation: str | None = None
 
 
 @dataclass

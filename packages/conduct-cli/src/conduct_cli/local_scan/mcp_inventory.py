@@ -128,7 +128,10 @@ def package_pinned(launcher: str | None, args: list) -> bool | None:
     for value in args:
         if expect_value:
             return re.fullmatch(PINNED_PACKAGE, value) is not None
-        if value in PACKAGE_OPTIONS:
+        option, separator, inline = value.partition("=")
+        if option in PACKAGE_OPTIONS:
+            if separator:
+                return re.fullmatch(PINNED_PACKAGE, inline) is not None
             expect_value = True
             continue
         if value.startswith("-") or (launcher == "pipx" and value in PACKAGE_SUBCOMMANDS):
