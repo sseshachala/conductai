@@ -325,6 +325,10 @@ def test_authority_output_redacts_names_values_and_paths(home, capsys):
 
 
 def test_windows_platform_scan_reports_authority(home, monkeypatch):
+    import shutil
+
+    # Python 3.12+ shutil.which reads Windows-only APIs when sys.platform is win32.
+    monkeypatch.setattr(shutil, "which", lambda *args, **kwargs: None)
     monkeypatch.setattr(sys, "platform", "win32")
     write(
         "codex",
