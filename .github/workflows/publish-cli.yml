@@ -1,24 +1,46 @@
 name: Publish conduct-cli to PyPI
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing cli/v* tag to publish without moving it"
+        required: true
+        type: string
   push:
     tags:
       - "cli/v*"   # trigger on tags like cli/v0.2.0
 
 env:
   CLI_TAG_PREFIX: cli/v
+  CLI_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
   CONDUCT_NO_AUTOUPDATE: "1"
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+
   test:
-    runs-on: ubuntu-latest
+    needs: source
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         python: ["3.9", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -30,7 +52,7 @@ jobs:
 
       - name: Check release tag matches package version
         run: |
-          python -c 'import importlib.metadata, os; assert os.environ["GITHUB_REF_NAME"] == os.environ["CLI_TAG_PREFIX"] + importlib.metadata.version("conduct-cli"), "CLI tag/package version mismatch"'
+          python -c 'import importlib.metadata, os; assert os.environ["CLI_RELEASE_TAG"] == os.environ["CLI_TAG_PREFIX"] + importlib.metadata.version("conduct-cli"), "CLI tag/package version mismatch"'
 
       - name: Run hooks, offline scan and discovery regressions
         working-directory: packages/conduct-cli
@@ -40,8 +62,8 @@ jobs:
           tests/test_tool_adapters.py tests/test_tool_catalog.py tests/test_log_util.py -q
 
   publish:
-    needs: test
-    runs-on: ubuntu-latest
+    needs: [source, test]
+    runs-on: ubuntu-24.04
     environment: pypi
     permissions:
       id-token: write
@@ -51,6 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ needs.source.outputs.sha }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
