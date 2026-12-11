@@ -14,6 +14,8 @@ import { useAuthFetch } from "@/hooks/useAuthFetch"
 import { API, guard } from "@/lib/api"
 import type { DashboardData } from "./_components/types"
 import { KPI, PriorityItem, SectionLabel } from "./_components/widgets"
+import { overviewState, attentionEmptyCopy } from "./_components/dashboardState"
+import { StaleNotice, GuardUnavailableNotice } from "./_components/OverviewNotices"
 import { GuardSnapshotPanel } from "./_components/GuardSnapshotPanel"
 import { AgentHealthRow, EmptyChecklist } from "./_components/AgentHealthRow"
 
@@ -54,6 +56,7 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
   const [error, setError] = useState<string | null>(null)
   const [guardSynced, setGuardSynced] = useState<boolean | null>(null)
   const [mySynced, setMySynced] = useState<boolean | null>(null)
+  const [guardUnavailable, setGuardUnavailable] = useState(false)
   // #4: spend cap from Guard config API
   const [spendCapUsd, setSpendCapUsd] = useState<number | null>(null)
   // #7: ref for scroll-to instead of document.querySelector
@@ -98,6 +101,7 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
         // #4: fetch Guard config for spend cap
         guard.config.get(authFetch, workspaceId).catch(() => null),
       ])
+      setGuardUnavailable(!toolsRes.ok || !meRes.ok)
       if (toolsRes.ok) {
         const tools = await toolsRes.json()
         setGuardSynced(Array.isArray(tools) && tools.length > 0)
@@ -109,7 +113,8 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
       // #4: read spend_limit_usd from Guard config
       if (guardConfig) setSpendCapUsd(guardConfig.spend_limit_usd ?? null)
     } catch {
-      // non-fatal — keep last known state
+      // non-fatal — keep last known state, but surface that Guard data is unavailable
+      setGuardUnavailable(true)
     } finally {
       setGuardLoading(false)
     }
@@ -143,6 +148,8 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
     : "—"
 
   const policyBlocksToday = data?.guard_blocks_today
+  const viewState = overviewState({ loading: dashLoading, error, hasData: !!data, agentCount: data?.agent_health.length ?? 0 })
+  const calm = viewState === "ready" && !guardUnavailable
 
   return (
     <AppShell>
@@ -150,18 +157,18 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
         {/* Page header */}
         <div className="page-head" style={{ display: "flex", alignItems: "flex-end" }}>
           <div>
-            <h1 className="page-title">Dashboard</h1>
+            <h1 className="page-title">Overview</h1>
             {/* #19: removed misleading "Last 7 days" subtitle */}
             <p className="page-sub">Spend is monthly · Activity is real-time</p>
           </div>
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{
               display: "flex", alignItems: "center", gap: 7,
-              background: "var(--ok-bg)", border: "1px solid var(--ok-bd)",
+              background: viewState === "stale" ? "var(--warn-bg)" : "var(--ok-bg)", border: `1px solid ${viewState === "stale" ? "var(--warn-bd)" : "var(--ok-bd)"}`,
               borderRadius: 20, padding: "4px 11px",
             }}>
-              <span className="dot pulse" style={{ background: "var(--ok)", width: 6, height: 6 }} />
-              <span style={{ fontSize: 11.5, color: "var(--ok)", fontWeight: 600 }}>{activeRunCount} active</span>
+              <span className={viewState === "stale" ? "dot" : "dot pulse"} style={{ background: viewState === "stale" ? "var(--warn)" : "var(--ok)", width: 6, height: 6 }} />
+              <span style={{ fontSize: 11.5, color: viewState === "stale" ? "var(--warn)" : "var(--ok)", fontWeight: 600 }}>{activeRunCount} active{viewState === "stale" ? " (stale)" : ""}</span>
               {lastUpdated && <span style={{ fontSize: 11, color: "var(--text-3)" }}>· {lastUpdated}</span>}
             </div>
             <button
@@ -233,6 +240,9 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
             </button>
           </div>
         )}
+
+        {data && error && <StaleNotice lastUpdated={lastUpdated} onRetry={() => loadDash()} />}
+        {!guardLoading && guardUnavailable && <GuardUnavailableNotice />}
 
         {error && !data ? (
           // #13: error card with retry — only shown when no prior data exists
@@ -378,12 +388,12 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
                   {data.needs_attention.length === 0 ? (
                     <div
                       className="card"
-                      style={{ padding: "20px 18px", color: "var(--ok)", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}
+                      style={{ padding: "20px 18px", color: calm ? "var(--ok)" : "var(--text-3)", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}
                     >
-                      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="var(--ok)" strokeWidth={2.5}>
+                      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={calm ? "var(--ok)" : "var(--text-3)"} strokeWidth={2.5}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                       </svg>
-                      All clear — no runs need attention.
+                      {attentionEmptyCopy(viewState, guardUnavailable)}
                     </div>
                   ) : (
                     <div className="card" style={{ overflow: "hidden", padding: 0 }}>
