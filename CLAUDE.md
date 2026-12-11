@@ -4,6 +4,10 @@
 **Owner:** Sudhi
 **Purpose:** Building Conduct — runtime governance for AI agents (Guard: one policy across LLM gateway, MCP, CLI). Workflows are a Guard feature: governed-response playbooks (incident response, approved prod changes, autopilot fixes). FastAPI backend, Next.js UI, Redis worker, 20 playbooks.
 
+## Coding and review requirements
+
+Follow [AGENTS.md](AGENTS.md), [CONTRIBUTING.md coding standards](CONTRIBUTING.md#coding-standards), and the nearest scoped instructions. Target 500 physical lines per maintained source file; cohesive files up to 1,000 are acceptable, with 1,000 the maximum for new/modified maintained files. Keep separate constants/configuration and structured redacted logging. Preserve the security and migration rules below.
+
 ## Agent Work — Always-On Watchdog
 When working on playbooks (`apps/api/playbooks/`), brain block prompts, turn budgets, or block chaining: activate `/agent-builder` skill. It enforces the review checklist for every agent capability change:
 - Per-block `max_turns` set explicitly
