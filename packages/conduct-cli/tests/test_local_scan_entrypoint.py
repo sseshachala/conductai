@@ -56,7 +56,7 @@ raise SystemExit(code)
 """
 
 
-def run_scan(tmp_path, args, content=None):
+def run_scan(tmp_path, args, content=None, path=None):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     if content is not None:
@@ -78,6 +78,8 @@ def run_scan(tmp_path, args, content=None):
     ):
         environment.pop(key, None)
     environment["PYTHONPATH"] = str(SOURCE_ROOT)
+    if path is not None:
+        environment["PATH"] = str(path)
     before = {
         str(p.relative_to(home)): p.read_bytes() for p in home.rglob("*") if p.is_file()
     }
@@ -175,6 +177,50 @@ def test_scan_help_does_not_start_the_online_application(tmp_path):
     assert result.returncode == 0
     assert "--project" in result.stdout
     assert not result.stderr
+
+
+def test_shared_codex_evidence_uses_real_offline_entrypoint(tmp_path):
+    # A fixture executable proves presence detection without permitting execution.
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    # Windows resolves commands only through PATHEXT extensions.
+    name, body = (
+        ("codex.cmd", "@exit /b 99\r\n")
+        if sys.platform == "win32"
+        else ("codex", "#!/bin/sh\nexit 99\n")
+    )
+    (binaries / name).write_text(body, encoding="utf-8")
+    (binaries / name).chmod(0o755)
+    codex = tmp_path / "home/.codex"
+    codex.mkdir(parents=True)
+    (codex / "config.toml").write_text(
+        '[mcp_servers.example]\ncommand = "do-not-execute"\n', encoding="utf-8"
+    )
+    result = run_scan(tmp_path, ["scan", "--format", "json"], path=binaries)
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    subject, = payload["subjects"]
+    assert str(tmp_path) not in result.stdout
+    assert subject["configuration_status"] == "detected"
+    surfaces = {surface["surface"]: surface for surface in subject["surfaces"]}
+    assert set(surfaces) == {"codex-cli", "codex-desktop"}
+    assert surfaces["codex-cli"]["installation_status"] == "found"
+    assert all(surface["runtime_status"] == "not_assessed" for surface in surfaces.values())
+    assert subject["home_location"] == "default" and subject["home_variable"] is None
+    assert subject["runtime_status"] == subject["version_status"] == "not_assessed"
+    assert subject["effective_configuration_status"] == "not_assessed"
+    assert subject["configuration_sources"] == [
+        {"source": "config.toml", "scope": "user", "status": "parsed"}
+    ]
+
+
+def test_configuration_evidence_is_visible_in_text_report(tmp_path):
+    result = run_scan(tmp_path, ["scan"], "{}")
+    assert result.returncode == 0, result.stderr
+    assert "cursor: detected; runtime: not assessed; version: not assessed" in result.stdout
+    assert "user / mcp.json: parsed" in result.stdout
+    assert "    cursor: installation " in result.stdout
+    assert "; running not assessed" in result.stdout
 
 
 def test_unexpected_failure_uses_safe_report_and_stderr(tmp_path, monkeypatch, capsys):

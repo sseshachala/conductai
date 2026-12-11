@@ -29,6 +29,7 @@ class IssueCode(str, Enum):
     INVALID_SERVER_ENTRY = "invalid_server_entry"
     SERVER_LIMIT_EXCEEDED = "server_limit_exceeded"
     SCAN_FAILED = "scan_failed"
+    UNSUPPORTED_PLATFORM = "unsupported_platform"
 
 
 class Rule(str, Enum):
@@ -87,6 +88,60 @@ UNRESTRICTED_SANDBOX = "danger-full-access"
 NO_APPROVAL_POLICY = "never"
 BYPASS_PERMISSION_MODE = "bypassPermissions"
 SOURCE_SIBLING_LABEL = ".json beside configured tool root"
+NOT_ASSESSED = "not_assessed"
+
+
+class ConfigurationStatus(str, Enum):
+    DETECTED = "detected"
+    ROOT_ONLY = "root_only"
+    INCOMPLETE = "incomplete"
+
+
+class SourceStatus(str, Enum):
+    MISSING = "missing"
+    PARSED = "parsed"
+    PARTIAL = "partial"
+    INVALID = "invalid"
+    UNREADABLE = "unreadable"
+    OUTSIDE_SCOPE = "outside_scope"
+
+
+class InstallationStatus(str, Enum):
+    FOUND = "found"
+    NOT_FOUND = "not_found"
+    NOT_ASSESSED = "not_assessed"
+
+
+class HomeLocation(str, Enum):
+    DEFAULT = "default"
+    ENVIRONMENT = "environment"
+
+
+# Catalog surface -> (executables looked up on PATH, macOS application bundles).
+# Existence only: never executed, opened or reported by path. A shared configuration
+# root cannot tell Codex CLI from Desktop, so each surface carries its own probe.
+SURFACE_PROBES = {
+    "claude-code": (("claude",), ()),
+    "codex-cli": (("codex",), ()),
+    "codex-desktop": ((), ("Codex.app",)),
+    "cursor": (("cursor",), ("Cursor.app",)),
+    "windsurf": (("windsurf",), ("Windsurf.app",)),
+    "copilot-cli": (("copilot",), ()),
+}
+MACOS_PLATFORM = "darwin"
+MACOS_SYSTEM_APPLICATIONS = "/Applications"
+MACOS_USER_APPLICATIONS = "Applications"
+
+# Vendor-documented MCP scope precedence, highest first. Reported as documentation,
+# not as the client's effective merged configuration (trust and flags are unverified).
+DOCUMENTED_PRECEDENCE = {
+    "claude-code": ("project", "user", "legacy-user"),
+    "codex": ("project", "user"),
+    "cursor": ("project", "user"),
+    "windsurf": ("user",),
+    "copilot-cli": ("user",),
+}
+
 
 LIMITATIONS = (
     "Only supported configuration files are inspected; running processes and sessions are not inspected.",
@@ -94,6 +149,9 @@ LIMITATIONS = (
     "No findings does not mean secure. Runtime overrides, effective permissions and enforcement are unverified.",
     "Only explicitly selected project files are inspected; nested project entries are not traversed.",
     "Reports remain local and anonymous. No account, device fingerprint, telemetry or upload is created.",
+    "Installation evidence is executable/application presence only; client versions and running sessions are not assessed.",
+    "Shared Codex configuration cannot be attributed to the CLI or Desktop app; each is reported as a separate surface.",
+    "Sources are assessed independently; documented precedence is listed, but project trust and effective merged settings are not verified.",
 )
 
 LOGIN_COMMAND = "conduct login --no-sync"

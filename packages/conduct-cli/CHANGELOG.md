@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+- `conduct scan` reports per-subject configuration, installation and runtime evidence separately: per-source status (`missing`, `parsed`, `partial`, `invalid`, `unreadable`, `outside_scope`), custom-home origin, per-surface installation presence (Codex CLI and Desktop reported separately), documented scope precedence and a count of MCP names defined in more than one scope. Runtime, version and effective configuration remain `not_assessed` (#2691).
+
+### Fixed
+- A blank `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME` falls back to the default home instead of the current directory.
+
 ## [0.16.1] - 2026-12-10
 
 ### Security
