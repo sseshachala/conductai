@@ -65,3 +65,9 @@ The next account-sync slice must:
 6. Add the real UI/CLI-to-service acceptance journey before advertising saved cloud history or verified protection.
 
 See the [FY27 initiative](https://github.com/sseshachala/conductai/issues/2668) for the complete journey/backlog and the existing [contribution guide](../../CONTRIBUTING.md) and [agent guidance](../../AGENTS.md) for implementation conventions.
+
+## Release operation
+
+The CLI release workflow uses Ubuntu 24.04 for its Python 3.9/3.11/3.12 gate. Floating Ubuntu images can drop older Python distributions before the CLI's declared support window changes.
+
+Tag pushes use the triggering commit. If a release stops before publication, an authorised maintainer can dispatch `publish-cli.yml` from main with `release_tag` set to an existing tag such as `cli/v0.16.0`. The workflow resolves that tag once, pins tests/builds to the resolved commit, checks package/tag version agreement, and runs all release gates before OIDC upload. Preserve existing tags and never reuse an already published PyPI version.
