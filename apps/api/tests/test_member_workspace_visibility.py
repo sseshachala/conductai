@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -34,8 +35,12 @@ PATH = "/projects/{project_id}/members/{clerk_user_id}/workspaces"
 
 @pytest.fixture
 def database():
+    # Some suites replace ``sqlalchemy.create_engine`` with a wrapper that drops
+    # ``connect_args``; a creator keeps the connection usable from the TestClient
+    # worker thread regardless of that global patch.
     engine = create_engine(
-        "sqlite+pysqlite://", connect_args={"check_same_thread": False},
+        "sqlite+pysqlite://",
+        creator=lambda: sqlite3.connect(":memory:", check_same_thread=False),
         poolclass=StaticPool,
     )
     with Session(engine) as db:
@@ -88,7 +93,11 @@ def client(database, monkeypatch, real_require_permission):
     route = application.routes[-1]
     permission = next(dep.call for dep in route.dependant.dependencies if dep.name == "_")
     application.dependency_overrides[permission] = auth.require_permission(MEMBERS_MANAGE_PERMISSION)
-    application.dependency_overrides[get_db] = lambda: database
+    # Other suites purge app.core.database from sys.modules, so the ``get_db``
+    # imported above can differ from the one the route and auth dependencies
+    # captured. Override every identity the app can resolve.
+    for dependency in {get_db, auth.get_db, projects_members.get_db}:
+        application.dependency_overrides[dependency] = lambda: database
     with TestClient(application, raise_server_exceptions=False) as value:
         yield value
 
