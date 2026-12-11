@@ -183,8 +183,14 @@ def test_shared_codex_evidence_uses_real_offline_entrypoint(tmp_path):
     # A fixture executable proves presence detection without permitting execution.
     binaries = tmp_path / "bin"
     binaries.mkdir()
-    (binaries / "codex").write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
-    (binaries / "codex").chmod(0o755)
+    # Windows resolves commands only through PATHEXT extensions.
+    name, body = (
+        ("codex.cmd", "@exit /b 99\r\n")
+        if sys.platform == "win32"
+        else ("codex", "#!/bin/sh\nexit 99\n")
+    )
+    (binaries / name).write_text(body, encoding="utf-8")
+    (binaries / name).chmod(0o755)
     codex = tmp_path / "home/.codex"
     codex.mkdir(parents=True)
     (codex / "config.toml").write_text(
