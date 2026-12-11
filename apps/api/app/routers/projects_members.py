@@ -6,10 +6,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 import structlog
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.auth import get_user_id, get_workspace_id, require_permission, get_clerk_user_email, get_clerk_user_info, find_clerk_user_id_by_email, get_role_description
+from app.core.auth import _bearer, check_permission
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.email import send_template_email, APP_URL
@@ -22,6 +24,10 @@ from app.routers.projects_core import (
     _seed_starter_policies,
     _send_clerk_invite,
     router,
+)
+from app.routers.projects_members_constants import (
+    MEMBERS_MANAGE_PERMISSION,
+    MEMBER_WORKSPACES_LISTED_EVENT,
 )
 
 log = structlog.get_logger("app.routers.projects")
@@ -116,11 +122,19 @@ def get_member_workspaces(
     clerk_user_id: str,
     user_id: Annotated[str, Depends(get_user_id)],
     workspace_id: Annotated[str, Depends(get_workspace_id)],
-    _: Annotated[str, Depends(require_permission("platform.members.manage"))],
+    _: Annotated[str, Depends(require_permission(MEMBERS_MANAGE_PERMISSION))],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)] = None,
     db: Session = Depends(get_db),
 ):
+    """List a current member's workspaces only where this caller manages members."""
     if project_id != workspace_id:
         raise HTTPException(status_code=404, detail="Project not found")
+    member = db.execute(text("""
+        SELECT 1 FROM workspace_users
+        WHERE workspace_id = :ws AND clerk_user_id = :uid
+    """), {"ws": workspace_id, "uid": clerk_user_id}).fetchone()
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
     rows = db.execute(text("""
         SELECT w.id, w.name, wu.role, wu.joined_at
         FROM workspace_users wu
@@ -128,10 +142,34 @@ def get_member_workspaces(
         WHERE wu.clerk_user_id = :uid
         ORDER BY wu.joined_at
     """), {"uid": clerk_user_id}).fetchall()
-    return [
-        MemberWorkspaceOut(id=str(r.id), name=r.name, role=r.role, joined_at=r.joined_at)
-        for r in rows
-    ]
+    visible = []
+    for row in rows:
+        target_workspace = str(row.id)
+        if target_workspace != workspace_id:
+            try:
+                # Resolve the destination with the original credential. A CLI/API
+                # token stays workspace-bound even if its user belongs elsewhere.
+                get_workspace_id(
+                    credentials=credentials, ws_id=target_workspace,
+                    x_workspace_id=None, db=db,
+                )
+                check_permission(
+                    user_id=user_id, workspace_id=target_workspace,
+                    credentials=credentials, db=db,
+                    permission=MEMBERS_MANAGE_PERMISSION,
+                )
+            except HTTPException as exc:
+                if exc.status_code != status.HTTP_403_FORBIDDEN:
+                    raise
+                continue
+        visible.append(MemberWorkspaceOut(
+            id=target_workspace, name=row.name, role=row.role, joined_at=row.joined_at,
+        ))
+    log.debug(
+        MEMBER_WORKSPACES_LISTED_EVENT,
+        workspace_id=workspace_id, outcome="completed", visible_workspace_count=len(visible),
+    )
+    return visible
 
 
 @router.post("/{project_id}/members", status_code=201)
