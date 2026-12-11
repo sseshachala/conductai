@@ -299,6 +299,7 @@ def main():
     mcp_p = sub.add_parser("mcp", help="Manage the Conduct MCP server")
     mcp_sub = mcp_p.add_subparsers(dest="mcp_command")
     mcp_sub.add_parser("install", help="Register conduct-mcp in Claude Code and Codex")
+    mcp_sub.add_parser("harden", help="Preview removal of inline Conduct MCP credentials (local only)")
 
     # conduct skill
     skill_p = sub.add_parser("skill", help="Manage Guard skill packs")

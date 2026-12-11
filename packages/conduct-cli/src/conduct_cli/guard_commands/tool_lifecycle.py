@@ -8,6 +8,7 @@ import shlex
 import subprocess
 
 from conduct_cli.deployment import is_hosted_mcp_move, resolve
+from conduct_cli.mcp_client_config import dynamic_entry, entry_endpoint, managed_entry
 from conduct_cli.tool_adapters import ADAPTERS, CONDUCT_MCP_KEY, LEGACY_MCP_KEYS
 from conduct_cli.tool_config import edit_document
 from . import shared
@@ -144,6 +145,8 @@ def configure_hooks(tool, python, hook_path=None, remove=False):
 def owned_mcp(entry, endpoint):
     if not isinstance(entry, dict):
         return False
+    if dynamic_entry(entry, endpoint):
+        return True
     if entry.get("command") in {"conduct-mcp", "conductguard-mcp"}:
         return True
     args = entry.get("args")
@@ -157,8 +160,7 @@ def owned_mcp(entry, endpoint):
 
 
 def _endpoint(entry):
-    args = entry.get("args") if isinstance(entry, dict) else None
-    return args[2] if isinstance(args, list) and len(args) == 5 else (entry or {}).get("url")
+    return entry_endpoint(entry)
 
 
 def ours_mcp(entry, endpoint):
@@ -170,8 +172,7 @@ def managed_mcp(entry):
     """Recognize managed credentials when switching the selected deployment."""
     if not isinstance(entry, dict):
         return False
-    args = entry.get("args")
-    endpoint = args[2] if isinstance(args, list) and len(args) == 5 else entry.get("url")
+    endpoint = entry_endpoint(entry)
     return owned_mcp(entry, endpoint) if isinstance(endpoint, str) else (
         entry.get("command") in {"conduct-mcp", "conductguard-mcp"})
 
@@ -219,8 +220,7 @@ def configure_mcp(tool, config, remove=False, project=None):
                         changed |= _drop_shadowing(local, selected.mcp)
             if not remove and source.scope == "user":
                 key = CONDUCT_MCP_KEY
-                entry = {"type": "http", "url": selected.mcp, "headers": {"Authorization": f"Bearer {token}"}} if tool == "copilot-cli" else {
-                    "command": "npx", "args": ["-y", "mcp-remote", selected.mcp, "--header", f"Authorization: Bearer {token}"]}
+                entry = managed_entry(selected.mcp)
                 prior = servers.get(key)
                 if prior is not None and prior != entry and not managed_mcp(prior):
                     raise ValueError("User-owned MCP override; left unchanged")

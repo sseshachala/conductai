@@ -59,10 +59,36 @@ jobs:
         run: >-
           pytest tests/test_hook_dispatch.py tests/test_local_scan.py
           tests/test_local_scan_entrypoint.py tests/test_discovery_inventory.py
-          tests/test_tool_adapters.py tests/test_tool_catalog.py tests/test_log_util.py -q
+          tests/test_tool_adapters.py tests/test_tool_catalog.py tests/test_log_util.py
+          tests/test_mcp_auth.py tests/test_mcp_hardening.py tests/test_tool_lifecycle.py -q
+
+  mcp-auth-transport:
+    needs: source
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6.2.0
+        with:
+          node-version: "24"
+      - name: Install pinned bridge and CLI test dependencies
+        run: |
+          python -m pip install -e 'packages/conduct-cli[test]'
+          npm install --prefix "$RUNNER_TEMP/mcp-auth" --ignore-scripts --no-audit --no-fund --package-lock=false mcp-remote@0.18.1
+      - name: Verify credential refresh through the actual MCP bridge
+        env:
+          MCP_REMOTE_TEST_CLIENT: ${{ runner.temp }}/mcp-auth/node_modules/mcp-remote/dist/client.js
+        run: python -m pytest packages/conduct-cli/tests/test_mcp_headers_transport.py -q
 
   publish:
-    needs: [source, test]
+    needs: [source, test, mcp-auth-transport]
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:

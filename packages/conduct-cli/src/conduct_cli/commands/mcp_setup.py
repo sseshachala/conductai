@@ -8,23 +8,26 @@ import urllib.request
 from pathlib import Path
 
 from conduct_cli import deployment
+from conduct_cli.mcp_client_config import managed_entry
 from conduct_cli.commands.shared import GRAY, GREEN, RED, RESET, YELLOW, _load_config
 
 
 # ── Commands ──────────────────────────────────────────────────────────────────
 
 # #1219 Phase 3 M3 (Option A): stdio bridge is Cloudflare's `mcp-remote`.
-# `npx -y mcp-remote <url> --header "Authorization: Bearer <token>"` is what
+# A pinned mcp-remote with a dynamic credential command is what
 # Claude.ai / Claude Code / Cursor / Codex / VS Code Copilot all speak — one
 # bridge, one endpoint. Native Python bridge tracked in #1229.
 def _mcp_remote_args(api_url: str, token: str) -> list:
-    """Args list for the mcp-remote invocation. Kept as a helper so JSON and
-    TOML writers stay in sync."""
+    """Secret-free mcp-remote arguments shared by JSON and TOML writers.
+
+    ``token`` remains a compatibility argument; credentials come from the current
+    sign-in through the bridge's destination-bound credential command.
+    """
     cfg = _load_config()
     if deployment.api_url(cfg) != api_url.rstrip("/"):
         cfg = {"api_url": api_url}
-    return ["-y", "mcp-remote", deployment.resolve(cfg).mcp,
-            "--header", f"Authorization: Bearer {token}"]
+    return managed_entry(deployment.resolve(cfg).mcp)["args"]
 
 
 def _write_mcp_config(

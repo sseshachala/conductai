@@ -8,6 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-10
+
+### Security
+
+- Conduct MCP setup now writes a pinned `mcp-remote` credential command instead
+  of copying agent tokens into client configuration or process arguments.
+  The command reads the current owner-private Conduct credential store,
+  checks the selected MCP destination and supports refresh after a 401.
+- `conduct mcp harden` previews migration of existing Conduct-owned entries;
+  `--apply` removes their redundant credential copies while preserving native
+  OAuth, custom integrations and connection metadata. Restart affected clients
+  to replace running connections. The existing credential store remains in use.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
