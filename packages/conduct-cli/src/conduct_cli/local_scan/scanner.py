@@ -22,6 +22,7 @@ from .constants import (
 )
 from .discovery import count_cross_scope_duplicates, describe
 from .mcp_inventory import build_inventory
+from .permission_analysis import analyze as analyze_permissions
 from .models import ConfigurationSource, Finding, ScanIssue, ScanReport, Subject
 from .rules import agent_rules, server_rules
 
@@ -114,6 +115,8 @@ def _inventory(report: ScanReport, subject: Subject, documents: list) -> None:
     """Attach per-server records; inventory-only shape errors make the source partial."""
     records, malformed = build_inventory(subject.id, subject.framework, documents)
     report.mcp_servers.extend(records)
+    if documents:
+        analyze_permissions(report, subject, documents, records)
     for label, scope in malformed:
         report.issues.append(
             ScanIssue(IssueCode.INVALID_SERVER_ENTRY, subject.id, label, scope)

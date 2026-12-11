@@ -16,6 +16,7 @@ from .inventory_constants import (
     Transport,
     TransportEvidence,
 )
+from .permission_models import ToolAuthority
 from .constants import (
     LIMITATIONS,
     NOT_ASSESSED,
@@ -156,6 +157,7 @@ class ScanReport:
     subjects: list[Subject] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     mcp_servers: list[McpServer] = field(default_factory=list)
+    tool_authority: ToolAuthority = field(default_factory=ToolAuthority)
     issues: list[ScanIssue] = field(default_factory=list)
     limitations: tuple[str, ...] = LIMITATIONS
 
