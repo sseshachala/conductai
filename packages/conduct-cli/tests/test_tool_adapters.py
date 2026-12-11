@@ -55,12 +55,35 @@ def test_project_opt_in_scope_and_disabled_override(isolated):
     (project / ".cursor/mcp.json").write_text(json.dumps({"mcpServers": {"conduct": {"url": "https://other.invalid", "disabled": True}}}))
     default = inventory.collect(config_only=True)["agents"][0]["evidence"]
     assert len(default["mcp_servers"]) == 1
-    assert default["mcp_configured"]
+    # The label alone is a named server, not configured Conduct MCP.
+    assert default["conduct_named_mcp_server"]
+    assert not default["mcp_configured"]
     selected = inventory.collect(config_only=True, project=project)["agents"][0]["evidence"]
     assert len(selected["mcp_servers"]) == 2
     assert len({s["id"] for s in selected["mcp_servers"]}) == 2
     assert not selected["mcp_configured"]
+    assert not selected["conduct_named_mcp_server"]
     assert "private.invalid" not in json.dumps(selected)
+
+
+@pytest.mark.parametrize("name", ["conduct", "conduct-guard"])
+def test_conduct_label_is_not_configuration_without_managed_shape(isolated, name):
+    from conduct_cli.mcp_client_config import managed_entry
+    root = ADAPTERS["cursor"].root()
+    root.mkdir()
+    impostor = {"command": "npx", "args": ["-y", "some-other-server"]}
+    (root / "mcp.json").write_text(json.dumps({"mcpServers": {name: impostor}}))
+    evidence = inventory.collect(config_only=True)["agents"][0]["evidence"]
+    assert evidence["conduct_named_mcp_server"] and not evidence["mcp_configured"]
+    (root / "mcp.json").write_text(json.dumps({"mcpServers": {
+        name: managed_entry("https://api.example.invalid/guard/mcp")}}))
+    evidence = inventory.collect(config_only=True)["agents"][0]["evidence"]
+    assert evidence["conduct_named_mcp_server"] and evidence["mcp_configured"]
+    # A managed shape under another label is a third-party server, not Conduct MCP.
+    (root / "mcp.json").write_text(json.dumps({"mcpServers": {
+        "renamed": managed_entry("https://api.example.invalid/guard/mcp")}}))
+    evidence = inventory.collect(config_only=True)["agents"][0]["evidence"]
+    assert not evidence["conduct_named_mcp_server"] and not evidence["mcp_configured"]
 
 
 def test_project_symlink_escape_rejected(isolated):
