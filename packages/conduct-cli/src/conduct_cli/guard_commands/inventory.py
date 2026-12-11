@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
+from conduct_cli.config_documents import read_document as _document
 from conduct_cli.tool_catalog import TOOLS as TOOL_CATALOG
 from conduct_cli.tool_adapters import ADAPTERS
 
@@ -54,28 +55,6 @@ def installation_id(tool, root=None):
     if root is None:
         return None
     return hashlib.sha256((canonical_tool(tool) + ":" + str(root.resolve())).encode()).hexdigest()
-
-
-def _document(path):
-    if not path.exists():
-        return {}
-    if not path.is_file() or path.stat().st_size > 1_000_000:
-        raise ValueError("Oversized configuration")
-    with path.open(encoding="utf-8") as stream:
-        raw = stream.read(1_000_001)
-    if len(raw) > 1_000_000:
-        raise ValueError("Oversized configuration")
-    if path.suffix == ".toml":
-        try:
-            import tomllib
-        except ImportError:
-            import tomli as tomllib
-        result = tomllib.loads(raw)
-    else:
-        result = json.loads(raw)
-    if not isinstance(result, dict):
-        raise ValueError("Expected an object")
-    return result
 
 
 def _managed_hook(entries):

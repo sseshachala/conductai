@@ -1,0 +1,196 @@
+"""Real module entry point under process/network/write denial and synthetic homes."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+CANARY = "synthetic-private-canary-do-not-emit"
+SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
+TIMEOUT_SECONDS = 20
+
+# The audit hook observes attempts even if product code catches the resulting error.
+BOOTSTRAP = r"""
+import os
+from pathlib import Path
+import runpy
+import sys
+
+fixture_home = Path(sys.argv[1])
+Path.home = classmethod(lambda cls: fixture_home)
+sys.argv = ["conduct"] + sys.argv[2:]
+violations = []
+
+def audit(event, args):
+    if event.startswith("socket.") or event in (
+        "subprocess.Popen", "os.system", "os.posix_spawn", "os.exec", "os.mkdir",
+        "os.remove", "os.rmdir", "os.rename", "os.symlink", "os.link", "os.truncate", "os.chmod",
+    ):
+        violations.append(event)
+        raise RuntimeError("Forbidden scan side effect")
+    if event == "open":
+        path, mode, flags = args
+        if isinstance(path, (str, bytes, os.PathLike)) and str(fixture_home / ".conduct") in os.fsdecode(path):
+            violations.append("account_access")
+            raise RuntimeError("Forbidden account access")
+        if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+            violations.append("write")
+            raise RuntimeError("Forbidden scan write")
+
+sys.addaudithook(audit)
+try:
+    runpy.run_module("conduct_cli.main", run_name="__main__")
+    code = 0
+except SystemExit as exc:
+    code = exc.code
+if violations:
+    sys.stderr.write("Forbidden side effect: " + ",".join(violations))
+    code = 97
+if "conduct_cli.application" in sys.modules or "conduct_cli.log_util" in sys.modules:
+    sys.stderr.write("Loaded authenticated startup or telemetry")
+    code = 98
+raise SystemExit(code)
+"""
+
+
+def run_scan(tmp_path, args, content=None):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    if content is not None:
+        cursor = home / ".cursor"
+        cursor.mkdir(exist_ok=True)
+        (cursor / "mcp.json").write_text(content, encoding="utf-8")
+    account = home / ".conduct"
+    account.mkdir(exist_ok=True)
+    (account / "config.json").write_text(
+        json.dumps({"agent_token": CANARY, "workspace_id": CANARY})
+    )
+    environment = os.environ.copy()
+    for key in (
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "COPILOT_HOME",
+        "CI",
+        "CONDUCT_NO_AUTOUPDATE",
+    ):
+        environment.pop(key, None)
+    environment["PYTHONPATH"] = str(SOURCE_ROOT)
+    before = {
+        str(p.relative_to(home)): p.read_bytes() for p in home.rglob("*") if p.is_file()
+    }
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", BOOTSTRAP, str(home), *args],
+        env=environment,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_SECONDS,
+        check=False,
+    )
+    after = {
+        str(p.relative_to(home)): p.read_bytes() for p in home.rglob("*") if p.is_file()
+    }
+    assert before == after
+    assert CANARY not in result.stdout + result.stderr
+    assert str(home) not in result.stdout + result.stderr
+    return result
+
+
+@pytest.mark.parametrize("format", ["text", "json"])
+def test_real_entrypoint_needs_no_account_network_processes_or_writes(tmp_path, format):
+    result = run_scan(
+        tmp_path,
+        ["scan", "--format", format, "--verbose"],
+        json.dumps(
+            {
+                "mcpServers": {
+                    CANARY: {
+                        "command": CANARY,
+                        "args": ["--token", CANARY],
+                        "env": {"API_KEY": CANARY},
+                    }
+                }
+            }
+        ),
+    )
+    assert result.returncode == 0, result.stderr
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    assert [event["event"] for event in events] == [
+        "local_scan_started",
+        "local_scan_completed",
+    ]
+    if format == "json":
+        payload = json.loads(result.stdout)
+        assert payload["account_linked"] is False
+        assert payload["installation_id"] is None
+        assert payload["status"] == "complete"
+        assert len(payload["findings"]) == 1
+        assert payload["scan_id"] == events[0]["scan_id"] == events[1]["scan_id"]
+        assert payload["protection_guidance"][0]["command"] == "conduct login --no-sync"
+    else:
+        assert "Credential stored directly" in result.stdout
+        assert "conduct guard tool setup --tool cursor" in result.stdout
+        assert "enforcement remains unverified" in result.stdout
+
+
+def test_parse_failure_is_offline_and_does_not_repeat_untrusted_input(tmp_path):
+    result = run_scan(tmp_path, ["scan", f"--token={CANARY}"])
+    assert result.returncode == 2
+    assert "Invalid scan arguments" in result.stderr
+    assert not result.stdout
+
+
+def test_global_options_cannot_turn_scan_into_online_startup(tmp_path):
+    result = run_scan(
+        tmp_path, ["--server", f"https://{CANARY}.invalid", "scan", "--format", "json"]
+    )
+    assert result.returncode == 2
+    assert "Invalid scan arguments" in result.stderr
+
+
+def test_partial_result_is_not_a_successful_clean_scan(tmp_path):
+    result = run_scan(tmp_path, ["scan", "--format", "json"], f'{{"{CANARY}": invalid')
+    assert result.returncode == 2
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "partial"
+    assert payload["issues"][0]["code"] == "config_unreadable"
+    assert json.loads(result.stderr)["level"] == "warning"
+
+
+def test_optional_ci_exit_distinguishes_findings_from_collection_failure(tmp_path):
+    result = run_scan(
+        tmp_path,
+        ["scan", "--format", "json", "--fail-on-findings"],
+        '{"mcpServers":{"example":{"url":"http://remote.invalid/mcp"}}}',
+    )
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["status"] == "complete"
+
+
+def test_scan_help_does_not_start_the_online_application(tmp_path):
+    result = run_scan(tmp_path, ["scan", "--help"])
+    assert result.returncode == 0
+    assert "--project" in result.stdout
+    assert not result.stderr
+
+
+def test_unexpected_failure_uses_safe_report_and_stderr(tmp_path, monkeypatch, capsys):
+    from conduct_cli.local_scan import cli
+
+    def fail(*args, **kwargs):
+        raise RuntimeError(CANARY)
+
+    monkeypatch.setattr(cli, "scan", fail)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--format", "json"])
+    assert stopped.value.code == 2
+    captured = capsys.readouterr()
+    assert CANARY not in captured.out + captured.err
+    assert json.loads(captured.out)["status"] == "failed"
+    assert json.loads(captured.out)["issues"][0]["code"] == "scan_failed"
+    events = [json.loads(line) for line in captured.err.splitlines()]
+    assert events[0]["event"] == "local_scan_failed"
+    assert events[0]["level"] == "error"

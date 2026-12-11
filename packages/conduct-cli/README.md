@@ -13,7 +13,27 @@ Runs on Linux, macOS, and Windows. Python 3.9–3.12.
 pip install conduct-cli
 ```
 
-## Quick start
+## Scan locally without an account
+
+Available in conduct-cli 0.16.0 and later. Upgrade the installed CLI first:
+
+```bash
+python -m pip install --upgrade conduct-cli
+```
+
+```bash
+conduct scan
+conduct scan --format json
+conduct scan --project /path/to/project --fail-on-findings
+```
+
+The command reads supported Claude Code, Codex, Cursor, Windsurf and Copilot CLI configuration. It checks inline MCP credentials, remote HTTP endpoints and selected approval/sandbox settings, then gives fixes and optional protection commands. It makes no network requests, reads no Conduct account credentials, runs no configured MCP commands and creates no persistent device identity. Existing configuration is unchanged.
+
+Unreadable or invalid configuration coverage is explicit. Exit codes: `0` scan completed, `1` findings with `--fail-on-findings`, `2` incomplete/failed scan or invalid arguments. A completed scan with no findings does not establish security or runtime protection.
+
+The report stays anonymous and local, including on a machine already signed in. Optional `conduct login --no-sync` connects an account separately; this scan does not upload or attach its report. See the [local scan and account handoff](https://github.com/sseshachala/conductai/blob/main/docs/reference/local-scan.md) for the implemented boundary and remaining account-sync work.
+
+## Quick start with an account
 
 ```bash
 # Authenticate (one-time)
@@ -40,6 +60,7 @@ conduct test --all
 
 | Command | Description |
 |---------|-------------|
+| `conduct scan` | Account-free local findings and explicit protection guidance; no network or configuration changes |
 | `conduct login` | Save connection config to `~/.conduct/config.json` |
 | `conduct projects` | List all projects |
 | `conduct create project <name>` | Create a project |
@@ -127,8 +148,7 @@ That's it. Policy enforcement is active from the next tool call.
 | `conduct guard status` | Show today's spend, session count, and violations |
 | `conduct guard audit [--since 7d]` | Print recent guard events in a table |
 | `conduct verify [--evidence FILE] [--strict] [--format json]` | Map guard events to OWASP Agentic Top 10; exit 1 in CI if blocked events (--strict) |
-| `conduct guard discover` | Scan local environment for AI agents; report Guard coverage % |
-| `conduct guard discover --register` | Register discovered agents under Guard |
+| `conduct guard discover` | Discover installation/configuration evidence and attempt workspace synchronization; configuration is not proof of protection |
 
 ### Advisory mode
 

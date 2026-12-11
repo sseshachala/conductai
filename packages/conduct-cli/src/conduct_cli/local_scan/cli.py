@@ -1,0 +1,200 @@
+"""Offline command, bounded diagnostics and explicit online-protection handoff."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from .constants import (
+    EVENT_COMPLETED,
+    EVENT_FAILED,
+    EVENT_STARTED,
+    EXIT_FINDINGS,
+    EXIT_INCOMPLETE,
+    EXIT_SUCCESS,
+    LOGIN_COMMAND,
+    POLICY_PREVIEW_COMMAND,
+    TOOL_SETUP_COMMAND,
+    TOOL_VERIFY_COMMAND,
+    WORKSPACE_COMMAND,
+    IssueCode,
+    ScanStatus,
+)
+from .models import ScanIssue, ScanReport
+from .scanner import scan, timestamp
+
+
+class ScanParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse's default repeats arbitrary input, which can contain credentials.
+        self.exit(EXIT_INCOMPLETE, "Invalid scan arguments. Run conduct scan --help.\n")
+
+
+def _event(
+    event: str, scan_id: str, level: str = "info", status: str | None = None
+) -> None:
+    """Separate from the authenticated logger: no handlers, files or telemetry sinks."""
+    metadata = {
+        "event": event,
+        "scan_id": scan_id,
+        "level": level,
+        "component": "local_scan",
+        "timestamp": timestamp(),
+    }
+    if status is not None:
+        metadata["status"] = status
+    print(json.dumps(metadata), file=sys.stderr)
+
+
+def protection_steps(report: ScanReport) -> list[dict]:
+    steps = [
+        {
+            "command": LOGIN_COMMAND,
+            "description": "Optional: sign in or create an account online, without installing hooks.",
+        },
+        {
+            "command": WORKSPACE_COMMAND,
+            "description": "Review available workspaces and select the intended workspace.",
+        },
+        {
+            "command": POLICY_PREVIEW_COMMAND,
+            "description": "Fetch and preview workspace policies online before applying setup.",
+        },
+    ]
+    for subject in report.subjects:
+        steps.extend(
+            [
+                {
+                    "command": TOOL_SETUP_COMMAND.format(tool=subject.framework),
+                    "description": "Only after review: change this tool's hooks, MCP and supported routing configuration.",
+                },
+                {
+                    "command": TOOL_VERIFY_COMMAND.format(tool=subject.framework),
+                    "description": "After restarting the tool: inspect configuration and gateway connectivity; enforcement remains unverified.",
+                },
+            ]
+        )
+    return steps
+
+
+def _text(report: ScanReport) -> str:
+    subjects = {subject.id: subject.framework for subject in report.subjects}
+    lines = [
+        "ConductAI local scan",
+        "",
+        f"Status: {report.status.value}",
+        f"Agent configurations detected: {len(report.subjects)}",
+        f"Findings: {len(report.findings)}",
+        "",
+    ]
+    for finding in report.findings:
+        location = (
+            f"{subjects[finding.subject_id]} / {finding.scope} / {finding.source}"
+        )
+        if finding.server_index is not None:
+            location += f" / MCP entry {finding.server_index}"
+        lines.extend(
+            [
+                f"[{finding.severity.value}] {finding.rule_id.value}: {finding.title}",
+                f"  {location}",
+                f"  Fix: {finding.remediation}",
+                "",
+            ]
+        )
+    if report.issues:
+        lines.append("Incomplete coverage — these areas were not assessed:")
+        lines.extend(
+            f"  {subjects.get(issue.subject_id, issue.subject_id)} / {issue.scope} / {issue.source}: {issue.code.value}"
+            for issue in report.issues
+        )
+        lines.append("")
+    if not report.findings:
+        lines.append(
+            "No findings from the inspected configuration. This does not establish security or protection."
+        )
+    lines.extend(
+        [
+            "",
+            "Optional next step: connect an account and review protection.",
+            "These commands use the network and may change configuration when you choose to run setup.",
+            "Your local report is not uploaded or attached to an account by these instructions.",
+        ]
+    )
+    for step in protection_steps(report):
+        lines.extend([f"  {step['command']}", f"    {step['description']}"])
+    lines.extend(
+        [
+            "",
+            "Coverage and privacy:",
+            *(f"  {limitation}" for limitation in report.limitations),
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _render(report: ScanReport, output_format: str) -> None:
+    if output_format == "json":
+        payload = report.to_dict()
+        payload["protection_guidance"] = protection_steps(report)
+        print(json.dumps(payload, indent=2))
+    else:
+        print(_text(report))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = ScanParser(
+        prog="conduct scan",
+        description="Inspect supported local AI/MCP configuration without an account or network access.",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Report format (default: text)",
+    )
+    parser.add_argument(
+        "--project",
+        type=Path,
+        help="Also inspect MCP configuration in this explicitly selected project",
+    )
+    parser.add_argument(
+        "--fail-on-findings",
+        action="store_true",
+        help="Exit 1 for findings; incomplete scans always exit 2",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Write safe structured lifecycle diagnostics to stderr",
+    )
+    args = parser.parse_args(argv)
+    scan_id = str(uuid4())
+    if args.verbose:
+        _event(EVENT_STARTED, scan_id)
+    try:
+        report = scan(args.project, scan_id)
+    except Exception:  # noqa: BLE001 — final privacy boundary; emit only allowlisted report/metadata
+        # Never expose exception text, traceback, user paths or configuration values.
+        report = ScanReport(
+            scan_id, timestamp(), completed_at=timestamp(), status=ScanStatus.FAILED
+        )
+        report.issues.append(
+            ScanIssue(IssueCode.SCAN_FAILED, "scan", "local configuration", "local")
+        )
+        _event(EVENT_FAILED, scan_id, "error", report.status.value)
+        _render(report, args.format)
+        raise SystemExit(EXIT_INCOMPLETE) from None
+    if args.verbose or report.status != ScanStatus.COMPLETE:
+        _event(
+            EVENT_COMPLETED,
+            scan_id,
+            "info" if report.status == ScanStatus.COMPLETE else "warning",
+            report.status.value,
+        )
+    _render(report, args.format)
+    if report.status != ScanStatus.COMPLETE:
+        return EXIT_INCOMPLETE
+    return EXIT_FINDINGS if args.fail_on_findings and report.findings else EXIT_SUCCESS
