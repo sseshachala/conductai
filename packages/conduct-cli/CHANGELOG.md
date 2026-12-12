@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
 ### Added
 - `conduct scan` findings carry `rule_version`, `ruleset_version`, `confidence` (`high`/`medium`/`low`) with `confidence_basis` (`declared_value`, `pattern_match`, `absence_of_evidence`, `name_heuristic`), a `limitation` on every rule, and a `fix` object: manual steps ending in a rerun, a docs link, `automatic: false`, and for AGENT/PERM rules the client's `conduct guard tool setup|verify` command. Nothing is applied automatically.
 - JSON `assessment` summary: coverage (`complete`/`partial`/`failed`) with issue counts, areas never assessed, counts by severity, confidence and rule, and per-client coverage and highest severity. No score or certification is implied.
