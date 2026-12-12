@@ -19,7 +19,7 @@ def test_matrix_is_versioned_and_unknown_version_rejected():
 
 def test_matrix_values_equal_pre_existing_trial_behaviour():
     lim = lambda k: limit_for(c.PLAN_FREE_TRIAL, k)  # noqa: E731
-    assert (lim(c.LIMIT_TRIAL_DAYS), lim(c.LIMIT_TRIAL_RPM), lim(c.LIMIT_TRIAL_TPM)) == (7, 60, 100_000)
+    assert (lim(c.LIMIT_TRIAL_DAYS), lim(c.LIMIT_TRIAL_RPM), lim(c.LIMIT_TRIAL_TPM)) == (14, 60, 100_000)
     assert (lim(c.LIMIT_TRIAL_MONTHLY_USD), lim(c.LIMIT_TRIAL_HARD_USD)) == (2.0, 2.0)
     assert (lim(c.LIMIT_TRIAL_DAILY_REQUESTS), lim(c.LIMIT_TRIAL_CAP_WINDOW_HOURS)) == (200, 24)
 
@@ -75,5 +75,5 @@ def test_transition_that_would_remove_enforcement_is_rejected(monkeypatch):
 
 def test_trial_seed_and_upstream_constants_come_from_matrix():
     from app.modules.guard import trial_seed, trial_upstream
-    assert trial_seed.TRIAL_DAYS == 7 and trial_seed.TRIAL_RPM == 60
+    assert trial_seed.TRIAL_DAYS == 14 and trial_seed.TRIAL_RPM == 60
     assert trial_upstream.TRIAL_DAILY_CAP == 200 and trial_upstream.TRIAL_CAP_WINDOW_HOURS == 24

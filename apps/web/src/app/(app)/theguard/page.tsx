@@ -102,7 +102,7 @@ function GuardDashboard() {
             <div style={{ fontSize: 12, color: "var(--brand-text-2, #065f46)" }}>
               {trialSession.setup_required
                 ? "A deployment administrator needs to configure the demo provider."
-                : "Uses a 7-day trial identity. No personal provider key needed."}
+                : "Uses a 14-day trial identity. No personal provider key needed."}
             </div>
           </div>
           <Link

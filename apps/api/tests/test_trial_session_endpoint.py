@@ -36,7 +36,7 @@ if not _db_is_reachable():
 from sqlalchemy import text  # noqa: E402
 from app.core.database import SessionLocal  # noqa: E402
 from app.modules.guard.routers.trial import get_trial_session  # noqa: E402
-from app.modules.guard.trial_seed import TRIAL_IDENTITY_NAME, TRIAL_PLAN  # noqa: E402
+from app.modules.guard.trial_seed import TRIAL_DAYS, TRIAL_IDENTITY_NAME, TRIAL_PLAN  # noqa: E402
 from app.modules.guard.trial_upstream import TRIAL_DAILY_CAP  # noqa: E402
 
 
@@ -79,7 +79,7 @@ def test_on_demand_seed_when_no_trial_identity(empty_ws):
     assert out.plan == TRIAL_PLAN
     assert out.expired is False
     assert out.token and out.token.startswith("cond_agt_")
-    assert 6 <= out.days_remaining <= 7
+    assert TRIAL_DAYS - 1 <= out.days_remaining <= TRIAL_DAYS
     assert out.cap_used == 0
     assert out.cap_max == TRIAL_DAILY_CAP
     assert out.gateway_url  # non-empty

@@ -72,7 +72,7 @@ export function classifyIdentity(id: Identity): IdentityKind {
     case "conduct_api": return "human"
   }
   // Legacy fallbacks.
-  if (id.name === "Trial (7 days)") return "trial"
+  if (id.name === "Trial" || id.name === "Trial (7 days)") return "trial"
   if (id.name.includes("(CLI)")) return "auto"
   if (id.name.includes("(auto)")) return "auto"
   return "human"

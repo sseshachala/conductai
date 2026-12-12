@@ -73,7 +73,7 @@ def test_endpoint_returns_own_workspace_plan_only(db):
     a = _client(db, free_ws).get("/entitlements/current").json()
     b = _client(db, trial_ws).get("/entitlements/current").json()
     assert a["workspace_id"] == free_ws and a["plan"] == "free" and a["limits"] == {}
-    assert b["workspace_id"] == trial_ws and b["plan"] == TRIAL_PLAN and b["limits"]["trial.days"] == 7
+    assert b["workspace_id"] == trial_ws and b["plan"] == TRIAL_PLAN and b["limits"]["trial.days"] == 14
     assert "trial.funded_upstream" not in a["features"]
     assert a["matrix_version"] == "1"
     # nothing secret-shaped in the response

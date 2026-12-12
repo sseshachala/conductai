@@ -40,6 +40,7 @@ if not _db_is_reachable():
 from sqlalchemy import text  # noqa: E402
 from app.core.database import SessionLocal  # noqa: E402
 from app.modules.guard.trial_seed import (  # noqa: E402
+    TRIAL_DAYS,
     TRIAL_HARD_USD,
     TRIAL_IDENTITY_NAME,
     TRIAL_MONTHLY_USD,
@@ -121,7 +122,7 @@ def test_seed_trial_inserts_expected_rows(ws):
     assert ai is not None
     assert ai.lifecycle_state == "active"
     delta_days = (ai.expires_at - datetime.now(timezone.utc)).days
-    assert 6 <= delta_days <= 7
+    assert TRIAL_DAYS - 1 <= delta_days <= TRIAL_DAYS
 
 
 def test_seed_trial_is_idempotent(ws):

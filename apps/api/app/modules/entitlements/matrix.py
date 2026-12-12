@@ -28,7 +28,7 @@ _FREE_FOREVER = {
 }
 
 _TRIAL_LIMITS = {
-    c.LIMIT_TRIAL_DAYS: 7,                # trial_seed.TRIAL_DAYS (public copy says 14: owner decision)
+    c.LIMIT_TRIAL_DAYS: 14,               # owner decision 2026-12-12: 14 days everywhere
     c.LIMIT_TRIAL_RPM: 60,
     c.LIMIT_TRIAL_TPM: 100_000,
     c.LIMIT_TRIAL_MONTHLY_USD: 2.0,

@@ -5,7 +5,7 @@ Called from the Clerk `user.created` webhook and from `/theguard/try` first-hit
 
 Sets `workspaces.plan='free_trial'`, inserts a workspace-default
 `guard_rate_limits` row, inserts a workspace-default `guard_spend_budgets`
-row, and mints a 7-day trial `AgentIdentity`.
+row, and mints a 14-day trial `AgentIdentity`.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ TRIAL_TPM = _TRIAL_SPEC.limits[LIMIT_TRIAL_TPM]
 TRIAL_MONTHLY_USD = _TRIAL_SPEC.limits[LIMIT_TRIAL_MONTHLY_USD]
 TRIAL_HARD_USD = _TRIAL_SPEC.limits[LIMIT_TRIAL_HARD_USD]
 TRIAL_DAYS = _TRIAL_SPEC.limits[LIMIT_TRIAL_DAYS]
-TRIAL_IDENTITY_NAME = "Trial (7 days)"
+TRIAL_IDENTITY_NAME = "Trial"
 
 
 def link_trial_owner(db: Session, workspace_id: str, identity_id: str) -> None:
