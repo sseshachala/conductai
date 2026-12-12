@@ -68,13 +68,51 @@ def is_responses_path(path: str | None) -> bool:
     return p.endswith(C.RESPONSES_PATH_SUFFIXES)
 
 
-def _scan_terminal(state: StreamState, chunk: bytes) -> None:
+def stream_protocol(path: str | None) -> str | None:
+    """Terminal-frame protocol for a request path; None keeps abort semantics."""
+    p = (path or "").split("?", 1)[0].rstrip("/")
+    if p.endswith(C.RESPONSES_PATH_SUFFIXES):
+        return C.PROTOCOL_RESPONSES
+    if p.endswith(C.ANTHROPIC_PATH_SUFFIXES):
+        return C.PROTOCOL_ANTHROPIC
+    if p.endswith(C.CHAT_PATH_SUFFIXES):
+        return C.PROTOCOL_CHAT
+    return None
+
+
+def _chat_line_terminal(line: bytes) -> bool:
+    if line == b"data: [DONE]" or line == b"data:[DONE]":
+        return True
+    if not line.startswith(b"data:"):
+        return False
+    if b'"error"' not in line and b"finish_reason" not in line:
+        return False
+    try:
+        obj = json.loads(line[5:])
+    except Exception:
+        return False
+    if not isinstance(obj, dict):
+        return False
+    if obj.get("error"):
+        return True
+    return any(isinstance(c, dict) and c.get("finish_reason") for c in obj.get("choices") or [])
+
+
+def _scan_terminal(state: StreamState, chunk: bytes, protocol: str = C.PROTOCOL_RESPONSES) -> None:
     """Detect terminal SSE events across chunk boundaries (line oriented)."""
     buf = state._tail + chunk
     lines = buf.split(b"\n")
     state._tail = lines.pop()[-4096:]  # keep the unterminated remainder, bounded
     for raw in lines:
         line = raw.strip()
+        if protocol == C.PROTOCOL_CHAT:
+            if _chat_line_terminal(line):
+                state.terminal_seen = True
+            continue
+        terminal = (
+            C.ANTHROPIC_TERMINAL_EVENTS if protocol == C.PROTOCOL_ANTHROPIC
+            else C.RESPONSES_TERMINAL_EVENTS
+        )
         if line.startswith(b"event:"):
             name = line[6:].strip().decode("utf-8", "ignore")
         elif line.startswith(b"data:") and b'"type"' in line:
@@ -84,7 +122,7 @@ def _scan_terminal(state: StreamState, chunk: bytes) -> None:
                 continue
         else:
             continue
-        if name in C.RESPONSES_TERMINAL_EVENTS:
+        if name in terminal:
             state.terminal_seen = True
 
 
@@ -102,13 +140,33 @@ def build_failure_frame(code: str, message: str, *, request_id: str | None = Non
     return f"event: response.failed\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
 
 
+def build_anthropic_failure_frame(code: str, message: str) -> bytes:
+    """Anthropic SSE ``error`` event. Never followed by ``message_stop``."""
+    payload = {"type": "error", "error": {"type": C.ANTHROPIC_ERROR_TYPE, "message": f"[{code}] {message}"}}
+    return f"event: error\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
+
+
+def build_chat_failure_frame(code: str, message: str) -> bytes:
+    """OpenAI-compatible final error chunk. No ``[DONE]``, no finish_reason."""
+    payload = {"error": {"message": message, "type": code, "code": code}}
+    return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
+
+
+def build_protocol_failure_frame(protocol: str, code: str, message: str, request_id: str | None) -> bytes:
+    if protocol == C.PROTOCOL_ANTHROPIC:
+        return build_anthropic_failure_frame(code, message)
+    if protocol == C.PROTOCOL_CHAT:
+        return build_chat_failure_frame(code, message)
+    return build_failure_frame(code, message, request_id=request_id)
+
+
 async def guarded_stream(
     original,
     *,
     timeouts: StreamTimeouts,
     started_monotonic: float,
     state: StreamState,
-    emit_responses_failure: bool,
+    protocol: str | None,
     request_id: str | None = None,
     log_ctx: dict | None = None,
 ) -> AsyncIterator[bytes]:
@@ -151,10 +209,10 @@ async def guarded_stream(
             data = chunk.encode("utf-8") if isinstance(chunk, str) else chunk
             first = False
             state.bytes_sent += len(data)
-            if emit_responses_failure:
-                _scan_terminal(state, data)
+            if protocol:
+                _scan_terminal(state, data, protocol)
             yield data
-        if failure is None and emit_responses_failure and not state.terminal_seen:
+        if failure is None and protocol and not state.terminal_seen:
             failure = (C.FAILURE_TRUNCATED, None)
     finally:
         # Always stop the upstream request, including on client disconnect.
@@ -180,8 +238,8 @@ async def guarded_stream(
             error_type=type(exc).__name__ if exc is not None else None,
             elapsed_ms=int((time.monotonic() - started_monotonic) * 1000), **ctx,
         )
-        if emit_responses_failure:
-            yield build_failure_frame(code, state.failure_message, request_id=request_id)
+        if protocol:
+            yield build_protocol_failure_frame(protocol, code, state.failure_message, request_id)
 
 
 def _first_header(headers, names) -> str | None:

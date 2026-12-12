@@ -214,7 +214,7 @@ async def test_failure_before_first_byte_and_proxy_failure(probe, fast_timeouts,
 
 async def test_non_responses_operation_keeps_abort_semantics(probe, fast_timeouts):
     with pytest.raises(asyncio.TimeoutError):
-        await _drain(_wrap(probe, [b"data: x\n\n", 0.5], operation=CHAT))
+        await _drain(_wrap(probe, [b"data: x\n\n", 0.5], operation="/v1/embeddings"))
     assert probe.finalize[0]["execution_status"] == "timeout"
 
 
@@ -287,7 +287,7 @@ async def test_guarded_stream_never_retries_after_bytes():
     st = StreamState()
     out = b"".join([c async for c in guarded_stream(
         up(), timeouts=StreamTimeouts(1, 1, 5), started_monotonic=__import__("time").monotonic(),
-        state=st, emit_responses_failure=True)])
+        state=st, protocol=C.PROTOCOL_RESPONSES)])
     assert pulls["n"] == 1 and st.failed and b"response.completed" not in out
 
 
@@ -311,6 +311,7 @@ def test_resolve_timeouts_defaults_and_disable(monkeypatch):
     monkeypatch.setattr(settings, "gateway_stream_idle_timeout_seconds", 0)
     t = resolve_timeouts(300.0)
     assert t.total == 300.0 and t.idle is None and t.first_byte == 120.0
+    assert C.DEFAULT_IDLE_TIMEOUT_SECONDS == 300.0
 
 
 async def test_streaming_health_probe_ends_with_terminal_event():
