@@ -50,6 +50,7 @@ ALLOWLIST = {
     "main.py::live",  # liveness probe, static body
     "main.py::ready",  # readiness probe
     "main.py::sandbox_health",  # static platform note, no tenant data
+    "main.py::stream_health",  # synthetic SSE probe, static frames, no tenant data/provider call
     # OAuth / discovery metadata (public by spec)
     "mcp/http.py::oauth_resource_metadata",  # RFC 9728 resource metadata
     "modules/guard/routers/mcp.py::oauth_protected_resource",  # RFC 9728 resource metadata

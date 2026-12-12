@@ -56,6 +56,17 @@ async def finalize_v2(
     # still live. Transfer renewal ownership to the stream wrapper: it
     # inherits ``_durable``, keeps renewal running while chunks flow, and
     # cancels it after finalize completes.
+    _upstream_rid = _ingress_rid = None
+    if isinstance(_response, StreamingResponse):
+        from app.modules.guard.gateway_stream_constants import HEADER_UPSTREAM_REQUEST_ID
+        from app.modules.guard.gateway_stream_guard import (
+            extract_ingress_request_id,
+            extract_upstream_request_id,
+        )
+        _upstream_rid = extract_upstream_request_id(_response.headers)
+        _ingress_rid = extract_ingress_request_id(request.headers)
+        if _upstream_rid:
+            _response.headers[HEADER_UPSTREAM_REQUEST_ID] = _upstream_rid
     if _v2_plan is not None and _durable_row_id:
         if isinstance(_response, StreamingResponse):
             _response = _wrap_v2_stream_finalize(
@@ -95,6 +106,8 @@ async def finalize_v2(
                 ),
                 tool_stream_outcome=_tool_stream_outcome,
                 upstream_capture=_v2_plan.upstream_body,
+                upstream_request_id=_upstream_rid,
+                ingress_request_id=_ingress_rid,
             )
             _v2_stream_wrapped = True
         else:
@@ -157,6 +170,8 @@ async def finalize_v2(
                 tool_stream_outcome=_tool_stream_outcome,
                 upstream_capture=_v2_plan.upstream_body,
                 request_id=st.audit_request_id,
+                upstream_request_id=_upstream_rid,
+                ingress_request_id=_ingress_rid,
                 # Z2 — deadline enforcement independent of audit
                 # flag. Same profile timeout the durable-on
                 # wrapper uses (Y3).
