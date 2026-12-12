@@ -63,7 +63,7 @@ export default async function globalSetup(config: FullConfig) {
         { name: "delegator_project_id", value: DEV_WORKSPACE_ID, url: baseURL },
       ])
       await page.goto(`${baseURL}/dashboard`, { waitUntil: "domcontentloaded" })
-      await expect(page.getByRole("heading", { name: /dashboard/i })).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByRole("heading", { name: /^overview$/i })).toBeVisible({ timeout: 15_000 })
       await context.storageState({ path: outPath })
       console.log(`[auth-setup:${role}] authenticated storage state saved`)
     } catch (err) {
