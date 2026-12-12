@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     encryption_key: str = "dev-only-32-byte-key-change-this!"
     debug: bool = False
+    # Gateway streaming reliability (#2685). Total timeout is the published
+    # profile's timeout_seconds; these bound silence inside a stream.
+    gateway_stream_first_byte_timeout_seconds: float = 120.0
+    gateway_stream_idle_timeout_seconds: float = 120.0
     # Base URL for callbacks (approval webhooks, etc.)
     api_base_url: str = "http://localhost:8000"
     # Frontend URL — used for trace links in Slack/email notifications

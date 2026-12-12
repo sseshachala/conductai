@@ -520,6 +520,26 @@ def live():
     return {"status": "ok"}
 
 
+@app.get("/health/stream")
+async def stream_health():
+    """Streaming health (#2685): a short SSE response that exercises the
+    ingress -> app streaming path end to end. No provider call, no charge,
+    no DB. /live and /ready say the process is up; this says chunked
+    streams survive the proxy chain. Terminal frame mirrors Responses
+    semantics so a probe can assert a clean terminal event."""
+    import asyncio as _asyncio
+    from fastapi.responses import StreamingResponse as _SR
+    from app.modules.guard import gateway_stream_constants as _C
+
+    async def _frames():
+        for i in range(_C.HEALTH_PROBE_FRAMES):
+            yield f'event: probe.chunk\ndata: {{"type":"probe.chunk","seq":{i}}}\n\n'.encode()
+            await _asyncio.sleep(_C.HEALTH_PROBE_INTERVAL_SECONDS)
+        yield b'event: response.completed\ndata: {"type":"response.completed","probe":true}\n\n'
+
+    return _SR(_frames(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/ready")
 def ready(response: Response):
     """Readiness — can this process serve traffic? Checks DB, Redis, and
