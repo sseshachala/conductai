@@ -24,10 +24,12 @@ from .constants import (
     IssueCode,
     ScanStatus,
 )
+from .assessment import assess, finding_detail_lines, report_schema_text, summary_lines
 from .display import conduct_entry_frameworks, location, scope_label, source_display, tool_step_lines
 from .gate import SEVERITY_CHOICES, gating_findings, rule_id, threshold
 from .inventory_constants import EvidenceStatus, PermissionStatus
 from .permission_analysis import authority_lines
+from .markdown import markdown_report
 from .models import McpServer, ScanIssue, ScanReport, Subject
 from .scanner import scan, timestamp
 
@@ -151,6 +153,9 @@ def _text(report: ScanReport) -> str:
         f"Agent configuration locations detected: {len(report.subjects)}",
         f"Findings: {len(report.findings)}",
         "",
+        "Assessment summary:",
+        *(f"  {line}" for line in summary_lines(report)),
+        "",
     ]
     if report.subjects:
         lines.append("Configuration evidence:")
@@ -197,7 +202,7 @@ def _text(report: ScanReport) -> str:
             [
                 f"[{finding.severity.value}] {finding.rule_id.value}: {finding.title}",
                 f"  {where}",
-                f"  Fix: {finding.remediation}",
+                f"  Recommendation: {finding.remediation}",
             ]
         )
         if finding.evidence:
@@ -205,6 +210,7 @@ def _text(report: ScanReport) -> str:
             lines.append(f"  Evidence: {evidence}")
         if finding.limitation:
             lines.append(f"  Limits: {finding.limitation}")
+        lines.extend(f"  {line}" for line in finding_detail_lines(finding))
         lines.append("")
     if report.issues:
         lines.append("Incomplete coverage — these areas were not assessed:")
@@ -243,6 +249,8 @@ def _render(report: ScanReport, output_format: str) -> None:
         payload = report.to_dict()
         payload["protection_guidance"] = protection_steps(report)
         print(json.dumps(payload, indent=2))
+    elif output_format == "markdown":
+        print(markdown_report(report, protection_steps(report)))
     else:
         print(_text(report))
 
@@ -254,9 +262,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "markdown"),
         default="text",
-        help="Report format (default: text)",
+        help="Report format (default: text); markdown is a shareable human report",
     )
     parser.add_argument(
         "--project",
@@ -282,11 +290,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not fail on this rule ID (repeatable); findings are still reported",
     )
     parser.add_argument(
+        "--schema",
+        action="store_true",
+        help="Print the bundled JSON Schema for --format json reports and exit",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Write safe structured lifecycle diagnostics to stderr",
     )
     args = parser.parse_args(argv)
+    if args.schema:
+        print(report_schema_text(), end="")
+        return EXIT_SUCCESS
     scan_id = str(uuid4())
     if args.verbose:
         _event(EVENT_STARTED, scan_id)
@@ -300,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         report.issues.append(
             ScanIssue(IssueCode.SCAN_FAILED, "scan", "local configuration", "local")
         )
+        assess(report)
         _event(EVENT_FAILED, scan_id, "error", report.status.value)
         _render(report, args.format)
         raise SystemExit(EXIT_INCOMPLETE) from None
