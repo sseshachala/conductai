@@ -34,9 +34,11 @@ from app.modules.guard.routers import events_ingest as _events_ingest
 from app.modules.guard.routers import events_unified as _events_unified
 from app.modules.guard.routers import events_query as _events_query
 from app.modules.guard.routers import events_export as _events_export
+from app.modules.guard.routers import events_verification as _events_verification
 
 router = APIRouter()
 router.include_router(_events_ingest.router)
 router.include_router(_events_unified.router)
 router.include_router(_events_export.router)
+router.include_router(_events_verification.router)
 router.include_router(_events_query.router)

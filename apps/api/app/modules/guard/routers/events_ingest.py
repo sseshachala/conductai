@@ -28,7 +28,13 @@ from app.modules.guard.routers.events_notify import (
     notify_guard_block,
 )
 
+from app.modules.guard.verification import (
+    ROUTING_META_KEY as VERIFICATION_META_KEY,
+    is_verification_session,
+)
+
 log = structlog.get_logger("app.modules.guard.routers.events")
+
 
 router = APIRouter(prefix="/guard/events", tags=["guard"])
 
@@ -267,6 +273,9 @@ def ingest_event(
     import uuid
 
     ws_uuid = _authenticated_workspace_uuid(body.workspace_id, auth_context)
+    # #2696: a harmless verification canary stays in the audit chain but never
+    # pages anyone or counts as observed tool traffic for the installation.
+    verification = is_verification_session(body.hook_session_id)
     # Projection intent/summary tables enforce FORCE RLS. Set the canonical,
     # authenticated workspace on this same transaction before any source or
     # outbox persistence so the raw event and projection remain atomic.
@@ -332,6 +341,8 @@ def ingest_event(
                 **({"session_usage": body._session_usage} if body._session_usage else {}),
                 # #2384 — which content source carried the matched text
                 **({"content_source": body.content_source} if body.content_source else {}),
+                **({VERIFICATION_META_KEY: {"installation_id": body.discovery_installation_id}}
+                   if verification else {}),
             } or None
         ),
         evaluated_rules=body.evaluated_rules,
@@ -341,14 +352,17 @@ def ingest_event(
     db.flush()  # get event.id before commit
 
     # A hook report is evidence for this installation, not universal protection.
-    try:
-        from app.modules.guard.discovery_inventory import observe_hook
-        with db.begin_nested():
-            observe_hook(db, ws_uuid, body.discovery_device_id, body.discovery_installation_id,
-                         {"claude_code": "claude-code", "codex_cli": "codex", "codex-desktop": "codex"}.get(body.ai_tool, body.ai_tool),
-                         event.id, now)
-    except Exception:
-        pass  # never block a hook event over a telemetry write
+    # Canary events are verification evidence, reported separately (#2696).
+    if not verification:
+        try:
+            from app.modules.guard.discovery_inventory import observe_hook
+            with db.begin_nested():
+                observe_hook(db, ws_uuid, body.discovery_device_id, body.discovery_installation_id,
+                             {"claude_code": "claude-code", "codex_cli": "codex", "codex-cli": "codex",
+                              "codex-desktop": "codex"}.get(body.ai_tool, body.ai_tool),
+                             event.id, now)
+        except Exception:
+            pass  # never block a hook event over a telemetry write
 
     # 2. Auto-resolve or create a GuardSession from hook_session_id
     resolved_session_id = body.session_id
@@ -426,19 +440,23 @@ def ingest_event(
         if dispatch_projection_message(projection_message):
             mark_projection_dispatched(projection_message)
 
-    # Slack notification (background — non-fatal, must not delay response)
-    background.add_task(
-        _bg_slack_notify,
-        workspace_id_str=body.workspace_id,
-        decision=body.decision,
-        notify_on_block=bool(config.notify_on_block),
-        alert_channel=config.alert_channel,
-        user_email=actor_email,
-        clerk_user_id=actor_clerk_user_id,
-        ai_tool=body.ai_tool,
-        rule_id=body.rule_id,
-        rule_message=body.rule_message,
-    )
+    # Slack notification (background — non-fatal, must not delay response).
+    # A verification canary is an expected block; it must not page anyone.
+    if verification:
+        log.info("guard.events.verification_canary", decision=body.decision, rule_id=body.rule_id)
+    else:
+        background.add_task(
+            _bg_slack_notify,
+            workspace_id_str=body.workspace_id,
+            decision=body.decision,
+            notify_on_block=bool(config.notify_on_block),
+            alert_channel=config.alert_channel,
+            user_email=actor_email,
+            clerk_user_id=actor_clerk_user_id,
+            ai_tool=body.ai_tool,
+            rule_id=body.rule_id,
+            rule_message=body.rule_message,
+        )
 
     # Spend budget check + security loop scan (background — non-fatal)
     background.add_task(

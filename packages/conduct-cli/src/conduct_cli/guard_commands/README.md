@@ -17,6 +17,11 @@ Put new implementations in the relevant module rather than extending that file.
 | `reporting.py` | Status, audit, savings, sessions, event replay |
 | `verification.py` | Verification, simulation, approval commands, hook debugging |
 | `booster.py` | Booster installation and diagnostics |
+| `tool_lifecycle.py` | `guard tool` setup/disable/remove of Conduct-owned entries, dry-run previews, backups |
+| `tool_verify.py` | `guard tool verify`: configured / observed / verified states and evidence records |
+| `tool_canary.py` | Harmless allow/block canaries through the installed pre-tool hook |
+| `tool_report.py` | Redacted setup diffs and verification summaries |
+| `verify_constants.py` | Verification constants, states and proof wording |
 
 Cross-module dependencies use explicit module references. Implementation modules
 must not import the `guard` facade to resolve their helpers. The existing watch

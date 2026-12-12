@@ -41,7 +41,8 @@ def device_id():
 
 
 def canonical_tool(tool):
-    return {"claude_code": "claude-code", "codex_cli": "codex",
+    # Hooks report Codex CLI as "codex-cli" (detect_ai_tool); same installation.
+    return {"claude_code": "claude-code", "codex_cli": "codex", "codex-cli": "codex",
             "codex-desktop": "codex"}.get(tool, tool)
 
 

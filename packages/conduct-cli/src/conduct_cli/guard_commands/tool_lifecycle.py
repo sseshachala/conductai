@@ -234,25 +234,50 @@ def run(args):
     tool = args.tool
     config = shared._require_guard_config()
     if args.action == "verify":
-        from .inventory import collect, verify_gateway
-        report = collect(config_only=True, project=args.project)
-        report["agents"] = [item for item in report["agents"] if item["framework"] == tool]
-        verify_gateway(report, config["agent_token"], config)
-        print(json.dumps(report, indent=2))
+        from .tool_report import render_verify
+        from .tool_verify import verify
+        report = verify(tool, config, project=args.project, run=getattr(args, "canary", True),
+                        wait=getattr(args, "wait", None) or 20)
+        print(json.dumps(report, indent=2) if getattr(args, "json", False) else render_verify(report))
+        if getattr(args, "strict", False) and not report["enforcement_verified"]:
+            raise SystemExit(1)
         return
     remove = args.action in {"disable", "remove"}
+    if getattr(args, "dry_run", False):
+        _preview(tool, config, remove, args.project)
+        return
+    from conduct_cli.tool_config import backup_changes, backup_directory
     state = Path.home() / ".conduct" / "disabled-tools.json"
     # Stop collectors and future automatic sync before removing configuration.
     with edit_document(state) as document:
         document[tool] = remove
     try:
         from .hooks import _best_python
-        configure_hooks(tool, _best_python(), remove=remove)
-        configure_mcp(tool, config, remove=remove, project=args.project)
+        backup_dir = backup_directory(f"tool-{tool}")
+        with backup_changes(backup_dir) as backups:
+            configure_hooks(tool, _best_python(), remove=remove)
+            configure_mcp(tool, config, remove=remove, project=args.project)
         configure_gateway(tool, config, remove=remove)
     except (OSError, ValueError, TimeoutError):
         raise SystemExit("Tool configuration could not be completed; fix the configuration and repeat the command.") from None
     print(f"{tool}: {'removed' if remove else 'configured'}. Restart the tool. Other entries and shared credentials are unchanged.")
+    if backups:
+        print(f"Previous versions of the changed files: {backup_dir} (manifest.json maps each file)")
+    if not remove:
+        print(f"Next: restart {tool}, then run `conduct guard tool verify --tool {tool}` to prove enforcement.")
+
+
+def _preview(tool, config, remove, project):
+    from conduct_cli.tool_config import preview_changes
+    from .hooks import _best_python
+    from .tool_report import render_preview
+    try:
+        with preview_changes() as changes:
+            configure_hooks(tool, _best_python(), remove=remove)
+            configure_mcp(tool, config, remove=remove, project=project)
+    except (OSError, ValueError, TimeoutError):
+        raise SystemExit("Tool configuration could not be previewed; fix the configuration and repeat the command.") from None
+    print(render_preview(tool, changes, remove))
 
 
 def configure_gateway(tool, config, remove=False):
