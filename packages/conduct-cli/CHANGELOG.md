@@ -8,6 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+- `conduct guard tool verify --tool <tool>` reports **configured**, **observed** and **verified** separately and never treats configuration as protection. It runs a harmless canary through the installed Conduct pre-tool hook (Claude Code, Codex, Copilot CLI, Cursor, Windsurf): a benign read that must be allowed and a canary read that the conduct-base `conduct-verify-canary` rule must block. Nothing is read, written or executed and no model is called. It is verified only when the API records both decisions for this installation (`GET /guard/events/verification`). Each run writes `~/.conduct/verification/<tool>.json` with what was proven and when. New flags: `--no-canary`, `--wait`, `--json`, `--strict`.
+- `conduct guard tool setup|disable|remove --dry-run` prints a redacted diff of the planned hook and MCP edits and writes nothing.
+- Setup, disable and remove keep the previous version of each changed file under `~/.conduct/backups/tool-<tool>-<time>/` with a `manifest.json`.
+
+### Changed
+- `conduct guard tool verify` prints a readable summary by default; use `--json` for the full report (previously it always printed the discovery JSON).
+- Cursor and Windsurf hook edits use the shared locked, atomic configuration writer (files now end with a newline).
+- Hook events reported as `codex-cli` link to the `codex` installation.
+
+### Upgrade
+- Canary verification requires an API that serves `GET /guard/events/verification` and conduct-base 2.19.0 or later; older APIs report `verified: not_run` and receive no canary. See `docs/reference/guarded-setup-and-verification.md`.
+
 ## [0.18.1] - 2026-12-11
 
 ### Fixed

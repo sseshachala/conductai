@@ -33,12 +33,15 @@ conduct guard tool disable --tool claude-code
 conduct guard tool remove --tool claude-code
 ```
 
-Setup configures supported hooks, MCP and Gateway settings. Verify checks
-configuration and Gateway connectivity without sending an inference request.
+Setup configures supported hooks, MCP and Gateway settings. Verify reports
+three separate states (configured, observed, verified) and runs a harmless
+allow/block canary through the installed hook; see
+[Guarded setup and verification](guarded-setup-and-verification.md).
 Disable/remove stop collection and automatic reinstallation, and remove only
 Conduct-owned entries. Setup enables the tool again. Restart the tool after
 configuration changes. Other MCP servers, hooks and account credentials remain.
-Use `--project /path/to/project` to include project-scoped MCP entries.
+Use `--project /path/to/project` to include project-scoped MCP entries, and
+`--dry-run` with setup/disable/remove to review a redacted diff before writing.
 
 Configuration edits are locked and atomic. Invalid files, symlinks and user-owned
 overrides are left unchanged. Custom configuration homes use the catalog's

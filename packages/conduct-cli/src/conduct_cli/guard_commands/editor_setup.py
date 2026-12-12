@@ -3,11 +3,9 @@ import json
 import os
 import shlex
 import subprocess
-import tempfile
-from pathlib import Path
 
-from conduct_cli.credential_lock import credential_lock
 from conduct_cli.tool_adapters import ADAPTERS
+from conduct_cli.tool_config import edit_document
 
 MODULE = "conduct_cli.hooks.editors"
 EVENTS = {
@@ -32,16 +30,14 @@ def configure(surface, python, remove=False):
     if not root.is_dir():
         return False
     path = root / "hooks.json"
-    with credential_lock(path):
-        if path.is_symlink():
-            raise ValueError("Refusing to modify symlinked hook configuration")
-        if path.exists() and path.stat().st_size > 1_000_000:
-            raise ValueError("Oversized hook configuration")
-        config = json.loads(path.read_text()) if path.exists() else {}
-        if not isinstance(config, dict) or not isinstance(config.get("hooks", {}), dict):
+    # edit_document refuses symlinks/oversized files, writes atomically and
+    # honours setup --dry-run previews and backups.
+    with edit_document(path) as config:
+        if not isinstance(config.get("hooks", {}), dict):
             raise ValueError("Invalid hook configuration")
-        hooks = config.setdefault("hooks", {})
+        had_hooks = "hooks" in config
         before = json.dumps(config, sort_keys=True)
+        hooks = config.setdefault("hooks", {})
         for event, mode in EVENTS[surface].items():
             entries = hooks.get(event, [])
             if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
@@ -60,19 +56,11 @@ def configure(surface, python, remove=False):
                 hooks[event] = kept
             else:
                 hooks.pop(event, None)
+        if not hooks and not had_hooks:
+            config.pop("hooks", None)
         if surface == "cursor" and not remove:
             config.setdefault("version", 1)
-        if json.dumps(config, sort_keys=True) == before:
-            return False
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as handle:
-            temporary = Path(handle.name)
-            json.dump(config, handle, indent=2)
-        try:
-            temporary.chmod(0o600)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-        return True
+        return json.dumps(config, sort_keys=True) != before
 
 
 def install():

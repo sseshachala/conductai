@@ -1,7 +1,7 @@
 {
   "slug": "conduct-base",
   "name": "Conduct Base",
-  "version": "2.18.1",
+  "version": "2.19.0",
   "tier": "free",
   "description": "Core AI governance rules \u2014 proxy interception, agent safety, surface-aware enforcement, workflow governance, and MCP server tool call auditing. 5 proxy + 16 agent + 7 surface + 4 workflow + 2 MCP rules.",
   "ui": {
@@ -1549,6 +1549,34 @@
         "known_limitations": [
           "Enforced at the REST endpoint, not at any of the four PEP surfaces (mcp/proxy/hook/runtime). Divergence log will flag the derived-vs-authored mismatch; this is intentional until a first-class 'http' surface exists in pep_registry.",
           "REST-endpoint approval routing is not yet implemented — action: approval returns 428 with a pending marker; the caller must retry after admin decision"
+        ]
+      }
+    },
+    {
+      "id": "conduct-verify-canary",
+      "persona": "agent",
+      "non_overridable": false,
+      "description": "Harmless enforcement verification. Blocks only the random canary marker that `conduct guard tool verify` sends through an installed pre-tool hook, so a developer can prove a block is enforced for their installation. Nothing is executed; canary events are audited without notifications.",
+      "match_tool": "*",
+      "match_pattern": "conduct-guard-verify-canary-[0-9a-f]{32}",
+      "action": "block",
+      "message": "Conduct verification canary blocked as expected. Nothing was executed.",
+      "severity": "low",
+      "frameworks": [],
+      "tag": "verification",
+      "enforcement": {
+        "version": 1,
+        "proxy": "not_supported",
+        "hook": "conditional",
+        "mcp": "conditional",
+        "runtime": "not_supported",
+        "guarantee": "Blocks the matching canary only on surfaces marked conditional when their listed dependencies are satisfied.",
+        "requires": [
+          "A supported pre-tool hook is installed, synced, and invoked before the action",
+          "The agent invokes MCP guard_check with accurate tool_name and tool_input before acting"
+        ],
+        "known_limitations": [
+          "Matches only the verification canary marker; it proves enforcement of this rule on one installation at one time, not coverage of every tool or model request"
         ]
       }
     }

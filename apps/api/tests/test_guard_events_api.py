@@ -573,3 +573,60 @@ def test_batch_rejects_cross_workspace_event_before_ingest():
     with pytest.raises(HTTPException) as exc:
         ingest_batch(body, MagicMock(), MagicMock(), MagicMock(), (WS_ID, "user_abc"))
     assert exc.value.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# #2696 — harmless verification canaries
+# ---------------------------------------------------------------------------
+
+CANARY_SESSION = "c0de5afe-1a2b-4c3d-9e4f-0123456789ab"
+
+
+def _ingest_capturing(body, observe):
+    from app.modules.guard.routers.events import ingest_event
+
+    config = MagicMock(notify_on_block=True, alert_channel="#sec", automation_security_scan=False)
+    config.session_id = str(uuid.uuid4())  # prior GuardSession lookup for hook_session_id
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = config
+    captured = {}
+    saved_event = _make_event(body.decision)
+
+    def _row(**kwargs):
+        captured.update(kwargs)
+        return saved_event
+
+    background = MagicMock()
+    with patch("app.modules.guard.routers.events_ingest.chain_begin", return_value=(_now(), None)), \
+         patch("app.modules.guard.routers.events_ingest.chain_seal", side_effect=lambda e: e), \
+         patch("app.modules.guard.routers.events_ingest.get_policy_hash", return_value="abc"), \
+         patch("app.modules.guard.routers.events_ingest.GuardAuditEvent", side_effect=_row), \
+         patch("app.modules.guard.discovery_inventory.observe_hook", observe), \
+         patch("app.modules.guard.routers.events_ingest._event_to_dict",
+               return_value=_event_dict(body.decision, event_id=str(saved_event.id))):
+        ingest_event(body, MagicMock(headers={}, client=None), background, db, (WS_ID, "user_abc"))
+    tasks = [call.args[0].__name__ for call in background.add_task.call_args_list]
+    return captured, tasks
+
+
+def test_verification_canary_is_audited_without_paging_or_observation():
+    observe = MagicMock()
+    body = _make_hook_event(decision="blocked", rule_id="no-env-read", hook_session_id=CANARY_SESSION,
+                            discovery_installation_id="a" * 64,
+                            discovery_device_id=str(uuid.uuid4()))
+    captured, tasks = _ingest_capturing(body, observe)
+    assert captured["routing_meta"]["verification"] == {"installation_id": "a" * 64}
+    assert captured["decision"] == "blocked"  # still in the audit chain
+    assert "_bg_slack_notify" not in tasks
+    observe.assert_not_called()
+
+
+def test_ordinary_block_still_notifies_and_observes():
+    observe = MagicMock()
+    body = _make_hook_event(decision="blocked", rule_id="no-env-read", hook_session_id="hook-xyz",
+                            discovery_installation_id="a" * 64,
+                            discovery_device_id=str(uuid.uuid4()))
+    captured, tasks = _ingest_capturing(body, observe)
+    assert "verification" not in (captured["routing_meta"] or {})
+    assert "_bg_slack_notify" in tasks
+    observe.assert_called_once()

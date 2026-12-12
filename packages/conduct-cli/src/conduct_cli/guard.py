@@ -251,6 +251,11 @@ def register_guard_parser(sub):
     from conduct_cli.tool_catalog import TOOLS
     tool_p.add_argument("--tool", required=True, choices=list(TOOLS))
     tool_p.add_argument("--project", help="Include MCP entries in this explicitly selected project")
+    tool_p.add_argument("--dry-run", action="store_true", help="setup/remove/disable: show a redacted diff of planned edits; write nothing")
+    tool_p.add_argument("--no-canary", dest="canary", action="store_false", help="verify: skip the harmless allow/block canary")
+    tool_p.add_argument("--wait", type=int, default=20, metavar="SECONDS", help="verify: seconds to wait for the API to record canary events (max 60)")
+    tool_p.add_argument("--json", action="store_true", help="verify: print the full JSON report")
+    tool_p.add_argument("--strict", action="store_true", help="verify: exit 1 unless enforcement is verified")
 
     review_p = guard_sub.add_parser("mcp-review", help="Review registered MCP servers in the selected workspace")
     review_p.add_argument("action", choices=["list", "inspect", "require_review", "approve", "quarantine", "revoke", "restore", "response_policy"])
