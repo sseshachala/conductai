@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-11
+
+### Fixed
+- `conduct scan` no longer suggests `conduct guard tool setup` for clients that already have an enabled, effective Conduct-managed MCP entry; it lists them as already configured and suggests `verify` only. Applies to the text report and JSON `protection_guidance`.
+
+### Changed
+- Text report shows readable configuration locations derived from the tool catalog (e.g. `~/.claude.json`, `~/.codex/config.toml`, `$CODEX_HOME/config.toml` for a custom home, `<project>/...`) instead of internal labels such as ".json beside configured tool root"; the `legacy-user` scope reads "user (legacy location)". JSON `source`/`scope` values and inventory IDs are unchanged.
+- Per-tool setup/verify guidance is one command each with the list of tools, instead of two lines per tool.
+- Inventory lines drop the repeated "tools offered: not assessed"; the section header states it once.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added

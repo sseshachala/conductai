@@ -252,8 +252,8 @@ def test_inventory_redacts_names_values_hosts_and_home_paths(home, capsys):
     for output in (rendered, text):
         for private in (CANARY, TOKEN, str(home), "API_KEY", "X-Api-Key", "Users"):
             assert private not in output
-    assert "MCP server inventory (from configuration; servers were not started or contacted):" in text
-    assert "cursor / user / mcp.json / MCP entry 2: http; https dns name; auth: inline literal" in text
+    assert "MCP server inventory (from configuration; servers were not started or contacted, so offered tools are not assessed):" in text
+    assert "cursor / user / ~/.cursor/mcp.json / MCP entry 2: http; https dns name; auth: inline literal" in text
 
 
 def test_malformed_entries_are_reported_not_silently_clean(home):
