@@ -16,6 +16,7 @@ from .constants import (
     EXIT_INCOMPLETE,
     EXIT_SUCCESS,
     LOGIN_COMMAND,
+    NOT_ASSESSED,
     POLICY_PREVIEW_COMMAND,
     TOOL_SETUP_COMMAND,
     TOOL_VERIFY_COMMAND,
@@ -23,10 +24,11 @@ from .constants import (
     IssueCode,
     ScanStatus,
 )
+from .display import conduct_entry_frameworks, location, scope_label, source_display, tool_step_lines
 from .gate import SEVERITY_CHOICES, gating_findings, rule_id, threshold
 from .inventory_constants import EvidenceStatus, PermissionStatus
 from .permission_analysis import authority_lines
-from .models import McpServer, ScanIssue, ScanReport
+from .models import McpServer, ScanIssue, ScanReport, Subject
 from .scanner import scan, timestamp
 
 
@@ -52,6 +54,10 @@ def _event(
     print(json.dumps(metadata), file=sys.stderr)
 
 
+# Account/workspace/policy-preview steps precede the per-tool steps.
+ACCOUNT_STEP_COUNT = 3
+
+
 def protection_steps(report: ScanReport) -> list[dict]:
     steps = [
         {
@@ -67,13 +73,17 @@ def protection_steps(report: ScanReport) -> list[dict]:
             "description": "Fetch and preview workspace policies online before applying setup.",
         },
     ]
+    managed = conduct_entry_frameworks(report)
     for subject in report.subjects:
-        steps.extend(
-            [
+        if subject.framework not in managed:
+            steps.append(
                 {
                     "command": TOOL_SETUP_COMMAND.format(tool=subject.framework),
                     "description": "Only after review: change this tool's hooks, MCP and supported routing configuration.",
-                },
+                }
+            )
+        steps.extend(
+            [
                 {
                     "command": TOOL_VERIFY_COMMAND.format(tool=subject.framework),
                     "description": "After restarting the tool: inspect configuration and gateway connectivity; enforcement remains unverified.",
@@ -87,11 +97,11 @@ def _label(value: str) -> str:
     return value.replace("_", " ")
 
 
-def _server_line(server: McpServer) -> str:
+def _server_line(server: McpServer, subject: Subject | None) -> str:
     """One concise line per reference; the record itself carries no configured values."""
-    location = f"{server.framework} / {server.scope} / {server.source} / MCP entry {server.server_index}"
+    where = f"{location(subject, server.scope, server.source)} / MCP entry {server.server_index}"
     if server.evidence_status != EvidenceStatus.OBSERVED:
-        return f"  {location}: {_label(server.evidence_status.value)}; not assessed"
+        return f"  {where}: {_label(server.evidence_status.value)}; not assessed"
     shape = server.transport.value
     if server.launcher:
         shape += f" via {server.launcher}"
@@ -120,19 +130,20 @@ def _server_line(server: McpServer) -> str:
         shape,
         "auth: " + ", ".join(_label(kind.value) for kind in server.auth_evidence),
         f"tool permissions: {declared}",
-        f"tools offered: {_label(server.tools_status)}",
     ]
+    if server.tools_status != NOT_ASSESSED:
+        parts.append(f"tools offered: {_label(server.tools_status)}")
     if server.disabled:
         parts.append("disabled")
     if server.overridden_by_scope:
         parts.append(f"documented override by {server.overridden_by_scope} scope")
     if server.conduct_managed:
         parts.append("Conduct-managed entry shape")
-    return f"  {location}: " + "; ".join(parts)
+    return f"  {where}: " + "; ".join(parts)
 
 
 def _text(report: ScanReport) -> str:
-    subjects = {subject.id: subject.framework for subject in report.subjects}
+    subject_by_id = {subject.id: subject for subject in report.subjects}
     lines = [
         "ConductAI local scan",
         "",
@@ -164,27 +175,28 @@ def _text(report: ScanReport) -> str:
                     f"(documented precedence: {' > '.join(subject.documented_precedence)})"
                 )
             lines.extend(
-                f"    {source.scope} / {source.source}: {source.status.value}"
+                f"    {scope_label(source.scope)} / {source_display(subject, source.scope, source.source)}: {source.status.value}"
                 for source in subject.configuration_sources
             )
         lines.append("")
     if report.mcp_servers:
         lines.append(
-            "MCP server inventory (from configuration; servers were not started or contacted):"
+            "MCP server inventory (from configuration; servers were not started or contacted, so offered tools are not assessed):"
         )
-        lines.extend(_server_line(server) for server in report.mcp_servers)
+        lines.extend(
+            _server_line(server, subject_by_id.get(server.subject_id))
+            for server in report.mcp_servers
+        )
         lines.append("")
     lines.extend(authority_lines(report))
     for finding in report.findings:
-        location = (
-            f"{subjects[finding.subject_id]} / {finding.scope} / {finding.source}"
-        )
+        where = location(subject_by_id.get(finding.subject_id), finding.scope, finding.source)
         if finding.server_index is not None:
-            location += f" / MCP entry {finding.server_index}"
+            where += f" / MCP entry {finding.server_index}"
         lines.extend(
             [
                 f"[{finding.severity.value}] {finding.rule_id.value}: {finding.title}",
-                f"  {location}",
+                f"  {where}",
                 f"  Fix: {finding.remediation}",
             ]
         )
@@ -197,7 +209,7 @@ def _text(report: ScanReport) -> str:
     if report.issues:
         lines.append("Incomplete coverage — these areas were not assessed:")
         lines.extend(
-            f"  {subjects.get(issue.subject_id, issue.subject_id)} / {issue.scope} / {issue.source}: {issue.code.value}"
+            f"  {location(subject_by_id.get(issue.subject_id), issue.scope, issue.source, issue.subject_id)}: {issue.code.value}"
             for issue in report.issues
         )
         lines.append("")
@@ -213,8 +225,9 @@ def _text(report: ScanReport) -> str:
             "Your local report is not uploaded or attached to an account by these instructions.",
         ]
     )
-    for step in protection_steps(report):
+    for step in protection_steps(report)[:ACCOUNT_STEP_COUNT]:
         lines.extend([f"  {step['command']}", f"    {step['description']}"])
+    lines.extend(tool_step_lines(report))
     lines.extend(
         [
             "",

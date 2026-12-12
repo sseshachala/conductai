@@ -103,6 +103,9 @@ UNRESTRICTED_SANDBOX = "danger-full-access"
 NO_APPROVAL_POLICY = "never"
 BYPASS_PERMISSION_MODE = "bypassPermissions"
 SOURCE_SIBLING_LABEL = ".json beside configured tool root"
+# Text-report display only (JSON labels unchanged).
+LEGACY_SCOPE_LABEL = "user (legacy location)"
+PROJECT_DISPLAY_PREFIX = "<project>"
 NOT_ASSESSED = "not_assessed"
 
 

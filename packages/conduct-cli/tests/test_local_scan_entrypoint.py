@@ -134,7 +134,8 @@ def test_real_entrypoint_needs_no_account_network_processes_or_writes(tmp_path, 
         assert payload["protection_guidance"][0]["command"] == "conduct login --no-sync"
     else:
         assert "Credential stored directly" in result.stdout
-        assert "conduct guard tool setup --tool cursor" in result.stdout
+        assert "conduct guard tool setup --tool <tool>" in result.stdout
+        assert "Not yet set up: cursor" in result.stdout
         assert "enforcement remains unverified" in result.stdout
 
 
@@ -218,7 +219,7 @@ def test_configuration_evidence_is_visible_in_text_report(tmp_path):
     result = run_scan(tmp_path, ["scan"], "{}")
     assert result.returncode == 0, result.stderr
     assert "cursor: detected; runtime: not assessed; version: not assessed" in result.stdout
-    assert "user / mcp.json: parsed" in result.stdout
+    assert "user / ~/.cursor/mcp.json: parsed" in result.stdout
     assert "    cursor: installation " in result.stdout
     assert "; running not assessed" in result.stdout
 
