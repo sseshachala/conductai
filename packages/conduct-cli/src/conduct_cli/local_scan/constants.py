@@ -22,6 +22,10 @@ class Severity(str, Enum):
     LOW = "low"
 
 
+# Ordering for `conduct scan --fail-on`; higher is more severe.
+SEVERITY_RANK = {Severity.LOW: 1, Severity.MEDIUM: 2, Severity.HIGH: 3}
+
+
 class IssueCode(str, Enum):
     CONFIG_UNREADABLE = "config_unreadable"
     PATH_OUTSIDE_SCOPE = "path_outside_scope"

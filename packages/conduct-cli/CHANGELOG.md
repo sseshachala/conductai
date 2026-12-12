@@ -8,6 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-11
+
+### Added
+- `conduct scan --fail-on low|medium|high` fails CI only for findings at or above a severity, and `--ignore-rule RULE` (repeatable) stops a rule from affecting the exit code while still reporting it. Pipelines affected by the 0.17.0 rules can adopt them gradually, e.g. `--fail-on high` or `--ignore-rule MCP-004`. `--fail-on-findings` is unchanged (any severity).
+
 ## [0.17.0] - 2026-12-11
 
 ### Changed
