@@ -18,7 +18,7 @@ version entry; published versions are not edited. `None`/absent means "not cappe
 
 | Limit | `free` | `free_trial` |
 | --- | --- | --- |
-| `trial.days` | none | 7 |
+| `trial.days` | none | 14 |
 | `trial.rpm` / `trial.tpm` | none | 60 / 100,000 |
 | `trial.monthly_usd` / `trial.hard_usd` | none | 2.0 / 2.0 |
 | `trial.daily_requests` (per `trial.cap_window_hours`) | none | 200 (24h) |
@@ -63,9 +63,9 @@ Plan does not change retention. Audit retention is deployment-configured (`docs/
 
 ## Owner decisions (not decided here)
 
-1. Trial length: backend seeds 7 days; public pages say "14 days free". Backend kept; public copy untouched.
+1. Trial length: **decided 2026-12-12: 14 days everywhere** (backend, CLI installer, product copy and public pages). Existing trials keep their original expiry.
 2. Whether a durable free plan has any numeric caps (requests, members, retained days). None exist today, so `free` has none.
-3. Paid plan ids, prices, limits and the funded-credit amount after the trial (currently `$2`, 200 requests/day, 7 days).
+3. Paid plan ids, prices, limits and the funded-credit amount after the trial (currently `$2`, 200 requests/day, 14 days).
 4. Whether teardown should keep the workspace-default rate-limit and budget rows instead of deleting them
    (current behaviour, preserved).
 5. Which features become optional on downgrade, and a retention window per plan.

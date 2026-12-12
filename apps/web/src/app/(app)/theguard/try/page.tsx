@@ -299,7 +299,7 @@ export default function GuardTryPage() {
 
           {session?.expired && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2">
-              <p className="font-semibold text-amber-900">Your 7-day trial has ended.</p>
+              <p className="font-semibold text-amber-900">Your 14-day trial has ended.</p>
               <p className="text-sm text-amber-800">
                 Connect your own Anthropic key to keep going. Every audit row from your trial is preserved.
               </p>

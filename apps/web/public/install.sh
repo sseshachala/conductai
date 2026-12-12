@@ -30,7 +30,7 @@ YELLOW=$(printf '\033[33m')
 RESET=$(printf '\033[0m')
 
 printf '\n%sConductGuard trial installer%s\n' "$BOLD" "$RESET"
-printf '%s7-day trial, 200 requests/day, no credit card.%s\n\n' "$DIM" "$RESET"
+printf '%s14-day trial, 200 requests/day, no credit card.%s\n\n' "$DIM" "$RESET"
 
 if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
     printf '%serror: no tty available for prompts.%s\n' "$YELLOW" "$RESET" >&2
@@ -162,7 +162,7 @@ fi
 mkdir -p "$(dirname "$ENV_FILE")"
 TMP_ENV=$(mktemp)
 cat > "$TMP_ENV" <<EOF
-# ConductGuard trial — 7 days, 200 Anthropic requests/day
+# ConductGuard trial — 14 days, 200 Anthropic requests/day
 #
 # Anthropic (trial-funded):
 #   The trial token authenticates every Anthropic-SDK client on this

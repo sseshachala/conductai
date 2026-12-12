@@ -47,7 +47,7 @@ export function TabGettingStarted() {
         <Pre>{`curl -fsSL conductai.ai/install | sh`}</Pre>
         <p className="text-stone-500 text-sm mt-4 mb-2">What it does:</p>
         <ul className="list-disc list-inside space-y-1 text-sm text-stone-600 mb-4">
-          <li>Provisions a 7-day trial workspace (200 requests/day shared across Anthropic + OpenAI, no credit card)</li>
+          <li>Provisions a 14-day trial workspace (200 requests/day shared across Anthropic + OpenAI, no credit card)</li>
           <li>Drops <Code>~/.conduct/env</Code> with <Code>ANTHROPIC_BASE_URL</Code> + <Code>OPENAI_BASE_URL</Code> + a trial <Code>cond_agt_trial_*</Code> token</li>
           <li>Prints a magic-link URL — click to sign into your dashboard, no password</li>
           <li>Prints a copy-pasteable trip-a-block curl so you can see the receipt flow immediately</li>

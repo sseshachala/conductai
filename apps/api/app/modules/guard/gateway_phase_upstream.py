@@ -102,7 +102,7 @@ async def resolve_upstream_credentials(st: GatewayCall) -> JSONResponse | None:
                 record_failure(st, 401, "trial_expired", rule_id="trial-expired")
                 return _fail_closed(
                     401,
-                    "trial_expired: 7-day trial ended. Add your own key in Settings → Environments.",
+                    "trial_expired: Your Conduct trial has ended. Add your own key in Settings → Environments.",
                 )
             if _trial_status == "exceeded":
                 record_failure(st, 429, "trial_exceeded", rule_id="trial-quota")

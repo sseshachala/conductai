@@ -11,7 +11,7 @@ export function TabOverview() {
           <h2 className="text-lg font-bold text-stone-900 mb-3">Zero local install. Point any Anthropic SDK at the hosted Guard proxy.</h2>
           <Pre>{`curl -fsSL conductai.ai/install | sh`}</Pre>
           <p className="text-sm text-stone-600 mt-3">
-            Prompts for email + company, provisions a 7-day trial workspace, drops <Code>~/.conduct/env</Code> with a trial token for Anthropic + OpenAI, and prints a magic-link URL to sign into the dashboard.{" "}
+            Prompts for email + company, provisions a 14-day trial workspace, drops <Code>~/.conduct/env</Code> with a trial token for Anthropic + OpenAI, and prints a magic-link URL to sign into the dashboard.{" "}
             <a href="/docs?tab=getting-started#quick-trial" className="text-indigo-600 hover:underline font-medium">Full walkthrough →</a>
           </p>
           <p className="text-xs text-stone-500 mt-2">
