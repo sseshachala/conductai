@@ -1,8 +1,11 @@
 # Gateway Responses streaming reliability (#2685)
 
-Scope: the OpenAI Responses (Codex) streaming path through the Conduct gateway
-(`/gateway/v1/openai/v1/responses`, `stream=true`). Other streaming operations keep their
-previous abort-on-failure behaviour.
+Scope: gateway streaming for OpenAI Responses (Codex, Copilot CLI), Anthropic Messages (Claude
+Code) and OpenAI chat completions, selected by request path (`stream_protocol` in
+`gateway_stream_guard.py`). Unknown stream types keep the previous abort-on-failure behaviour.
+
+First-byte stays 120s: headers have already arrived, so the first frame (`response.created` /
+`message_start`) is normally immediate; a longer silence there indicates a stuck upstream.
 
 ## Reconciliation (before this change)
 
@@ -23,7 +26,7 @@ previous abort-on-failure behaviour.
 |---|---|---|---|
 | total | gateway profile `timeout_seconds` | profile value | Wall clock from request start. |
 | first-byte | `GATEWAY_STREAM_FIRST_BYTE_TIMEOUT_SECONDS` | 120 | Headers received, no body chunk. |
-| idle | `GATEWAY_STREAM_IDLE_TIMEOUT_SECONDS` | 120 | Gap between body chunks. |
+| idle | `GATEWAY_STREAM_IDLE_TIMEOUT_SECONDS` | 300 | Gap between body chunks. Raised from 120: reasoning models can be silent for minutes between frames. |
 
 `0` disables first-byte/idle (total still applies). Each wait is also capped by the remaining
 total. Constants: `app/modules/guard/gateway_stream_constants.py`; logic:
@@ -31,7 +34,18 @@ total. Constants: `app/modules/guard/gateway_stream_constants.py`; logic:
 `list_gateway_v2_revisions` / `get_gateway_v2_profile` that `timeout_seconds` is the intended
 published value; a profile timeout is a mitigation, not proof of reliability.
 
-## Terminal-event semantics (Responses)
+## Terminal-event semantics per protocol
+
+| Protocol (path) | Terminal events (passed through untouched) | Failure frame (timeout, upstream error, truncation) | Truncated = |
+|---|---|---|---|
+| Responses (`/responses`) | `response.completed`, `response.failed`, `response.incomplete`, `error` | `event: response.failed` with `response.error.code` | no terminal event |
+| Anthropic (`/messages`) | `message_stop`, `error` | `event: error`, `{"type":"error","error":{"type":"api_error","message":"[<code>] <fixed text>"}}` | no `message_stop` |
+| Chat (`/chat/completions`) | `data: [DONE]`, any `finish_reason`, `{"error":...}` chunk | `data: {"error":{"message","type":"<code>","code":"<code>"}}`, no `[DONE]` | no `[DONE]`/`finish_reason` |
+
+Codes are identical across protocols. Gateway never emits `response.completed`, `message_stop`,
+`[DONE]` or a `finish_reason` itself after a failure. Details below are for Responses.
+
+## Responses details
 
 * Upstream sent `response.completed`, `response.failed`, `response.incomplete` or `error`: bytes
   pass through untouched; nothing is appended.
@@ -78,8 +92,8 @@ with a truncated body means the proxy chain is cutting streams.
 
 1. Deploy to staging; run `GET /health/stream` through the ingress; run a Codex Responses request
    with a reasoning-heavy prompt.
-2. Production: keep profile `timeout_seconds` as published; defaults of 120s first-byte/idle sit
-   inside it. If legitimate reasoning pauses exceed 120s, raise the env vars (no deploy needed
+2. Production: keep profile `timeout_seconds` as published; defaults of 120s first-byte and 300s idle sit
+   inside it. If legitimate reasoning pauses exceed 300s, raise the env vars (no deploy needed
    beyond restart) rather than the profile.
 3. Rollback: set both env vars to `0` (disables first-byte/idle; total and terminal-event
    handling remain) or redeploy the previous image. No schema changes, no migrations.
@@ -93,6 +107,12 @@ failure). Measured production results (disconnect rate before/after, p99 stream 
 collected here; capture them after rollout from `gateway.stream.failed` log counts by `failure`
 and audit rows with `routing_meta.stream_failure`. Bounded live acceptance requires explicit
 authorization and was not run.
+
+## Tool coverage
+
+Copilot CLI is not hook-only: `conduct guard sync` can route it through the gateway
+(`COPILOT_PROVIDER_*`, `WIRE_API=responses`, catalog `openai_responses`), so it uses the
+Responses path above. Claude Code uses the Anthropic path. `--no-copilot-proxy` removes routing.
 
 ## Remaining scope
 
