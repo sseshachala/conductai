@@ -54,6 +54,8 @@ async def test_client_disconnect_releases_once(gw):
 async def test_upstream_error_mid_stream_releases_once(gw):
     gw.upstream = [_broken_sse]
     response, _ = await gw.call(dict(_BODY))
-    with pytest.raises(httpx.ReadError):
-        await drain(response)
+    # Chat-completions stream: failure ends with an explicit error frame
+    # (#2685), not an aborted body; the slot is still released once.
+    out = await drain(response)
+    assert b"upstream_stream_error" in out and b"[DONE]" not in out
     assert gw.ticket.release_calls == 1

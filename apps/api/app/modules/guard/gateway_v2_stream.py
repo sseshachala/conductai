@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from app.modules.guard.gateway_stream_guard import (
     StreamState,
     guarded_stream,
-    is_responses_path,
+    stream_protocol,
     resolve_timeouts,
 )
 
@@ -124,7 +124,7 @@ def _wrap_v2_stream_finalize(
         # ``execution_status='timeout'``.
         state = StreamState()
         cleaned = False
-        _emit = is_responses_path(operation)
+        _proto = stream_protocol(operation)
         _req_id = str((durable.request_id if durable is not None else None) or row_id)
         _ctx = {"request_id": _req_id, "upstream_request_id": upstream_request_id,
                 "ingress_request_id": ingress_request_id, "operation": operation}
@@ -438,7 +438,7 @@ def _wrap_v2_stream_finalize(
                 timeouts=resolve_timeouts(stream_deadline_seconds),
                 started_monotonic=started_monotonic,
                 state=state,
-                emit_responses_failure=_emit,
+                protocol=_proto,
                 request_id=_req_id,
                 log_ctx={k: v for k, v in _ctx.items() if k != "request_id" and v},
             ):
@@ -447,7 +447,7 @@ def _wrap_v2_stream_finalize(
                 yield data
             if state.failed:
                 stream_exc = state.error
-                if not _emit:
+                if not _proto:
                     raise state.error  # non-Responses: keep abort semantics
         except BaseException as exc:  # noqa: BLE001 - need CancelledError too
             stream_exc = stream_exc or exc
@@ -557,7 +557,7 @@ def _wrap_v2_stream_record_legacy(
         stream_exc: BaseException | None = None
         state = StreamState()
         cleaned = False
-        _emit = is_responses_path(route)
+        _proto = stream_protocol(route)
         _ctx = {"upstream_request_id": upstream_request_id,
                 "ingress_request_id": ingress_request_id, "operation": route}
 
@@ -659,7 +659,7 @@ def _wrap_v2_stream_record_legacy(
                 timeouts=resolve_timeouts(stream_deadline_seconds),
                 started_monotonic=started_monotonic,
                 state=state,
-                emit_responses_failure=_emit,
+                protocol=_proto,
                 request_id=request_id,
                 log_ctx={k: v for k, v in _ctx.items() if v},
             ):
@@ -668,7 +668,7 @@ def _wrap_v2_stream_record_legacy(
                 yield data
             if state.failed:
                 stream_exc = state.error
-                if not _emit:
+                if not _proto:
                     raise state.error
         except BaseException as exc:  # noqa: BLE001
             stream_exc = stream_exc or exc

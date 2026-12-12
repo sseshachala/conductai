@@ -33,6 +33,7 @@ async def test_stream_record_legacy_fires_record_audit_on_close(blocked):
         yield b"data: chunk-1\n\n"
         yield b"data: chunk-2\n\n"
         yield b"data: [DONE]\n\n"
+        yield b'event: message_stop\ndata: {"type":"message_stop"}\n\n'  # Anthropic terminal
 
     inner = StreamingResponse(_upstream(), media_type="text/event-stream")
 
