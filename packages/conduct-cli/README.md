@@ -25,9 +25,10 @@ python -m pip install --upgrade conduct-cli
 conduct scan
 conduct scan --format json
 conduct scan --project /path/to/project --fail-on-findings
+conduct scan --format markdown > scan-report.md   # unreleased: shareable report
 ```
 
-The command reads supported Claude Code, Codex, Cursor, Windsurf and Copilot CLI configuration. It checks inline MCP credentials, remote HTTP endpoints and selected approval/sandbox settings, then gives fixes and optional protection commands. It makes no network requests, reads no Conduct account credentials, runs no configured MCP commands and creates no persistent device identity. Existing configuration is unchanged.
+The command reads supported Claude Code, Codex, Cursor, Windsurf and Copilot CLI configuration. It checks inline MCP credentials, remote HTTP endpoints and selected approval/sandbox settings, then gives manual fixes and optional protection commands. Unreleased: each finding also shows its rule version, confidence and limits, and the report starts with an assessment summary (no score); `conduct scan --schema` prints the versioned JSON Schema. It makes no network requests, reads no Conduct account credentials, runs no configured MCP commands and creates no persistent device identity. Existing configuration is unchanged.
 
 Unreadable or invalid configuration coverage is explicit. Exit codes: `0` scan completed, `1` findings with `--fail-on-findings`, `2` incomplete/failed scan or invalid arguments. A completed scan with no findings does not establish security or runtime protection.
 

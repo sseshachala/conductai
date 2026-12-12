@@ -20,6 +20,7 @@ from .constants import (
     ScanStatus,
     SourceStatus,
 )
+from .assessment import assess
 from .discovery import count_cross_scope_duplicates, describe
 from .mcp_config_rules import config_findings, link_findings
 from .mcp_inventory import build_inventory
@@ -273,4 +274,4 @@ def scan(project: Path | None = None, scan_id: str | None = None) -> ScanReport:
     if report.issues:
         report.status = ScanStatus.PARTIAL
     report.completed_at = timestamp()
-    return report
+    return assess(report)

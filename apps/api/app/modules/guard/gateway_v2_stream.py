@@ -10,6 +10,13 @@ import time
 import structlog
 from fastapi.responses import StreamingResponse
 
+from app.modules.guard.gateway_stream_guard import (
+    StreamState,
+    guarded_stream,
+    is_responses_path,
+    resolve_timeouts,
+)
+
 
 log = structlog.get_logger("app.modules.guard.gateway_handler")
 
@@ -67,6 +74,9 @@ def _wrap_v2_stream_finalize(
     # None = tool-gate was not applied; finalize uses upstream signals only.
     tool_stream_outcome=None,
     upstream_capture: bytearray | None = None,
+    # #2685 correlation ids (opaque, never secrets).
+    upstream_request_id: str | None = None,
+    ingress_request_id: str | None = None,
 ) -> StreamingResponse:
     """Fire durable-audit finalize when the streaming response closes.
 
@@ -112,54 +122,19 @@ def _wrap_v2_stream_finalize(
         # the remaining budget as the timeout. TimeoutError from
         # wait_for lands in the outer except and finalize records
         # ``execution_status='timeout'``.
-        iterator = original.__aiter__() if hasattr(original, "__aiter__") else original
-        try:
-            while True:
-                if stream_deadline_seconds is not None:
-                    remaining = stream_deadline_seconds - (
-                        time.monotonic() - started_monotonic
-                    )
-                    if remaining <= 0:
-                        raise _a.TimeoutError(
-                            f"stream body exceeded profile "
-                            f"timeout_seconds={stream_deadline_seconds}"
-                        )
-                    try:
-                        chunk = await _a.wait_for(
-                            iterator.__anext__(), timeout=remaining,
-                        )
-                    except _a.TimeoutError:
-                        # Re-raise with our message so the finalize
-                        # branch below distinguishes stalled-upstream
-                        # timeout from other timeouts.
-                        raise _a.TimeoutError(
-                            f"stream body exceeded profile "
-                            f"timeout_seconds={stream_deadline_seconds}"
-                            f" (stalled upstream)"
-                        )
-                else:
-                    try:
-                        chunk = await iterator.__anext__()
-                    except StopAsyncIteration:
-                        break
-                if isinstance(chunk, str):
-                    chunk_bytes = chunk.encode("utf-8")
-                else:
-                    chunk_bytes = chunk
-                collected.extend(chunk_bytes)
-                yield chunk_bytes
-        except StopAsyncIteration:
-            pass
-        except BaseException as exc:  # noqa: BLE001 — need CancelledError too
-            stream_exc = exc
-            raise
-        finally:
-            await _close_stream_iterator(original)
+        state = StreamState()
+        cleaned = False
+        _emit = is_responses_path(operation)
+        _req_id = str((durable.request_id if durable is not None else None) or row_id)
+        _ctx = {"request_id": _req_id, "upstream_request_id": upstream_request_id,
+                "ingress_request_id": ingress_request_id, "operation": operation}
+
+        async def _cleanup():
             from app.modules.guard.gateway_lifecycle import (
                 close_durable_row as _close_durable,
                 finalize_durable_row as _finalize_durable_row,
             )
-            _is_cancel = isinstance(stream_exc, _a.CancelledError)
+            _is_cancel = isinstance(stream_exc, (_a.CancelledError, GeneratorExit))
             _is_timeout = isinstance(stream_exc, _a.TimeoutError)
             _decision = ingress_decision if stream_exc is None else "error"
             if stream_exc is None:
@@ -188,9 +163,16 @@ def _wrap_v2_stream_finalize(
             # completed normally from the ASGI side), so without this
             # override the audit row landed as decision=allowed
             # execution_status=ok despite the client seeing an error.
-            _final_routing_meta = routing_meta
+            _final_routing_meta = {
+                **(routing_meta or {}),
+                **({"upstream_request_id": upstream_request_id} if upstream_request_id else {}),
+                **({"ingress_request_id": ingress_request_id} if ingress_request_id else {}),
+                **({"stream_failure": state.failure_code} if state.failed else {}),
+            } or routing_meta
             _final_rule_id = ingress_rule_id
-            _final_result_summary = _result_summary
+            _final_result_summary = (
+                f"{state.failure_code}: {state.failure_message}" if state.failed else _result_summary
+            )
             if stream_exc is None and tool_stream_outcome is not None:
                 try:
                     from app.modules.guard.tools_stream_gate import (
@@ -438,6 +420,41 @@ def _wrap_v2_stream_finalize(
                 except Exception:
                     log.warning("guard.gateway.v2.stream_on_close_failed")
 
+
+        async def _cleanup_once():
+            # Exactly-once policy/audit/budget cleanup, shielded so a client
+            # disconnect (task cancellation) cannot abort settlement midway.
+            nonlocal cleaned
+            if cleaned:
+                return
+            cleaned = True
+            from anyio import CancelScope
+            with CancelScope(shield=True):
+                await _cleanup()
+
+        try:
+            async for data in guarded_stream(
+                original,
+                timeouts=resolve_timeouts(stream_deadline_seconds),
+                started_monotonic=started_monotonic,
+                state=state,
+                emit_responses_failure=_emit,
+                request_id=_req_id,
+                log_ctx={k: v for k, v in _ctx.items() if k != "request_id" and v},
+            ):
+                if not state.failed:
+                    collected.extend(data)
+                yield data
+            if state.failed:
+                stream_exc = state.error
+                if not _emit:
+                    raise state.error  # non-Responses: keep abort semantics
+        except BaseException as exc:  # noqa: BLE001 - need CancelledError too
+            stream_exc = stream_exc or exc
+            raise
+        finally:
+            await _cleanup_once()
+
     return StreamingResponse(
         _wrapped(),
         media_type=response.media_type,
@@ -511,6 +528,8 @@ def _wrap_v2_stream_record_legacy(
     upstream_capture: bytearray | None = None,
     request_id: str | None = None,
     stream_deadline_seconds: float | None = None,
+    upstream_request_id: str | None = None,
+    ingress_request_id: str | None = None,
 ) -> StreamingResponse:
     """X2 fallback wrapper — mirrors ``_wrap_v2_stream_finalize`` but
     schedules ``_record_audit`` (v1's single-phase writer) instead of
@@ -536,54 +555,14 @@ def _wrap_v2_stream_record_legacy(
     async def _wrapped():
         collected = bytearray()
         stream_exc: BaseException | None = None
-        iterator = (
-            original.__aiter__() if hasattr(original, "__aiter__") else original
-        )
-        try:
-            # Z2 — same per-chunk wait_for pattern as Y3 uses in the
-            # durable-on wrapper. Refactoring both wrappers to share
-            # the loop would be nicer, but keeping them side-by-side
-            # for review clarity: the shape MUST match so a future
-            # fix to one is easy to mirror.
-            while True:
-                if stream_deadline_seconds is not None:
-                    remaining = stream_deadline_seconds - (
-                        time.monotonic() - started_monotonic
-                    )
-                    if remaining <= 0:
-                        raise _a.TimeoutError(
-                            f"stream body exceeded profile "
-                            f"timeout_seconds={stream_deadline_seconds}"
-                        )
-                    try:
-                        chunk = await _a.wait_for(
-                            iterator.__anext__(), timeout=remaining,
-                        )
-                    except _a.TimeoutError:
-                        raise _a.TimeoutError(
-                            f"stream body exceeded profile "
-                            f"timeout_seconds={stream_deadline_seconds}"
-                            f" (stalled upstream)"
-                        )
-                else:
-                    try:
-                        chunk = await iterator.__anext__()
-                    except StopAsyncIteration:
-                        break
-                if isinstance(chunk, str):
-                    chunk_bytes = chunk.encode("utf-8")
-                else:
-                    chunk_bytes = chunk
-                collected.extend(chunk_bytes)
-                yield chunk_bytes
-        except StopAsyncIteration:
-            pass
-        except BaseException as exc:  # noqa: BLE001
-            stream_exc = exc
-            raise
-        finally:
-            await _close_stream_iterator(original)
-            _is_cancel = isinstance(stream_exc, _a.CancelledError)
+        state = StreamState()
+        cleaned = False
+        _emit = is_responses_path(route)
+        _ctx = {"upstream_request_id": upstream_request_id,
+                "ingress_request_id": ingress_request_id, "operation": route}
+
+        async def _cleanup():
+            _is_cancel = isinstance(stream_exc, (_a.CancelledError, GeneratorExit))
             _is_timeout = isinstance(stream_exc, _a.TimeoutError)
             _decision = ingress_decision if stream_exc is None else "error"
             if stream_exc is None:
@@ -609,6 +588,13 @@ def _wrap_v2_stream_record_legacy(
             else:
                 ingress_rule = ingress_rule_id
                 final_routing_meta = routing_meta
+            if state.failed or upstream_request_id or ingress_request_id:
+                final_routing_meta = {
+                    **(final_routing_meta or {}),
+                    **({"upstream_request_id": upstream_request_id} if upstream_request_id else {}),
+                    **({"ingress_request_id": ingress_request_id} if ingress_request_id else {}),
+                    **({"stream_failure": state.failure_code} if state.failed else {}),
+                }
             if tool_stream_outcome is not None and tool_stream_outcome.correlation_ids:
                 final_routing_meta = {**(final_routing_meta or {}), "tool_call_correlation_ids": tool_stream_outcome.correlation_ids}
             try:
@@ -656,6 +642,39 @@ def _wrap_v2_stream_record_legacy(
                         on_close()
                 except Exception:
                     log.warning("guard.gateway.v2.stream_on_close_failed")
+
+
+        async def _cleanup_once():
+            nonlocal cleaned
+            if cleaned:
+                return
+            cleaned = True
+            from anyio import CancelScope
+            with CancelScope(shield=True):
+                await _cleanup()
+
+        try:
+            async for data in guarded_stream(
+                original,
+                timeouts=resolve_timeouts(stream_deadline_seconds),
+                started_monotonic=started_monotonic,
+                state=state,
+                emit_responses_failure=_emit,
+                request_id=request_id,
+                log_ctx={k: v for k, v in _ctx.items() if v},
+            ):
+                if not state.failed:
+                    collected.extend(data)
+                yield data
+            if state.failed:
+                stream_exc = state.error
+                if not _emit:
+                    raise state.error
+        except BaseException as exc:  # noqa: BLE001
+            stream_exc = stream_exc or exc
+            raise
+        finally:
+            await _cleanup_once()
 
     return StreamingResponse(
         _wrapped(),

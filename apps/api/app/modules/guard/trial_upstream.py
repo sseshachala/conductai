@@ -31,6 +31,10 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.entitlements.constants import (
+    FEATURE_TRIAL_FUNDED_UPSTREAM, LIMIT_TRIAL_CAP_WINDOW_HOURS, LIMIT_TRIAL_DAILY_REQUESTS,
+)
+from app.modules.entitlements.service import check_usage, has_feature, limit_for
 from app.modules.guard.trial_seed import TRIAL_IDENTITY_NAME, TRIAL_PLAN
 
 log = structlog.get_logger(__name__)
@@ -47,8 +51,9 @@ TRIAL_UPSTREAM_KEY_ENV_BY_PROVIDER = {
     "anthropic": GUARD_TRIAL_ANTHROPIC_KEY_ENV,
     "openai": GUARD_TRIAL_OPENAI_KEY_ENV,
 }
-TRIAL_DAILY_CAP = 200
-TRIAL_CAP_WINDOW_HOURS = 24
+# Cap values come from the versioned entitlement matrix (E01-S03, #2680).
+TRIAL_DAILY_CAP = int(limit_for(TRIAL_PLAN, LIMIT_TRIAL_DAILY_REQUESTS))
+TRIAL_CAP_WINDOW_HOURS = int(limit_for(TRIAL_PLAN, LIMIT_TRIAL_CAP_WINDOW_HOURS))
 TrialStatus = Literal["active", "expired", "exceeded", "ineligible"]
 
 
@@ -150,7 +155,9 @@ def resolve_trial_key(
     ).fetchone()
     if row is None:
         return None, "ineligible"
-    if row.plan != TRIAL_PLAN:
+    # Server-side entitlement: platform-funded upstream is a trial-credit
+    # capability, never implied by free-forever or provider-usage features.
+    if not has_feature(row.plan, FEATURE_TRIAL_FUNDED_UPSTREAM):
         return None, "ineligible"
     if row.name != TRIAL_IDENTITY_NAME:
         return None, "ineligible"
@@ -170,7 +177,8 @@ def resolve_trial_key(
     # the original pre-A4 semantic so a workspace that has already
     # completed CAP requests stays rejected even if the Redis bucket says
     # otherwise. Cheap SUM against indexed columns.
-    if get_trial_cap_used(db, workspace_id, agent_identity_id) >= TRIAL_DAILY_CAP:
+    used = get_trial_cap_used(db, workspace_id, agent_identity_id)
+    if not check_usage(row.plan, LIMIT_TRIAL_DAILY_REQUESTS, used + 1).allowed:
         return None, "exceeded"
 
     # #1587 A3: opportunistic Slack alert on aggregate trial-key spend.

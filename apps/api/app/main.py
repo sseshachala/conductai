@@ -27,6 +27,7 @@ from app.modules.guard.routers import token_guardrails as guard_token_guardrails
 from app.modules.guard.routers import notifications as guard_notifications
 from app.modules.guard.routers import alerts as guard_alerts
 from app.modules.guard.routers import trial as guard_trial
+from app.modules.entitlements import router as entitlements_router
 from app.modules.guard.routers import inbox as guard_inbox
 from app.modules.guard.routers import approvals as guard_approvals
 from app.modules.guard.routers import fixture_approvals as guard_fixture_approvals
@@ -280,6 +281,7 @@ app.include_router(guard_token_guardrails.router)
 app.include_router(guard_notifications.router)
 app.include_router(guard_alerts.router)
 app.include_router(guard_trial.router)
+app.include_router(entitlements_router.router)
 app.include_router(guard_inbox.router)
 app.include_router(guard_approvals.router)
 app.include_router(guard_fixture_approvals.router)
@@ -518,6 +520,26 @@ def live():
     Matches k8s liveness-probe semantics: return 200 if the event loop is
     responsive, nothing else."""
     return {"status": "ok"}
+
+
+@app.get("/health/stream")
+async def stream_health():
+    """Streaming health (#2685): a short SSE response that exercises the
+    ingress -> app streaming path end to end. No provider call, no charge,
+    no DB. /live and /ready say the process is up; this says chunked
+    streams survive the proxy chain. Terminal frame mirrors Responses
+    semantics so a probe can assert a clean terminal event."""
+    import asyncio as _asyncio
+    from fastapi.responses import StreamingResponse as _SR
+    from app.modules.guard import gateway_stream_constants as _C
+
+    async def _frames():
+        for i in range(_C.HEALTH_PROBE_FRAMES):
+            yield f'event: probe.chunk\ndata: {{"type":"probe.chunk","seq":{i}}}\n\n'.encode()
+            await _asyncio.sleep(_C.HEALTH_PROBE_INTERVAL_SECONDS)
+        yield b'event: response.completed\ndata: {"type":"response.completed","probe":true}\n\n'
+
+    return _SR(_frames(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/ready")

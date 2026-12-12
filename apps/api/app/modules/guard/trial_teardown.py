@@ -18,6 +18,8 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.entitlements.constants import PLAN_FREE
+from app.modules.entitlements.service import transition_effects
 from app.modules.guard.trial_seed import TRIAL_IDENTITY_NAME, TRIAL_PLAN
 
 log = structlog.get_logger(__name__)
@@ -37,6 +39,9 @@ def teardown_trial(db: Session, workspace_id: str) -> bool:
     ws = str(workspace_id)
     changed = False
     try:
+        # Downgrade only drops trial-credit capability; enforcement/evidence
+        # features are asserted retained (raises -> caught, nothing changed).
+        effect = transition_effects(TRIAL_PLAN, PLAN_FREE)
         plan_res = db.execute(
             text("UPDATE workspaces SET plan = 'free' WHERE id = :ws AND plan = :trial"),
             {"ws": ws, "trial": TRIAL_PLAN},
@@ -78,7 +83,8 @@ def teardown_trial(db: Session, workspace_id: str) -> bool:
             changed = True
 
         if changed:
-            log.info("guard.trial.torn_down", workspace_id=ws)
+            log.info("guard.trial.torn_down", workspace_id=ws,
+                     lost=sorted(effect.lost), retained_protected=sorted(effect.retained_protected))
     except Exception as exc:  # noqa: BLE001
         log.warning("guard.trial.teardown_failed", workspace_id=ws, err=str(exc))
         return False

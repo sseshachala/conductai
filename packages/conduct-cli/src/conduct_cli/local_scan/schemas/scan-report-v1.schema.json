@@ -1,0 +1,779 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sseshachala/conductai/blob/main/packages/conduct-cli/src/conduct_cli/local_scan/schemas/scan-report-v1.schema.json",
+  "title": "conduct scan JSON report, schema_version 1",
+  "description": "Output of `conduct scan --format json`. Changes within schema_version 1 are additive: consumers must ignore unknown properties and keep not_assessed/unknown states explicit.",
+  "type": "object",
+  "required": ["scan_id", "started_at", "completed_at", "schema_version", "ruleset_version", "status", "project_included", "account_linked", "installation_id", "subjects", "findings", "mcp_servers", "tool_authority", "issues", "limitations", "assessment", "protection_guidance"],
+  "properties": {
+    "scan_id": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "completed_at": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "ruleset_version": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
+    },
+    "status": {
+      "$ref": "#/$defs/scan_status"
+    },
+    "project_included": {
+      "type": "boolean"
+    },
+    "account_linked": {
+      "const": false
+    },
+    "installation_id": {
+      "type": "null"
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/subject"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "mcp_servers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mcp_server"
+      }
+    },
+    "tool_authority": {
+      "type": "object",
+      "required": ["basis", "clients", "servers"],
+      "properties": {
+        "basis": {
+          "const": "declared_configuration_only"
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/client_authority"
+          }
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/server_authority"
+          }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "assessment": {
+      "$ref": "#/$defs/assessment"
+    },
+    "protection_guidance": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["command", "description"],
+        "properties": {
+          "command": {
+            "type": "string",
+            "pattern": "^conduct "
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "severity": {
+      "type": "string",
+      "enum": ["high", "medium", "low"]
+    },
+    "rule_id": {
+      "type": "string",
+      "enum": ["MCP-001", "MCP-002", "MCP-003", "MCP-004", "MCP-005", "MCP-006", "AGENT-001", "AGENT-002", "PERM-001", "PERM-002", "PERM-003", "PERM-004"]
+    },
+    "scan_status": {
+      "type": "string",
+      "enum": ["complete", "partial", "failed"]
+    },
+    "confidence": {
+      "type": "string",
+      "enum": ["high", "medium", "low"]
+    },
+    "confidence_basis": {
+      "type": "string",
+      "enum": ["declared_value", "pattern_match", "name_heuristic", "absence_of_evidence"]
+    },
+    "fix": {
+      "type": "object",
+      "required": ["automatic", "docs_url", "guard_command", "guard_note", "steps"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "docs_url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "automatic": {
+          "const": false
+        },
+        "guard_command": {
+          "type": ["string", "null"],
+          "pattern": "^conduct guard tool (setup|verify) --tool [a-z-]+$"
+        },
+        "guard_note": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["confidence", "confidence_basis", "evidence", "fix", "limitation", "mcp_server_id", "remediation", "rule_id", "rule_version", "ruleset_version", "scope", "server_index", "severity", "source", "subject_id", "title"],
+      "properties": {
+        "rule_id": {
+          "$ref": "#/$defs/rule_id"
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "title": {
+          "type": "string"
+        },
+        "remediation": {
+          "type": "string"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "server_index": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "mcp_server_id": {
+          "type": ["string", "null"]
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "boolean", "integer", "null"]
+          }
+        },
+        "limitation": {
+          "type": "string"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ruleset_version": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/confidence"
+        },
+        "confidence_basis": {
+          "$ref": "#/$defs/confidence_basis"
+        },
+        "fix": {
+          "$ref": "#/$defs/fix"
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["code", "scope", "source", "subject_id"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["config_unreadable", "path_outside_scope", "project_unavailable", "invalid_server_map", "invalid_server_entry", "server_limit_exceeded", "scan_failed", "unsupported_platform"]
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": ["configuration_count", "configuration_sources", "configuration_status", "cross_scope_duplicate_server_count", "documented_precedence", "effective_configuration_status", "framework", "home_location", "home_variable", "id", "mcp_server_count", "protection_status", "runtime_status", "surfaces", "version_status"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "configuration_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mcp_server_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "protection_status": {
+          "const": "unverified"
+        },
+        "configuration_status": {
+          "type": "string",
+          "enum": ["detected", "root_only", "incomplete"]
+        },
+        "runtime_status": {
+          "type": "string"
+        },
+        "version_status": {
+          "type": "string"
+        },
+        "effective_configuration_status": {
+          "type": "string"
+        },
+        "home_location": {
+          "type": "string",
+          "enum": ["default", "environment"]
+        },
+        "home_variable": {
+          "type": ["string", "null"]
+        },
+        "surfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["installation_status", "runtime_status", "surface"],
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "installation_status": {
+                "type": "string",
+                "enum": ["found", "not_found", "not_assessed"]
+              },
+              "runtime_status": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "documented_precedence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cross_scope_duplicate_server_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "configuration_sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scope", "source", "status"],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["missing", "parsed", "partial", "invalid", "unreadable", "outside_scope"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "mcp_server": {
+      "type": "object",
+      "required": ["argument_count", "auth_evidence", "command_location", "conduct_managed", "disabled", "disabled_source", "endpoints", "evidence_status", "framework", "id", "launcher", "overridden_by_scope", "package_version_pinned", "reference_group", "runtime_status", "scope", "server_index", "source", "subject_id", "tool_permissions", "tools_status", "transport", "transport_evidence"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^mcp-"
+        },
+        "reference_group": {
+          "type": "string",
+          "pattern": "^mcpref-"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "server_index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "evidence_status": {
+          "type": "string",
+          "enum": ["observed_from_config", "invalid_entry"]
+        },
+        "transport": {
+          "type": "string",
+          "enum": ["stdio", "http", "sse", "unknown"]
+        },
+        "transport_evidence": {
+          "type": "string",
+          "enum": ["declared", "inferred", "not_assessed"]
+        },
+        "launcher": {
+          "type": ["string", "null"]
+        },
+        "command_location": {
+          "type": ["string", "null"],
+          "enum": ["bare", "absolute", "relative", "home", null]
+        },
+        "argument_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "package_version_pinned": {
+          "type": ["boolean", "null"]
+        },
+        "endpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["host_kind", "path_present", "port_declared", "query_present", "scheme", "source", "userinfo_present"],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["url", "argument"]
+              },
+              "scheme": {
+                "type": "string"
+              },
+              "host_kind": {
+                "type": "string",
+                "enum": ["loopback", "private_address", "public_address", "dns_name", "invalid"]
+              },
+              "port_declared": {
+                "type": "boolean"
+              },
+              "path_present": {
+                "type": "boolean"
+              },
+              "query_present": {
+                "type": "boolean"
+              },
+              "userinfo_present": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "auth_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["env_reference", "header_reference", "credential_command", "inline_literal", "none_declared", "not_assessed"]
+          }
+        },
+        "tool_permissions": {
+          "type": "object",
+          "required": ["allowed_tools", "allows_all_tools", "ask_tools", "denied_tools", "source", "status"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["declared", "not_declared", "not_assessed"]
+            },
+            "source": {
+              "type": ["string", "null"],
+              "enum": ["server_entry", "client_settings", null]
+            },
+            "allowed_tools": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "denied_tools": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "ask_tools": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
+            },
+            "allows_all_tools": {
+              "type": ["boolean", "null"]
+            }
+          }
+        },
+        "tools_status": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "disabled_source": {
+          "type": ["string", "null"],
+          "enum": ["entry", "client_settings", null]
+        },
+        "overridden_by_scope": {
+          "type": ["string", "null"]
+        },
+        "conduct_managed": {
+          "type": "boolean"
+        },
+        "runtime_status": {
+          "type": "string"
+        }
+      }
+    },
+    "server_authority": {
+      "type": "object",
+      "required": ["allowed_count", "ask_count", "assessment", "category_confidence", "controls", "denied_count", "framework", "grant", "high_risk_categories", "recommendations", "rule_ids", "runs_without_approval", "server_id", "subject_id", "tool_scope", "unclassified_allowed_count", "unknowns"],
+      "properties": {
+        "server_id": {
+          "type": "string"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "assessment": {
+          "type": "string",
+          "enum": ["assessed", "unknown", "not_effective"]
+        },
+        "grant": {
+          "type": "string",
+          "enum": ["pre_approved", "exposed", "not_assessed"]
+        },
+        "tool_scope": {
+          "type": "string",
+          "enum": ["all_tools", "listed_tools", "no_allowlist", "not_assessed"]
+        },
+        "allowed_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "denied_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "ask_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "runs_without_approval": {
+          "type": ["boolean", "null"]
+        },
+        "high_risk_categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["command_execution", "filesystem_write", "network_access"]
+          }
+        },
+        "category_confidence": {
+          "type": ["string", "null"],
+          "enum": ["declared", "name_heuristic", null]
+        },
+        "unclassified_allowed_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["listed_allowlist", "deny_rules", "ask_rules", "disabled", "documented_override"]
+          }
+        },
+        "unknowns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tools_offered_not_assessed", "permissions_not_assessed", "invalid_entry", "approval_mode_not_assessed", "other_settings_scopes_not_read"]
+          }
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["list_tools_instead_of_wildcard", "remove_cross_server_wildcard", "restore_approval_or_restrict_tools", "require_approval_for_high_risk_tools", "declare_tool_restriction", "review_unread_permission_scopes"]
+          }
+        },
+        "rule_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule_id"
+          }
+        }
+      }
+    },
+    "client_authority": {
+      "type": "object",
+      "required": ["approval_mode", "approval_mode_confidence", "authority_level", "cross_server_wildcard_allow", "framework", "high_risk_categories_without_approval", "recommendations", "rule_ids", "servers_all_tools", "servers_effective", "servers_no_allowlist", "servers_total", "servers_unknown", "subject_id", "unknowns"],
+      "properties": {
+        "subject_id": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "authority_level": {
+          "type": "string",
+          "enum": ["excessive", "broad", "not_restricted", "unknown", "scoped", "no_effective_servers"]
+        },
+        "approval_mode": {
+          "type": "string",
+          "enum": ["auto_approve", "prompts", "not_declared", "not_assessed"]
+        },
+        "approval_mode_confidence": {
+          "type": ["string", "null"],
+          "enum": ["declared", "name_heuristic", null]
+        },
+        "cross_server_wildcard_allow": {
+          "type": ["boolean", "null"]
+        },
+        "servers_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "servers_effective": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "servers_unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "servers_all_tools": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "servers_no_allowlist": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "high_risk_categories_without_approval": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["command_execution", "filesystem_write", "network_access"]
+          }
+        },
+        "unknowns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["tools_offered_not_assessed", "permissions_not_assessed", "invalid_entry", "approval_mode_not_assessed", "other_settings_scopes_not_read"]
+          }
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["list_tools_instead_of_wildcard", "remove_cross_server_wildcard", "restore_approval_or_restrict_tools", "require_approval_for_high_risk_tools", "declare_tool_restriction", "review_unread_permission_scopes"]
+          }
+        },
+        "rule_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule_id"
+          }
+        }
+      }
+    },
+    "client_posture": {
+      "type": "object",
+      "required": ["by_severity", "conduct_entry_configured", "configuration_status", "coverage", "finding_count", "framework", "highest_severity", "mcp_server_count", "protection_status", "subject_id"],
+      "properties": {
+        "subject_id": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "coverage": {
+          "$ref": "#/$defs/scan_status"
+        },
+        "configuration_status": {
+          "type": "string",
+          "enum": ["detected", "root_only", "incomplete"]
+        },
+        "mcp_server_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "finding_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "highest_severity": {
+          "type": ["string", "null"],
+          "enum": ["high", "medium", "low", null]
+        },
+        "by_severity": {
+          "type": "object",
+          "required": ["high", "low", "medium"],
+          "properties": {
+            "high": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "medium": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "low": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "conduct_entry_configured": {
+          "type": "boolean"
+        },
+        "protection_status": {
+          "const": "unverified"
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "required": ["basis", "by_confidence", "by_rule", "by_severity", "clients", "coverage", "coverage_issues", "finding_count", "not_assessed", "statement"],
+      "properties": {
+        "basis": {
+          "const": "declared_configuration_only"
+        },
+        "coverage": {
+          "$ref": "#/$defs/scan_status"
+        },
+        "coverage_issues": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": ["config_unreadable", "path_outside_scope", "project_unavailable", "invalid_server_map", "invalid_server_entry", "server_limit_exceeded", "scan_failed", "unsupported_platform"]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "not_assessed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["running_processes_and_sessions", "tools_offered_by_servers", "endpoint_authentication", "effective_merged_settings", "installed_enforcement"]
+          }
+        },
+        "finding_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_severity": {
+          "type": "object",
+          "required": ["high", "low", "medium"],
+          "properties": {
+            "high": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "medium": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "low": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "by_confidence": {
+          "type": "object",
+          "required": ["high", "low", "medium"],
+          "properties": {
+            "high": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "medium": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "low": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "by_rule": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": ["MCP-001", "MCP-002", "MCP-003", "MCP-004", "MCP-005", "MCP-006", "AGENT-001", "AGENT-002", "PERM-001", "PERM-002", "PERM-003", "PERM-004"]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/client_posture"
+          }
+        },
+        "statement": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

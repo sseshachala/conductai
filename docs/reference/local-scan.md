@@ -13,6 +13,8 @@ conduct scan --format json
 conduct scan --project /path/to/project
 conduct scan --format json --fail-on-findings
 conduct scan --format json --fail-on high --ignore-rule MCP-003
+conduct scan --format markdown > scan-report.md
+conduct scan --schema > scan-report-v1.schema.json
 ```
 
 No account, API token, workspace or environment override is required. Use `conduct scan` directly; authenticated global options such as `--server` and `--token` are rejected for this command. Normal package installation may need network access; the scan itself does not.
@@ -40,9 +42,54 @@ These are configuration checks, not a comprehensive vulnerability assessment. Di
 
 Exit `0` means the inspected scan completed, including when findings exist. `--fail-on-findings` changes that to `1` for findings. `--fail-on low|medium|high` exits `1` only for findings at or above that severity (`--fail-on-findings` is equivalent to `--fail-on low`). `--ignore-rule RULE` (repeatable, e.g. `--ignore-rule MCP-004`) stops a rule from affecting the exit code; its findings are still reported. Exit `2` means coverage is partial/failed or arguments are invalid and takes precedence over findings. Inspect `status` and `issues`; an empty `findings` array is not evidence of a successful scan.
 
+## Findings and assessment summary (unreleased)
+
+Story: [E03-S04](https://github.com/sseshachala/conductai/issues/2695). Every finding, in every format, carries:
+
+| Field | Meaning |
+| --- | --- |
+| `rule_id`, `rule_version`, `ruleset_version` | Stable rule ID, the rule's own revision (bumped when its logic changes) and the ruleset that produced it |
+| `severity` | `high`, `medium` or `low`; informational, not an exploitability score |
+| `confidence`, `confidence_basis` | One vocabulary for all rule families (below) |
+| `evidence` | Fixed-vocabulary evidence only (MCP-003 to MCP-006); never names or values |
+| `limitation` | What the rule cannot see; present on every finding |
+| `fix` | Manual steps, an optional Guard command and a docs link; `automatic` is always `false` |
+
+| Confidence | Basis | Rules |
+| --- | --- | --- |
+| `high` | `declared_value`: a configuration field states the condition | MCP-002, MCP-004, AGENT-001, AGENT-002, PERM-001, PERM-002, PERM-003 |
+| `medium` | `pattern_match`: field names, options or command shapes match a pattern | MCP-001, MCP-005, MCP-006 |
+| `low` | `absence_of_evidence`: authentication is not declared, but OAuth may still apply | MCP-003 |
+| `low` | `name_heuristic`: inferred from configured tool names only | PERM-004 |
+
+`assessment` summarizes the scan without a score, rating or percentage: `coverage` (`complete`, `partial` or `failed`), `coverage_issues` (issue code → count), `not_assessed` (areas a configuration-only scan never covers: running processes and sessions, tools offered by servers, endpoint authentication, effective merged settings, installed enforcement), `finding_count`, `by_severity`, `by_confidence`, `by_rule`, and per-client `clients` entries with `coverage`, `finding_count`, `highest_severity` (`null` when none), `by_severity`, `conduct_entry_configured` (shape match only) and `protection_status: unverified`. Its `statement` says the result is not a certification and that no findings does not mean secure. A client is `partial` when one of its sources was rejected, unreadable or partly invalid, even when the scan has findings elsewhere.
+
+**Formats.** `--format text` (default) adds an "Assessment summary" section and, per finding, the rule version, confidence and numbered manual fix. `--format markdown` prints a shareable report (summary, findings table, per-finding fixes, incomplete coverage, optional protection steps, limitations) built from the same allowlisted fields. `--format json` is the versioned machine-readable report. All three are sanitized identically.
+
+**JSON Schema.** The report contract is published as [`scan-report-v1.schema.json`](../../packages/conduct-cli/src/conduct_cli/local_scan/schemas/scan-report-v1.schema.json) (JSON Schema 2020-12), bundled in the package and printed by `conduct scan --schema`. The file name follows `schema_version`; changes within version 1 are additive, so validate with unknown properties allowed and keep `not_assessed`/`unknown` states explicit. Tests validate complete, partial, failed and clean reports against it and keep its enums in sync with the code.
+
+## Fixing findings
+
+`conduct scan` never applies a fix and never changes policy or configuration. Each finding's `fix.steps` are manual and end with rerunning `conduct scan`. For rules about agent approval and tool authority (AGENT-001, AGENT-002, PERM-001 to PERM-004), `fix.guard_command` names the supported Guard command for that client: `conduct guard tool setup --tool <client>`, or `conduct guard tool verify --tool <client>` when a Conduct-managed MCP entry is already configured. Guard setup is optional, needs sign-in and review, adds runtime policy checks and does not change the setting the finding names. Configuration hygiene rules (MCP-001 to MCP-006) are fixed in the file itself and carry no Guard command.
+
+| Rule | Manual fix |
+| --- | --- |
+| MCP-001 | Replace the literal with an environment reference or credential store supported by the client; rotate it if the file was shared, synced or committed |
+| MCP-002 | Use the server's HTTPS endpoint; keep authentication in a header or token reference, not the URL |
+| MCP-003 | Confirm the client completes OAuth for the server; otherwise configure a referenced header or token |
+| MCP-004 | Pin an exact reviewed version (`name@1.2.3`, `name==1.2.3`) |
+| MCP-005 | Move inline shell/interpreter code into a reviewed script or executable and point `command` at it |
+| MCP-006 | Remove the verification override; trust the CA through a supported bundle setting |
+| AGENT-001 | Set `sandbox_mode` to a restricted mode such as `workspace-write` and `approval_policy` to `on-request` or `untrusted` |
+| AGENT-002 | Remove `permissions.defaultMode: bypassPermissions`; keep only needed tools in `permissions.allow` |
+| PERM-001 | Replace the server-wide allow rule with specific tools; add ask/deny rules for tools that change data or run commands |
+| PERM-002 | Replace the cross-server wildcard with named servers or tools |
+| PERM-003 | Restore approval prompts, or restrict each MCP server to listed tools |
+| PERM-004 | Move command, file-write and network tools to ask rules, or remove them from the allowlist |
+
 ## Report and identity boundary
 
-Reports carry `schema_version`, `ruleset_version`, a random `scan_id`, timestamps, explicit scope/completeness, scan-scoped subjects, findings, safe issue codes, limitations and protection guidance. Every subject has `protection_status: unverified`. `account_linked` is false and `installation_id` is null.
+Reports carry `schema_version`, `ruleset_version`, a random `scan_id`, timestamps, explicit scope/completeness, scan-scoped subjects, findings, safe issue codes, limitations, the assessment summary and protection guidance. Every subject has `protection_status: unverified`. `account_linked` is false and `installation_id` is null.
 
 ### Discovery evidence (unreleased)
 
