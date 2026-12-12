@@ -101,7 +101,7 @@ def run_scan(tmp_path, args, content=None, path=None):
     return result
 
 
-@pytest.mark.parametrize("format", ["text", "json"])
+@pytest.mark.parametrize("format", ["text", "json", "markdown"])
 def test_real_entrypoint_needs_no_account_network_processes_or_writes(tmp_path, format):
     result = run_scan(
         tmp_path,
@@ -132,6 +132,11 @@ def test_real_entrypoint_needs_no_account_network_processes_or_writes(tmp_path, 
         assert len(payload["findings"]) == 1
         assert payload["scan_id"] == events[0]["scan_id"] == events[1]["scan_id"]
         assert payload["protection_guidance"][0]["command"] == "conduct login --no-sync"
+        assert payload["findings"][0]["fix"]["automatic"] is False
+        assert payload["assessment"]["coverage"] == "complete"
+    elif format == "markdown":
+        assert "## Assessment summary" in result.stdout
+        assert "Manual fix (not applied by this scan):" in result.stdout
     else:
         assert "Credential stored directly" in result.stdout
         assert "conduct guard tool setup --tool <tool>" in result.stdout

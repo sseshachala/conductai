@@ -16,6 +16,13 @@ from .inventory_constants import (
     Transport,
     TransportEvidence,
 )
+from .finding_constants import (
+    ASSESSMENT_BASIS,
+    ASSESSMENT_STATEMENT,
+    CoverageGap,
+    ConfidenceBasis,
+    FindingConfidence,
+)
 from .permission_models import ToolAuthority
 from .constants import (
     LIMITATIONS,
@@ -35,6 +42,17 @@ from .constants import (
 
 
 @dataclass
+class FindingFix:
+    """Manual remediation; ``conduct scan`` never applies it (``automatic`` is always false)."""
+
+    steps: list[str] = field(default_factory=list)
+    docs_url: str = ""
+    automatic: bool = False
+    guard_command: str | None = None
+    guard_note: str | None = None
+
+
+@dataclass
 class Finding:
     rule_id: Rule
     severity: Severity
@@ -48,6 +66,12 @@ class Finding:
     mcp_server_id: str | None = None
     evidence: dict[str, object] = field(default_factory=dict)
     limitation: str | None = None
+    # Filled by assessment.assess() for every finding (#2695).
+    rule_version: int | None = None
+    ruleset_version: str = RULESET_VERSION
+    confidence: FindingConfidence | None = None
+    confidence_basis: ConfidenceBasis | None = None
+    fix: FindingFix | None = None
 
 
 @dataclass
@@ -148,6 +172,36 @@ class McpServer:
 
 
 @dataclass
+class ClientPosture:
+    """Per-client finding counts and coverage; deliberately not a score."""
+
+    subject_id: str
+    framework: str
+    coverage: ScanStatus = ScanStatus.COMPLETE
+    configuration_status: ConfigurationStatus = ConfigurationStatus.ROOT_ONLY
+    mcp_server_count: int = 0
+    finding_count: int = 0
+    highest_severity: Severity | None = None
+    by_severity: dict[str, int] = field(default_factory=dict)
+    conduct_entry_configured: bool = False
+    protection_status: str = PROTECTION_UNVERIFIED
+
+
+@dataclass
+class Assessment:
+    basis: str = ASSESSMENT_BASIS
+    coverage: ScanStatus = ScanStatus.COMPLETE
+    coverage_issues: dict[str, int] = field(default_factory=dict)
+    not_assessed: list[CoverageGap] = field(default_factory=lambda: list(CoverageGap))
+    finding_count: int = 0
+    by_severity: dict[str, int] = field(default_factory=dict)
+    by_confidence: dict[str, int] = field(default_factory=dict)
+    by_rule: dict[str, int] = field(default_factory=dict)
+    clients: list[ClientPosture] = field(default_factory=list)
+    statement: str = ASSESSMENT_STATEMENT
+
+
+@dataclass
 class ScanReport:
     scan_id: str
     started_at: str
@@ -164,6 +218,7 @@ class ScanReport:
     tool_authority: ToolAuthority = field(default_factory=ToolAuthority)
     issues: list[ScanIssue] = field(default_factory=list)
     limitations: tuple[str, ...] = LIMITATIONS
+    assessment: Assessment | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
