@@ -24,7 +24,7 @@ Status: **Exists** (reuse as-is), **Partial** (exists, gap noted), **Missing** (
 | Assessment | `discovery_scans`, `policy_certifications`, `guard_verify_runs`, `run_online_scores` | Partial | No unified assessment entity or id. |
 | Incident | `alert_worker`/`alert_dispatch`, `watchdog_events`, `guard_inbox` | Missing | No incident entity (state, owner, linked findings). |
 | Evidence | Audit chain (`audit_chain.py` v3 hash, checkpoints, signing, archive, export), `platform_evidence.py`, `trial_evidence.py` | Exists | Chain covers `guard_audit_events` only; other event streams are not chained. |
-| Entitlement | `trial_*`, `guard_spend_budgets`, plan fields on workspace | Missing | No entitlement model or check API. |
+| Entitlement | `app/modules/entitlements/` (matrix, service, `GET /entitlements/current`), `trial_*`, `guard_spend_budgets`, `workspaces.plan` | Partial | Versioned matrix and checks exist (`plan-entitlements.md`); no per-workspace override table or metering for non-trial limits. |
 
 Canonical APIs to reuse (do not duplicate): policy evaluation
 `app/modules/guard/policy_engine.py`; approvals `app/modules/guard/approval.py`

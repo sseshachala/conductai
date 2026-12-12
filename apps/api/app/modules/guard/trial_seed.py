@@ -18,13 +18,20 @@ from sqlalchemy.orm import Session
 from app.core.crypto import encrypt
 from app.modules.agent_identity.models import AgentIdentity
 from app.modules.agent_identity.router import _generate_token
+from app.modules.entitlements.constants import (
+    LIMIT_TRIAL_DAYS, LIMIT_TRIAL_HARD_USD, LIMIT_TRIAL_MONTHLY_USD, LIMIT_TRIAL_RPM,
+    LIMIT_TRIAL_TPM, PLAN_FREE_TRIAL,
+)
+from app.modules.entitlements.matrix import spec_for
 
-TRIAL_PLAN = "free_trial"
-TRIAL_RPM = 60
-TRIAL_TPM = 100_000
-TRIAL_MONTHLY_USD = 2.0
-TRIAL_HARD_USD = 2.0
-TRIAL_DAYS = 7
+TRIAL_PLAN = PLAN_FREE_TRIAL
+# Values come from the versioned entitlement matrix (E01-S03, #2680).
+_TRIAL_SPEC = spec_for(TRIAL_PLAN)
+TRIAL_RPM = _TRIAL_SPEC.limits[LIMIT_TRIAL_RPM]
+TRIAL_TPM = _TRIAL_SPEC.limits[LIMIT_TRIAL_TPM]
+TRIAL_MONTHLY_USD = _TRIAL_SPEC.limits[LIMIT_TRIAL_MONTHLY_USD]
+TRIAL_HARD_USD = _TRIAL_SPEC.limits[LIMIT_TRIAL_HARD_USD]
+TRIAL_DAYS = _TRIAL_SPEC.limits[LIMIT_TRIAL_DAYS]
 TRIAL_IDENTITY_NAME = "Trial (7 days)"
 
 

@@ -27,6 +27,7 @@ from app.modules.guard.routers import token_guardrails as guard_token_guardrails
 from app.modules.guard.routers import notifications as guard_notifications
 from app.modules.guard.routers import alerts as guard_alerts
 from app.modules.guard.routers import trial as guard_trial
+from app.modules.entitlements import router as entitlements_router
 from app.modules.guard.routers import inbox as guard_inbox
 from app.modules.guard.routers import approvals as guard_approvals
 from app.modules.guard.routers import fixture_approvals as guard_fixture_approvals
@@ -280,6 +281,7 @@ app.include_router(guard_token_guardrails.router)
 app.include_router(guard_notifications.router)
 app.include_router(guard_alerts.router)
 app.include_router(guard_trial.router)
+app.include_router(entitlements_router.router)
 app.include_router(guard_inbox.router)
 app.include_router(guard_approvals.router)
 app.include_router(guard_fixture_approvals.router)
