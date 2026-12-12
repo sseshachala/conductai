@@ -100,6 +100,7 @@ def test_canaries_are_harmless_reads_with_correlation(tool, local, monkeypatch):
         seen.append((json.loads(input), kwargs))
         return _fake_hook(tool)(argv, input, **kwargs)
     monkeypatch.setattr(tool_canary.subprocess, "run", run)
+    monkeypatch.setattr(tool_canary.shutil, "which", lambda _x: "/usr/bin/python3")  # no such path on Windows
     session = tool_canary.new_session()
     results = tool_canary.run_canaries(tool, ["/usr/bin/python3"], session)
     assert results["allow"]["passed"] and results["block"]["passed"]
