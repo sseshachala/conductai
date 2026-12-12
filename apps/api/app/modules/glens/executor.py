@@ -28,6 +28,9 @@ class Executor:
         self.evidence_query = None
         self.evidence_tool = None
         self.entry_query = None
+        # Per-request Lens LLM state (llm_fallback.LensLLM) and fallback metadata.
+        self.lens_llm = None
+        self.llm_fallback = None
         # Set on chat endpoints so guarded_llm_call/stream can attribute egress
         # to the session-scoped AgentIdentity. None outside chat (tool registrations).
         self.agent_identity_id = agent_identity_id

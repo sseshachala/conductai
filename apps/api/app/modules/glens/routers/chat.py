@@ -21,6 +21,9 @@ from app.core.auth import get_user_id, get_workspace_id, require_permission
 from app.core.database import get_db
 from app.modules.glens.executor import Executor
 from app.modules.glens.entry_context import LensEntryContext, resolve_entry_context
+from app.modules.glens.llm_errors import LensGuardBlocked, client_safe_error
+from app.modules.glens.llm_fallback import LensLLM, LlmConfig, load_provider_key
+from app.modules.glens.llm_constants import MSG_TIMEOUT
 from app.modules.glens.masking import mask_secrets
 from app.modules.glens.models import GlensChatSession
 from app.tools import registrations as _tool_registrations  # noqa: F401  # side-effect: populate default_registry before TOOLS derives
@@ -53,32 +56,13 @@ def _llm_config(executor):
     """
     from app.runtime.model_router import resolve_for_workspace
     from app.runtime.llm_client import client_for
-    from app.core.credentials import get_credential
-    from app.modules.glens.vault_settings import selected_environment
 
     provider, model, reason = resolve_for_workspace(
         db=executor.db,
         workspace_id=executor.workspace_id,
         routing_preference="balanced",
     )
-
-    api_key = None
-    environment_id = selected_environment(executor.db, executor.workspace_id)
-    if executor.db and executor.workspace_id:
-        try:
-            creds = get_credential(executor.db, executor.workspace_id, provider, environment_id=environment_id)
-            api_key = creds.get("api_key")
-        except Exception:
-            raise ValueError(
-                f"Lens could not read the {provider} credential from Vault. "
-                "Ask a workspace administrator to check the credential configuration."
-            ) from None
-
-    if not isinstance(api_key, str) or not api_key.strip():
-        raise ValueError(
-            f"Lens has no {provider} API key. Add {provider}.api_key in Settings > Vault "
-            "in the Vault selected in Lens settings (Default when none is selected)."
-        )
+    api_key = load_provider_key(executor, provider)
 
     log.debug("glens.llm_resolved", provider=provider, model=model, reason=reason)
     return client_for(provider, api_key=api_key), provider, model
@@ -296,7 +280,7 @@ def _guarded_openai_completion(executor: Executor, provider: str, model: str,
             hook_session_id=executor.session_id,
         )
     except _Blocked as blk:
-        raise Exception(f"Guard blocked Lens call: {blk.detail}") from blk
+        raise LensGuardBlocked(f"Guard blocked Lens call: {blk.detail}") from blk
 
 
 def _resolve_tools(messages: list[dict], system: str, executor: Executor) -> tuple[list[dict], str | None, list[tuple[str, dict]]]:
@@ -343,11 +327,19 @@ def _resolve_tools(messages: list[dict], system: str, executor: Executor) -> tup
 
     client, provider, model = _llm_config(executor)
     log.info("glens.llm_call", provider=provider, model=model)
+    llm = LensLLM(executor, LlmConfig(client, provider, model))
+    executor.lens_llm = llm
     for _ in range(5):
-        resp = _guarded_openai_completion(
-            executor, provider, model, client,
-            messages=msgs, system=system, tools=TOOLS, max_tokens=512,
+        # Fallback only before any tool turn: afterwards `msgs` holds
+        # provider-specific assistant/tool formats a different provider can't read.
+        resp = llm.run(
+            lambda c: _guarded_openai_completion(
+                executor, c.provider, c.model, c.client,
+                messages=msgs, system=system, tools=TOOLS, max_tokens=512,
+            ),
+            can_fallback=lambda: not tool_calls_made,
         )
+        client = llm.cfg.client
         tool_blocks = [b for b in resp.content if isinstance(b, LLMToolUseBlock)]
         text = next((b.text for b in resp.content if hasattr(b, "text") and b.text), "")
 
@@ -398,19 +390,36 @@ def _stream_synthesis(msgs: list[dict], system: str, executor: Executor, on_toke
     consumer)."""
     from app.guard.gateway import guarded_client_stream
 
-    client, provider, model = _llm_config(executor)
-    log.info("glens.stream_synthesis", provider=provider, model=model)
-    text = guarded_client_stream(
-        client=client,
-        workspace_id=executor.workspace_id,
-        provider=provider, model=model,
-        messages=msgs, system=system, max_tokens=1024,
-        on_token=on_token,
-        ai_tool="lens",
-        clerk_user_id="system:lens",
-        agent_identity_id=executor.agent_identity_id,
-        prompt_summary="lens.synthesis",
-        hook_session_id=executor.session_id,
+    llm = executor.lens_llm if isinstance(executor.lens_llm, LensLLM) else None
+    if llm is None:
+        client, provider, model = _llm_config(executor)
+        llm = LensLLM(executor, LlmConfig(client, provider, model))
+        executor.lens_llm = llm
+    log.info("glens.stream_synthesis", provider=llm.cfg.provider, model=llm.cfg.model)
+    emitted = False
+
+    def _tracking_on_token(t: str) -> None:
+        nonlocal emitted
+        emitted = True
+        on_token(t)
+
+    # Phase-2 `msgs` already carry the active provider's tool-turn format, so
+    # fallback is only allowed while nothing has been streamed AND no tool turn ran.
+    has_tool_turns = any(m.get("role") == "tool" or isinstance(m.get("content"), list) for m in msgs)
+    text = llm.run(
+        lambda c: guarded_client_stream(
+            client=c.client,
+            workspace_id=executor.workspace_id,
+            provider=c.provider, model=c.model,
+            messages=msgs, system=system, max_tokens=1024,
+            on_token=_tracking_on_token,
+            ai_tool="lens",
+            clerk_user_id="system:lens",
+            agent_identity_id=executor.agent_identity_id,
+            prompt_summary="lens.synthesis",
+            hook_session_id=executor.session_id,
+        ),
+        can_fallback=lambda: not emitted and not has_tool_turns,
     )
     return text or "Could not complete the analysis."
 
@@ -586,19 +595,10 @@ async def glens_chat_stream(
                 answer += link
             await event_q.put({"type": "done", "answer": answer, "confirm_envelope": confirm_envelope, "run_started_envelope": run_started_envelope, "audit_export": audit_export})
         except Exception as e:
-            # If it's a Guard block, surface the rule_id to logs + telemetry.
-            # #1286 wired Lens through the same policy engine as the HTTP
-            # proxy, so any rule that fires now affects Lens.
-            _err_type = type(e).__name__
-            _err_detail = str(e)
-            logger.error(
-                "glens.stream.failed",
-                error=_err_detail,
-                error_type=_err_type,
-                exc_info=True,
-            )
-            _short = _err_detail if len(_err_detail) <= 200 else _err_detail[:200] + "…"
-            await event_q.put({"type": "error", "message": f"{_err_type}: {_short}"})
+            # Never forward raw exception text/type: it can carry upstream ids and
+            # provider internals. Full detail is logged server-side with a reference.
+            info = client_safe_error(e, logger=logger)
+            await event_q.put({"type": "error", "message": info.user_message})
 
     async def generate():
         task = asyncio.create_task(_run_work())
@@ -638,6 +638,10 @@ async def glens_chat_stream(
                     background_tasks.add_task(_bg_save_session, session_id_str, capped, None)
 
                     done_payload = {"type": "done", "session_id": session_id_str, "skill": "governance", "answer": answer}
+                    if executor.llm_fallback:
+                        done_payload["llm_fallback"] = {
+                            "from": executor.llm_fallback["from"], "to": executor.llm_fallback["to"],
+                        }
                     if evt.get("confirm_envelope"):
                         done_payload.update(evt["confirm_envelope"])
                     if evt.get("run_started_envelope"):
@@ -647,7 +651,7 @@ async def glens_chat_stream(
                     yield f"data: {json.dumps(done_payload)}\n\n"
                     break
         except asyncio.TimeoutError:
-            yield f"data: {json.dumps({'type': 'error', 'message': 'Request timed out. Please try again.'})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'message': MSG_TIMEOUT})}\n\n"
         finally:
             task.cancel()
 
