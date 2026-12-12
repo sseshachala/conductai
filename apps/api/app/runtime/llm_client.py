@@ -234,6 +234,19 @@ class LLMUpstreamError(Exception):
         )
 
 
+class LLMProviderHTTPError(Exception):
+    """Non-retryable provider HTTP error (e.g. 401/403/400) with a typed status.
+
+    Message text is unchanged from the previous bare ``Exception`` so existing
+    log/event consumers keep working; callers should branch on ``status``.
+    """
+
+    def __init__(self, message: str, *, provider: str, status: int) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.status = status
+
+
 _RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504, 529}
 
 

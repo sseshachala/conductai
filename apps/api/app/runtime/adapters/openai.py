@@ -15,7 +15,7 @@ from typing import Any
 from typing import Callable
 
 from app.runtime.llm_client import (
-    LLMResponse, LLMTextBlock, LLMToolUseBlock, LLMUsage,
+    LLMProviderHTTPError, LLMResponse, LLMTextBlock, LLMToolUseBlock, LLMUsage,
     post_with_retry, raise_if_guard_proxy_blocked,
 )
 from app.runtime.pricing import get_model_rates
@@ -46,11 +46,14 @@ class OpenAIClient:
     def _response_error(self, status: int, body: str) -> Exception:
         provider = "OpenAI" if self._provider == "openai" else self._provider.title()
         if body.lstrip().lower().startswith(("<!doctype html", "<html")):
-            return Exception(
+            return LLMProviderHTTPError(
                 f"{provider} {status}: The model endpoint returned an HTML page instead of an API response. "
-                "Check the provider endpoint configuration."
+                "Check the provider endpoint configuration.",
+                provider=self._provider, status=status,
             )
-        return Exception(f"{provider} {status}: {body[:500]}")
+        return LLMProviderHTTPError(
+            f"{provider} {status}: {body[:500]}", provider=self._provider, status=status,
+        )
 
     def create(
         self,
