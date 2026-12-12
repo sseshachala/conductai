@@ -23,6 +23,7 @@ from .constants import (
     IssueCode,
     ScanStatus,
 )
+from .gate import SEVERITY_CHOICES, gating_findings, rule_id, threshold
 from .inventory_constants import EvidenceStatus, PermissionStatus
 from .permission_analysis import authority_lines
 from .models import McpServer, ScanIssue, ScanReport
@@ -255,6 +256,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Exit 1 for findings; incomplete scans always exit 2",
     )
     parser.add_argument(
+        "--fail-on",
+        choices=SEVERITY_CHOICES,
+        help="Exit 1 only for findings at or above this severity (implies failing on findings)",
+    )
+    parser.add_argument(
+        "--ignore-rule",
+        action="append",
+        default=[],
+        type=rule_id,
+        metavar="RULE",
+        help="Do not fail on this rule ID (repeatable); findings are still reported",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Write safe structured lifecycle diagnostics to stderr",
@@ -286,4 +300,6 @@ def main(argv: list[str] | None = None) -> int:
     _render(report, args.format)
     if report.status != ScanStatus.COMPLETE:
         return EXIT_INCOMPLETE
-    return EXIT_FINDINGS if args.fail_on_findings and report.findings else EXIT_SUCCESS
+    minimum = threshold(args.fail_on, args.fail_on_findings)
+    failing = gating_findings(report.findings, minimum, args.ignore_rule)
+    return EXIT_FINDINGS if failing else EXIT_SUCCESS

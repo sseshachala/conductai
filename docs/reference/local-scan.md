@@ -12,6 +12,7 @@ conduct scan
 conduct scan --format json
 conduct scan --project /path/to/project
 conduct scan --format json --fail-on-findings
+conduct scan --format json --fail-on high --ignore-rule MCP-003
 ```
 
 No account, API token, workspace or environment override is required. Use `conduct scan` directly; authenticated global options such as `--server` and `--token` are rejected for this command. Normal package installation may need network access; the scan itself does not.
@@ -37,7 +38,7 @@ MCP-003 to MCP-006 skip disabled entries, Conduct-managed bridge entries and ent
 
 These are configuration checks, not a comprehensive vulnerability assessment. Disabled/shadowed references can still contain stored credentials; findings refer to the inspected source and do not imply that a reference is active. Profiles, runtime flags, nested project entries, effective tool permissions and actual enforcement remain unverified. No score or protection percentage is inferred.
 
-Exit `0` means the inspected scan completed, including when findings exist. `--fail-on-findings` changes that to `1` for findings. Exit `2` means coverage is partial/failed or arguments are invalid and takes precedence over findings. Inspect `status` and `issues`; an empty `findings` array is not evidence of a successful scan.
+Exit `0` means the inspected scan completed, including when findings exist. `--fail-on-findings` changes that to `1` for findings. `--fail-on low|medium|high` exits `1` only for findings at or above that severity (`--fail-on-findings` is equivalent to `--fail-on low`). `--ignore-rule RULE` (repeatable, e.g. `--ignore-rule MCP-004`) stops a rule from affecting the exit code; its findings are still reported. Exit `2` means coverage is partial/failed or arguments are invalid and takes precedence over findings. Inspect `status` and `issues`; an empty `findings` array is not evidence of a successful scan.
 
 ## Report and identity boundary
 
