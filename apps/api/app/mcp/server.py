@@ -264,16 +264,25 @@ def _handle_tools_call(
         })
 
     if decision.action == PolicyAction.APPROVAL:
-        log.info("mcp.tool.approval_pending", tool=tool_name, rule=decision.rule_id)
-        return _ok(msg_id, {
-            **_text_result(
-                f"Approval required by Guard rule {decision.rule_id}: "
-                f"{decision.reason or 'approval required'}. The tool was not executed."
-            ),
-            "isError": True,
-            "_approvalPending": True,
-            "_ruleId": decision.rule_id,
-        })
+        # #2687: run only by consuming a bound, single-use approval for this
+        # exact call; otherwise return an explicit pending/denied result.
+        from app.mcp.approval_gate import describe, gate_tool_call
+        gate = gate_tool_call(
+            workspace_id=ctx.workspace_id, clerk_user_id=ctx.clerk_user_id,
+            token=ctx.resolved_token, user_email=ctx.user_email, session_id=ctx.session_id,
+            surface=ctx.surface, tool_name=tool_name, arguments=arguments, decision=decision,
+        )
+        log.info("mcp.tool.approval_gate", tool=tool_name, rule=decision.rule_id, verdict=gate.verdict)
+        if not gate.proceed:
+            text, fields = describe(gate)
+            return _ok(msg_id, {
+                **_text_result(text),
+                "isError": True,
+                "_approvalPending": gate.verdict == "pending",
+                "_ruleId": decision.rule_id,
+                **({"_approvalId": fields["approval_request_id"]} if fields.get("approval_request_id") else {}),
+                **({"_approvalUrl": fields["approval_url"]} if fields.get("approval_url") else {}),
+            })
 
     return _invoke_tool(msg_id, tool, arguments, ctx)
 

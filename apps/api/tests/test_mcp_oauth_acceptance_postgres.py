@@ -228,7 +228,9 @@ def test_transport_blocks_controlled_mutation_until_policy_allows(journey):
     tokens = login(client)
     state["action"] = PolicyAction.APPROVAL
     response = rpc(client, tokens["access_token"]).json()["result"]
-    assert response["isError"] and response["_approvalPending"] and not state["calls"]
+    # No approval storage in this isolated schema: the gate must fail closed
+    # (explicit, not executed) rather than run the tool (#2687).
+    assert response["isError"] and "_approvalPending" in response and not state["calls"]
     state["action"] = PolicyAction.BLOCK
     assert rpc(client, tokens["access_token"]).json()["result"]["isError"]
     assert not state["calls"]
