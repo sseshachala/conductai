@@ -670,6 +670,7 @@ def require_permission(permission: str):
       guard.spend.budgets.edit      — admin
       guard.policies.view           — viewer, developer, security, admin
       guard.policies.edit           — security, admin
+      guard.policies.publish        — security, admin (0181; also needs a signed-in person)
       guard.settings.edit           — admin
 
     Usage:

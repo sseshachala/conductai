@@ -8,9 +8,10 @@ POST   /guard/policies/generate       — LLM-generate a rule from a description
 GET    /guard/policies/sync           — daemon sync, returns the active ruleset
 POST   /guard/policies/reinstall-base — re-install the conduct-base pack
 POST   /guard/policies/lint           — lint a ruleset
+GET    /guard/policies/publish-state  — effective vs saved state (+ versions, publish, rollback)
 
 Endpoints live in ``policies_read``, ``policies_write`` and
-``policies_lint``; schemas in ``policies_schemas``; shared helpers in
+``policies_lint``, reviewed versions in ``policies_versions``; schemas in ``policies_schemas``; shared helpers in
 ``policies_helpers``. This module aggregates the routers in the original
 registration order and re-exports the moved names.
 """
@@ -40,10 +41,12 @@ from app.modules.guard.routers.policies_lint import (  # noqa: F401 — re-expor
     _MATCH_FIELDS, _VALID_FAIL_MODES, _lint_rules, lint_policy,
 )
 from app.modules.guard.routers import policies_lint as _policies_lint
+from app.modules.guard.routers import policies_versions as _policies_versions
 from app.modules.guard.routers import policies_read as _policies_read
 from app.modules.guard.routers import policies_write as _policies_write
 
 router = APIRouter()
+router.include_router(_policies_versions.router)
 router.include_router(_policies_read.router)
 router.include_router(_policies_write.router)
 router.include_router(_policies_lint.router)

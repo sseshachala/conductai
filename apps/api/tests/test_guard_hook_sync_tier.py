@@ -75,6 +75,7 @@ class _DB:
 def sync(monkeypatch):
     monkeypatch.setattr(policies_read, "compute_policy", lambda *a, **k: [TIER3_ANY_TOOL, PLAIN])
     monkeypatch.setattr(policies_read, "_audit_exception_transitions", lambda *a, **k: None)
+    monkeypatch.setattr("app.modules.guard.policy_sync_state.record_hook_sync", lambda *a, **k: None)
 
     def call(tier):
         monkeypatch.setattr("app.core.auth.caller_risk_tier", lambda token, db: tier if token else None)

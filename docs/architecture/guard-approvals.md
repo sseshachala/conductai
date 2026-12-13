@@ -124,7 +124,7 @@ is `fail_open`**.
 | Atomic consumption | Missing (approved = reusable) | Implemented (conditional UPDATE) | `test_concurrent_consumers_only_one_wins`, `test_concurrent_retries_through_gate_proceed_once` |
 | Clear pending state | Partial: Copilot, Cursor and Windsurf showed a generic block | Implemented (explicit pending text with id and link) | CLI `test_copilot_forwards_only_guard_deny_text`, `test_editors_show_pending_message` |
 | Workflow brain/agentic tool approvals (MCP and built-in) | Missing: an approval rule was audited and the tool ran | Slice 2: bound, single use, explicit pending, fail closed | `test_guard_approval_workflow_postgres.py` (pending then single use, changed arguments, other requester and tenant, unattended runs bound to the workflow, expiry, stale policy, reject/revoke, 6-way concurrency, storage failure) |
-| Publish policy only via permission-checked reviewed versions; effective vs saved state | Partial / unverified (gateway v2 drafts publish via `guard.policies.edit`; Lens reviewed publishing #1335/#1916 open) | **Remaining (slice 3, reviewed policy publishing)** | n/a |
+| Publish policy only via permission-checked reviewed versions; effective vs saved state | Partial / unverified (gateway v2 drafts publish via `guard.policies.edit`; Lens reviewed publishing #1335/#1916 open) | Implemented in slice 3 for workspaces that publish a version; see [guard-policy-publishing.md](guard-policy-publishing.md) | `test_guard_policy_publish_postgres.py` |
 
 ## Limitations and remaining scope
 
@@ -142,7 +142,9 @@ is `fail_open`**.
 - Old CLI clients (before this release) still work. They read `id` and `url`, but they poll the
   decider-only endpoint and can honor one approval twice (once through their poll, once through the
   gate). Upgrade the CLI.
-- Acceptance criterion 3 (reviewed policy publishing, effective vs saved/stale UI) is not part of this slice.
+- Acceptance criterion 3 (reviewed policy publishing, effective vs saved/stale UI) is covered by slice 3:
+  [guard-policy-publishing.md](guard-policy-publishing.md). Publishing or rolling back a version changes
+  the `v<N>-` prefix of the policy hash, so approvals bound to an older version are not honored.
 
 ## Rollout and rollback
 

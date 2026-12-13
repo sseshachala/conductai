@@ -18,6 +18,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import func
@@ -87,52 +88,75 @@ def is_exception_active(
 def compute_policy(db: Session, workspace_id: uuid.UUID, persona: str) -> list[dict]:
     """Return active rules for workspace+persona. Served from cache when fresh.
 
-    PR 6c: front-cached in-process. On hit the three DB probes below are
+    When the workspace has a published policy version (#2687 slice 3), the
+    rules come only from that immutable snapshot; edits to the live tables are
+    an unpublished draft. Without one (direct mode) the live tables apply.
+
+    PR 6c: front-cached in-process. On hit the DB probes below are
     skipped. TTL + generation fence + bus invalidation guarantee the
     cache never returns rules older than the last
     ``invalidate_policy_cache`` emit for the workspace.
     """
     from app.core.effective_policy_cache import get_effective_policy_cache
+    from app.modules.guard import policy_versions as _versions
     mem_cache = get_effective_policy_cache()
     hit = mem_cache.get(workspace_id, persona)
     if hit is not None:
         return hit
     fence = mem_cache.capture_fence(workspace_id)
 
+    published = _versions.latest_version(db, workspace_id)
     cached = db.get(GuardPolicyCache, (workspace_id, persona))
     if cached:
-        now = datetime.now(timezone.utc)
-        crossed_expiry = (
-            db.query(GuardRuleOverride)
-            .filter(
-                GuardRuleOverride.workspace_id == workspace_id,
-                GuardRuleOverride.expires_at.isnot(None),
-                GuardRuleOverride.expires_at <= now,
-                GuardRuleOverride.expires_at > cached.computed_at,
-            )
-            .first()
-        )
-        # ponytail: also invalidate on pack-version bump — any installed pack
-        # whose row was written after the cache means the catalog changed and
-        # cached rules may be stale (see: no-env-read dropped from a workspace
-        # cache after a new conduct-base version landed with the rule).
-        newer_pack = (
-            db.query(SkillPack)
-            .join(WorkspaceSkillPack, WorkspaceSkillPack.pack_slug == SkillPack.slug)
-            .filter(WorkspaceSkillPack.workspace_id == workspace_id)
-            .filter(SkillPack.created_at > cached.computed_at)
-            .first()
-        )
-        if not crossed_expiry and not newer_pack:
+        if published is not None:
+            fresh = _versions.cache_matches(cached, published)
+        else:
+            fresh = _direct_cache_fresh(db, workspace_id, cached)
+        if fresh:
             mem_cache.put_if_fresh(workspace_id, persona, cached.payload, fence)
             return cached.payload
         db.delete(cached)
         db.flush()
 
-    rules = _build_rules(db, workspace_id, persona)
-    _write_cache(db, workspace_id, persona, rules)
+    now = datetime.now(timezone.utc)
+    if published is not None:
+        rules = build_from_inputs(published.snapshot, persona, now)
+        prefix = _versions.hash_prefix(published.version)
+    else:
+        rules = _build_rules(db, workspace_id, persona)
+        prefix = ""
+    _write_cache(db, workspace_id, persona, rules, prefix=prefix)
     mem_cache.put_if_fresh(workspace_id, persona, rules, fence)
     return rules
+
+
+def _direct_cache_fresh(db: Session, workspace_id: uuid.UUID, cached: GuardPolicyCache) -> bool:
+    """Direct mode: the cache is stale once an exception expired or a pack changed."""
+    if isinstance(cached.version_hash, str) and cached.version_hash.startswith("v"):
+        return False  # written from a published version that no longer exists
+    now = datetime.now(timezone.utc)
+    crossed_expiry = (
+        db.query(GuardRuleOverride)
+        .filter(
+            GuardRuleOverride.workspace_id == workspace_id,
+            GuardRuleOverride.expires_at.isnot(None),
+            GuardRuleOverride.expires_at <= now,
+            GuardRuleOverride.expires_at > cached.computed_at,
+        )
+        .first()
+    )
+    # ponytail: also invalidate on pack-version bump — any installed pack
+    # whose row was written after the cache means the catalog changed and
+    # cached rules may be stale (see: no-env-read dropped from a workspace
+    # cache after a new conduct-base version landed with the rule).
+    newer_pack = (
+        db.query(SkillPack)
+        .join(WorkspaceSkillPack, WorkspaceSkillPack.pack_slug == SkillPack.slug)
+        .filter(WorkspaceSkillPack.workspace_id == workspace_id)
+        .filter(SkillPack.created_at > cached.computed_at)
+        .first()
+    )
+    return not crossed_expiry and not newer_pack
 
 
 def invalidate_policy_cache(db: Session, workspace_id: uuid.UUID) -> None:
@@ -174,17 +198,30 @@ def _build_rules(
     persona: str,
     restrict_to_pack: str | None = None,
 ) -> list[dict]:
-    """Build the effective ruleset for a workspace + persona.
+    """Build the live (saved, possibly unpublished) ruleset for a workspace + persona.
 
     When ``restrict_to_pack`` is set (#1737 guard_test PR 5), the merge scope
     narrows to ``conduct-base`` + the named pack, workspace custom rules and
     overrides are skipped. The result is 'what this pack ships, in isolation'
     — for pack authors and CI, not production traffic.
     """
-    # 1. collect rules from installed packs, filtered by persona.
-    # Order: precedence ASC then installed_at ASC → higher-precedence packs
-    # process later and win on rule_id collision (last-write-wins). Default
-    # precedence 100 preserves pre-#1737 install-order semantics.
+    inputs = collect_inputs(db, workspace_id, restrict_to_pack=restrict_to_pack)
+    return build_from_inputs(inputs, persona, datetime.now(timezone.utc))
+
+
+def collect_inputs(
+    db: Session,
+    workspace_id: uuid.UUID,
+    restrict_to_pack: str | None = None,
+) -> dict[str, Any]:
+    """Snapshot the live policy inputs as JSON-native data.
+
+    ``pack_rules`` keeps every installed pack's rules in merge order
+    (precedence ASC then installed_at ASC, so later entries win on rule_id),
+    already stamped with ``source_pack``. ``custom_rules`` holds enabled
+    custom rules. ``overrides`` keeps exception metadata so expiry is
+    evaluated at serve time, not frozen at publish time.
+    """
     q = db.query(WorkspaceSkillPack).filter(WorkspaceSkillPack.workspace_id == workspace_id)
     if restrict_to_pack:
         q = q.filter(WorkspaceSkillPack.pack_slug.in_(["conduct-base", restrict_to_pack]))
@@ -192,52 +229,92 @@ def _build_rules(
         WorkspaceSkillPack.precedence.asc(), WorkspaceSkillPack.installed_at.asc()
     ).all()
 
-    rules: dict[str, dict] = {}
+    pack_rules: list[dict] = []
+    packs: list[dict] = []
     for wp in installed:
         pack = _get_pack(db, wp.pack_slug, wp.pinned_version)
         if not pack:
             continue
+        packs.append({"slug": wp.pack_slug, "version": pack.version})
         for rule in pack.rules:
-            if persona not in rule_personas(rule):
-                continue
-            body = dict(rule)
             # #1048: stamp source_pack so downstream (sync response, audit,
             # debugging) can trace 'which pack put this rule into my cache'.
-            body["source_pack"] = wp.pack_slug
-            # #1733/#1750-A: gates are locked to [action, prompt, response].
-            # Derived from persona for legacy rules; explicit on new rules.
-            body["gates"] = derive_gates(body)
-            rules[rule["id"]] = body
+            pack_rules.append({**rule, "source_pack": wp.pack_slug})
 
-    # 1b. merge workspace custom rules on top (workspace-defined wins on rule_id collision)
-    # Skipped in restrict_to_pack mode — guard_test wants 'what the pack ships,'
-    # not the workspace's full effective policy.
-    customs = (
+    customs = [] if restrict_to_pack else (
         db.query(WorkspaceCustomRule)
         .filter(
             WorkspaceCustomRule.workspace_id == workspace_id,
             WorkspaceCustomRule.enabled.is_(True),
-            (WorkspaceCustomRule.persona == persona) | (WorkspaceCustomRule.persona.is_(None)),
         )
         .all()
-    ) if not restrict_to_pack else []
-    for c in customs:
-        body = dict(c.body or {})
-        body.setdefault("id", c.rule_id)
+    )
+    overrides = [] if restrict_to_pack else (
+        db.query(GuardRuleOverride)
+        .filter(GuardRuleOverride.workspace_id == workspace_id)
+        .all()
+    )
+    # Sorted so the snapshot (and its content hash) is deterministic.
+    customs = sorted(customs, key=lambda c: str(c.rule_id))
+    overrides = sorted(overrides, key=lambda o: str(o.rule_id))
+    return {
+        "packs": packs,
+        "pack_rules": pack_rules,
+        "custom_rules": [
+            {"rule_id": c.rule_id, "persona": c.persona, "body": dict(c.body or {})}
+            for c in customs
+        ],
+        "overrides": [
+            {
+                "rule_id": o.rule_id,
+                "action": o.action,
+                "disabled": bool(o.disabled),
+                "custom_message": o.custom_message,
+                "reason": o.reason,
+                "expires_at": o.expires_at.isoformat() if o.expires_at else None,
+            }
+            for o in overrides
+        ],
+    }
+
+
+def _override_view(raw: dict) -> SimpleNamespace:
+    expires = raw.get("expires_at")
+    if isinstance(expires, str):
+        expires = datetime.fromisoformat(expires)
+    return SimpleNamespace(
+        rule_id=raw.get("rule_id"), action=raw.get("action"), disabled=bool(raw.get("disabled")),
+        custom_message=raw.get("custom_message"), reason=raw.get("reason"), expires_at=expires,
+    )
+
+
+def build_from_inputs(inputs: dict[str, Any], persona: str, now: datetime) -> list[dict]:
+    """Resolve policy inputs (live or a published snapshot) into persona rules."""
+    rules: dict[str, dict] = {}
+    # 1. pack rules, filtered by persona; later entries win on rule_id collision.
+    for rule in inputs.get("pack_rules") or []:
+        if persona not in rule_personas(rule):
+            continue
+        body = dict(rule)
+        # #1733/#1750-A: gates are locked to [action, prompt, response].
+        # Derived from persona for legacy rules; explicit on new rules.
+        body["gates"] = derive_gates(body)
+        rules[rule["id"]] = body
+
+    # 1b. workspace custom rules on top (workspace-defined wins on rule_id collision)
+    for c in inputs.get("custom_rules") or []:
+        if c.get("persona") not in (persona, None):
+            continue
+        body = dict(c.get("body") or {})
+        body.setdefault("id", c["rule_id"])
         affinity = body.get("persona_affinity", PERSONAS)
         if persona not in affinity:
             continue
         body["gates"] = derive_gates(body)  # #1733/#1750-A
-        rules[c.rule_id] = body
+        rules[c["rule_id"]] = body
 
-    # 2. apply workspace overrides (skipped in restrict_to_pack mode)
-    overrides = (
-        db.query(GuardRuleOverride)
-        .filter(GuardRuleOverride.workspace_id == workspace_id)
-        .all()
-    ) if not restrict_to_pack else []
-    now = datetime.now(timezone.utc)
-    for o in overrides:
+    # 2. workspace overrides; security-relaxing ones need a reason and future expiry.
+    for o in (_override_view(raw) for raw in inputs.get("overrides") or []):
         if o.rule_id not in rules:
             continue
         base_action = rules[o.rule_id].get("action", "block")
@@ -283,8 +360,11 @@ def _write_cache(
     workspace_id: uuid.UUID,
     persona: str,
     rules: list[dict],
+    prefix: str = "",
 ) -> None:
-    version_hash = hashlib.sha256(
+    # ``prefix`` carries the published version number so a publish or
+    # rollback always changes the hash that approvals are bound to.
+    version_hash = prefix + hashlib.sha256(
         json.dumps(rules, sort_keys=True).encode()
     ).hexdigest()[:16]
 
