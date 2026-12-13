@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.auth import (
+    authorize_hook_workspace,
     get_guard_hook_auth,
     get_workspace_id,
     require_permission,
@@ -154,6 +155,7 @@ def sync_policies(
     import hmac as _hmac
     from app.modules.guard.models import WorkspaceSigningKey
 
+    authorize_hook_workspace(db, _auth, workspace_id)
     ws_uuid = _ws_uuid(workspace_id)
 
     gc = db.query(GuardConfig).filter(GuardConfig.workspace_id == ws_uuid).first()
