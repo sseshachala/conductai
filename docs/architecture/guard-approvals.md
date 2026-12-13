@@ -139,12 +139,46 @@ is `fail_open`**.
   no-wait contract (explicit pending deny), never fail open.
 - The binding guarantees the action that was approved is the one that runs. It cannot stop a modified
   local client from skipping the hook. Hooks remain client-side enforcement (see #2686).
-- Old CLI clients (before this release) still work. They read `id` and `url`, but they poll the
-  decider-only endpoint and can honor one approval twice (once through their poll, once through the
-  gate). Upgrade the CLI.
+- Old CLI clients (conduct-cli 0.11 to 0.19) are refused. See [Pre-0.20 clients](#pre-020-clients).
 - Acceptance criterion 3 (reviewed policy publishing, effective vs saved/stale UI) is covered by slice 3:
   [guard-policy-publishing.md](guard-policy-publishing.md). Publishing or rolling back a version changes
   the `v<N>-` prefix of the policy hash, so approvals bound to an older version are not honored.
+
+## Pre-0.20 clients
+
+conduct-cli 0.11 to 0.19 sent `surface: "claude_code_hook"` (that exact raw string, from every hook
+surface) to `POST /guard/approvals`. It then polled `GET /guard/approvals/{id}` every 3 s for up to
+300 s and ran the tool as soon as `status` was `approved`. It never consumed anything. With an
+approver's credential the same approval could run the action again. A missing `id` counted as
+"unavailable", which those clients allow under `fail_open`.
+
+Real-client check (#2687): `pip install --upgrade conduct-cli` upgraded a different interpreter
+than the one in the Claude Code hook command. The hook kept running 0.14.19 against the new API.
+
+What the server does now (`approval_legacy.py`):
+
+- A gate call with the raw surface `claude_code_hook` is never evaluated, consumed or matched. The
+  server stores a terminal `rejected` row with surface `legacy-cli`, no action hash and the decision
+  reason "Upgrade conduct-cli to >=0.20.0 ... then run: conduct guard sync". It returns
+  `decision: denied` with that row's `id` and `url`. Approvers are not notified.
+- An old client polling with decide rights reads `status: rejected` and blocks the tool call on its
+  first poll. Without decide rights the poll gets 403 until its 300 s deadline and then blocks, as it
+  always did.
+- The refused row has no action hash, so it never blocks the same action from an upgraded client.
+  An approval created through the new flow is never visible to, or consumed by, an old client.
+- New clients send a normalized label (`claude-code`, `cursor`, ...). The hyphenated alias
+  `claude-code-hook` still maps to `claude-code`. The approver list, detail, decide and revoke
+  endpoints are unchanged. Refused rows show as `rejected` with surface `legacy-cli`.
+
+Client side (the next conduct-cli release after 0.20.0): hook commands use the interpreter that runs `conduct`
+(`sys.executable`), not the newest `python3.x` on PATH. `conduct guard setup` and `sync` read the
+conduct-cli version of every interpreter named in Conduct-owned hook entries (Claude Code, Codex,
+Copilot CLI, Cursor, Windsurf). They move those entries to the CLI's interpreter and print each
+move. `conduct guard status` reports a mismatch and the fix. `~/.conduct/hook.py` stores the version
+that wrote it and prints a one-line warning to stderr when its runtime is older.
+
+Limit: a pre-0.20 hook whose client kills it before 300 s (no `timeout` on the hook entry) is
+governed by that client's timeout behavior. Upgrade and run `conduct guard sync`.
 
 ## Rollout and rollback
 

@@ -11,6 +11,7 @@ import urllib.request
 from . import booster as _guard_booster
 from . import discovery as _guard_discovery
 from . import gateway as _guard_gateway
+from . import hook_runtime as _guard_hook_runtime
 from . import hooks as _guard_hooks
 from . import instructions as _guard_instructions
 from . import mcp as _guard_mcp
@@ -146,6 +147,7 @@ def cmd_guard_install(args):
         rule_count = 0
 
     # Write hook script
+    runtimes_before = _guard_hook_runtime.scan_safely()
     hook_path = _guard_shared.GUARD_DIR / "hook.py"
     _guard_hooks._write_hook(hook_path)
 
@@ -169,6 +171,7 @@ def cmd_guard_install(args):
         _guard_hooks._install_session_hooks()
     except Exception:
         pass
+    _guard_hook_runtime.reconcile_safely(runtimes_before)
 
     # Write signing key if provided by the admin at onboarding time.
     signing_key_hex = getattr(args, "signing_key", None)
@@ -515,6 +518,7 @@ def cmd_guard_sync(args):
     # CONDUCT_PROXY_URL env var; otherwise fetched from server (workspace_config).
     apply_routing(cfg, args, proxy_url)
 
+    runtimes_before = _guard_hook_runtime.scan_safely()
     _guard_hooks._install_copilot_hooks(_guard_shared.GUARD_DIR / "hook.py")
     from .editor_setup import install as install_editor_hooks
     install_editor_hooks()
@@ -563,6 +567,7 @@ def cmd_guard_sync(args):
         _guard_hooks._install_session_hooks()
     except Exception:
         pass
+    _guard_hook_runtime.reconcile_safely(runtimes_before)
     print(f"  {_guard_shared.GREEN}Hook script updated{_guard_shared.RESET}")
 
     # Auto-init Agent Booster if installed but not yet set up in this project

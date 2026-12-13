@@ -271,6 +271,12 @@ def cmd_guard_status(args):
     print(f"Drain daemon:   {daemon_line}")
     print(f"Event journal:  {queued_events} queued · {dead_events} dead-letter")
     print(f"Hook heartbeat: {heartbeat_line}")
+    try:
+        from .hook_runtime import status_lines
+        for line in status_lines():
+            print(line)
+    except Exception as exc:  # noqa: BLE001 - status must still render
+        print(f"Hook runtime:   check failed ({type(exc).__name__})")
     print()
     print(f"Today:")
     print(f"  Sessions: {session_str}")
