@@ -152,7 +152,22 @@ from conduct_cli.guard_commands.verification import (  # noqa: F401
     _VERDICT_COLOR,
     cmd_verify,
     cmd_guard_simulate,
+)
+
+from conduct_cli.guard_commands.approvals import (  # noqa: F401
+    _approval_state,
+    _approvals_request,
+    _cmd_decide,
+    _cmd_list,
+    _cmd_revoke,
+    _detail,
+    _explain_error,
+    _fail,
+    _print_list,
+    _requester,
+    _when,
     cmd_guard_approvals,
+    register_approvals_parser,
 )
 
 from conduct_cli.guard_commands.booster import (  # noqa: F401
@@ -303,20 +318,8 @@ def register_guard_parser(sub):
     session_sub.add_parser("stop", help="End the current goal session")
     p_session.set_defaults(func=cmd_guard_session)
 
-    # conduct guard approvals list|approve|reject — HITL decide from CLI (#1140)
-    approv_p = guard_sub.add_parser("approvals", help="List and decide Guard HITL approval requests")
-    approv_sub = approv_p.add_subparsers(dest="approvals_command")
-    list_p = approv_sub.add_parser("list", help="List approval requests")
-    list_p.add_argument("--status", default="pending",
-                        choices=["pending", "approved", "rejected", "timed_out", "all"],
-                        help="Filter by status (default: pending)")
-    list_p.add_argument("--limit", type=int, default=50, help="Max rows (default: 50)")
-    approve_p = approv_sub.add_parser("approve", help="Approve a pending request by id")
-    approve_p.add_argument("request_id", help="Approval request UUID")
-    approve_p.add_argument("--reason", default=None, help="Optional decision reason")
-    reject_p = approv_sub.add_parser("reject", help="Reject a pending request by id")
-    reject_p.add_argument("request_id", help="Approval request UUID")
-    reject_p.add_argument("--reason", default=None, help="Optional decision reason")
+    # conduct guard approvals list|approve|reject|revoke (#1140, #2687)
+    register_approvals_parser(guard_sub)
 
     return guard_p, guard_sub
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_guard_hook_auth, get_workspace_id
+from app.core.auth import authorize_hook_workspace, get_guard_hook_auth, get_workspace_id
 from app.core.database import get_db
 from app.modules.guard.models import GuardSavings
 
@@ -85,6 +85,7 @@ def record_savings(
     A new row is inserted on every call —
     history is preserved, no upsert.
     """
+    authorize_hook_workspace(db, _auth_workspace_id, body.workspace_id)
     now = _now()
 
     def _parse_dt(val: str | None) -> datetime | None:

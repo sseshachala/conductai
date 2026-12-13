@@ -37,3 +37,12 @@ DENIED = "denied"            # rejected, revoked, expired, used or mismatched
 UNAVAILABLE = "unavailable"  # Guard API unreachable or not configured
 
 RETRY_HINT = "Approve it in Conduct, then retry the same action."
+
+# `conduct guard approvals` (#2687 slice 2). Lifecycle labels the API returns
+# in ``state``; ``expired`` is sent to the API as status ``timed_out``.
+LIST_STATUSES = ("pending", "approved", "used", "rejected", "revoked", "expired", "timed_out", "all")
+LIST_STATUS_TO_API = {"expired": "timed_out"}
+DEFAULT_REVOKE_REASON = "Revoked from the Conduct CLI"
+REVOKE_REASON_MAX_CHARS = 2000
+APPROVER_PERMISSION = "platform.approvals.decide"
+APPROVALS_HTTP_TIMEOUT_SEC = 20

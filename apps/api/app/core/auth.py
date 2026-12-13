@@ -457,6 +457,36 @@ def get_guard_hook_auth(
     raise HTTPException(status_code=401, detail="Invalid or expired token")
 
 
+def authorize_hook_workspace(db: Session, principal: str, workspace_id: str) -> None:
+    """Raise 403 unless the hook-auth ``principal`` may act on ``workspace_id``.
+
+    ``get_guard_hook_auth`` returns the token's workspace id (agent / Okta
+    tokens) or a Clerk org id / user id. Endpoints that also take a
+    workspace id from the request must call this so a valid token for one
+    workspace cannot read or write another.
+    """
+    if principal == workspace_id:
+        return
+    if principal == "dev-org" and development_auth_enabled():
+        return
+    import re as _re
+    if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", workspace_id or "", _re.I):
+        raise HTTPException(status_code=403, detail="Not allowed for this workspace")
+    from sqlalchemy import text as _text
+    row = db.execute(
+        _text("""
+            SELECT 1 FROM workspace_users WHERE workspace_id = :ws AND clerk_user_id = :p
+            UNION
+            SELECT 1 FROM workspaces WHERE id = :ws AND (owner_id = :p OR clerk_org_id = :p)
+            LIMIT 1
+        """),
+        {"ws": workspace_id, "p": principal},
+    ).fetchone()
+    if not row:
+        log.warning("auth.hook_workspace_denied", workspace_id=workspace_id)
+        raise HTTPException(status_code=403, detail="Not allowed for this workspace")
+
+
 def get_valid_roles(db: Session) -> set[str]:
     """Return system role names from the DB. Falls back to the 4 canonical names if tables are empty."""
     from sqlalchemy import text as _text
