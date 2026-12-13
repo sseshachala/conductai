@@ -16,6 +16,7 @@ from typing import Any
 
 import structlog
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.guard import policy_publish_constants as C
@@ -110,11 +111,13 @@ def publish_state(db: Session, workspace_id: uuid.UUID) -> dict[str, Any]:
         .populate_existing()
         .all()
     )
+    owners = _owner_emails(db, workspace_id, [r.agent_identity_id for r in rows if r.agent_identity_id])
     clients = [
         {
             "client_key": r.client_key,
             "client_kind": r.client_kind,
             "label": r.label,
+            "owner_email": owners.get(str(r.agent_identity_id)) if r.agent_identity_id else None,
             "policy_version": r.policy_version,
             "policy_hash": r.policy_hash,
             "synced_at": r.synced_at,
@@ -132,6 +135,42 @@ def publish_state(db: Session, workspace_id: uuid.UUID) -> dict[str, Any]:
         "clients": clients,
         "stale_clients": sum(1 for c in clients if c["status"] == STATUS_STALE),
     }
+
+
+def _owner_emails(db: Session, workspace_id: uuid.UUID, identity_ids: list[str]) -> dict[str, str]:
+    """Email of the person each agent identity belongs to, for display.
+
+    Auto-provisioned identities are named after the sign-in user id, which
+    means nothing to an admin. Resolve the owner (``owner_user_id``, else
+    ``created_by_clerk_user_id``) to the workspace member's email, falling
+    back to the email recorded on that user's Guard sessions."""
+    if not identity_ids:
+        return {}
+    try:
+        rows = db.execute(
+            text("""
+                SELECT ai.id AS identity_id,
+                       COALESCE(
+                         (SELECT u.email FROM users u
+                           WHERE u.clerk_id = COALESCE(ai.owner_user_id, ai.created_by_clerk_user_id)
+                           LIMIT 1),
+                         (SELECT s.user_email FROM guard_sessions s
+                           WHERE s.workspace_id = ai.workspace_id
+                             AND s.clerk_user_id = COALESCE(ai.owner_user_id, ai.created_by_clerk_user_id)
+                             AND s.user_email IS NOT NULL
+                           ORDER BY s.started_at DESC NULLS LAST LIMIT 1)
+                       ) AS email
+                  FROM agent_identities ai
+                 WHERE ai.workspace_id = :ws AND ai.id = ANY(:ids)
+            """),
+            {"ws": workspace_id, "ids": list({str(i) for i in identity_ids})},
+        ).fetchall()
+    except Exception as exc:  # noqa: BLE001 — display only; never fail the page
+        db.rollback()
+        log.warning("guard.policy.client_owner_lookup_failed", workspace_id=str(workspace_id),
+                    error=type(exc).__name__)
+        return {}
+    return {str(r.identity_id): r.email for r in rows if r.email}
 
 
 version_out = _version_out

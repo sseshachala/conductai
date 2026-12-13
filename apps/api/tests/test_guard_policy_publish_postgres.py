@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import threading
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from fastapi import HTTPException
@@ -400,3 +401,33 @@ def test_hook_sync_records_served_version_and_flags_stale_clients(factory, monke
         sync_state.record_hook_sync(db, ws, "cond_agt_laptop")
         state = sync_state.publish_state(db, ws)
         assert state["stale_clients"] == 0 and state["clients"][0]["policy_version"] == 2
+
+
+def test_clients_show_the_owner_email_for_auto_identities(factory):
+    ws = factory.workspace()
+    owner = f"user_{uuid.uuid4().hex[:12]}"
+    email = f"owner-{uuid.uuid4().hex[:8]}@example.com"
+    ident_id, nameless_id = str(uuid.uuid4()), str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    with factory() as db:
+        db.execute(text("INSERT INTO users (id, email, clerk_id, workspace_id, role, created_at) "
+                        "VALUES (:id, :e, :c, :ws, 'developer', :now)"),
+                   {"id": str(uuid.uuid4()), "e": email, "c": owner, "ws": ws, "now": now})
+        for iid, own in ((ident_id, owner), (nameless_id, "user_nobody")):
+            db.execute(text("INSERT INTO agent_identities (id, workspace_id, name, provider, token_prefix, "
+                            "token_encrypted, created_at, owner_user_id) "
+                            "VALUES (:id, :ws, :n, 'conduct', 'cond_agt_', 'x', :now, :o)"),
+                       {"id": iid, "ws": ws, "n": f"{own} (auto)", "now": now, "o": own})
+            db.add(GuardPolicySyncState(id=uuid.uuid4(), workspace_id=ws, client_key=f"agent:{iid}",
+                                        client_kind="hook", label=f"{own} (auto)", agent_identity_id=iid,
+                                        policy_version=None, policy_hash="", synced_at=now))
+        db.commit()
+        try:
+            clients = {c["client_key"]: c for c in sync_state.publish_state(db, ws)["clients"]}
+            assert clients[f"agent:{ident_id}"]["owner_email"] == email
+            assert clients[f"agent:{nameless_id}"]["owner_email"] is None
+        finally:
+            db.execute(text("DELETE FROM guard_policy_sync_state WHERE workspace_id = :ws"), {"ws": ws})
+            db.execute(text("DELETE FROM agent_identities WHERE workspace_id = :ws"), {"ws": ws})
+            db.execute(text("DELETE FROM users WHERE workspace_id = :ws"), {"ws": ws})
+            db.commit()

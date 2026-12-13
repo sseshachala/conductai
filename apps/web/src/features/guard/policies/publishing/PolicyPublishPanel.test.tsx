@@ -47,6 +47,21 @@ describe("PolicyPublishPanel", () => {
     expect(screen.getByText("out of date")).toBeTruthy()
   })
 
+  it("names auto-token clients by their owner's email, not the sign-in user id", async () => {
+    const autoLabel = "user_" + "Ab12".repeat(6) + " (auto)"
+    authFetch.mockImplementation(() => respond(200, state({ clients: [
+      { client_key: "agent:1", client_kind: "hook", label: autoLabel, owner_email: "dev@example.com",
+        policy_version: 2, policy_hash: "v2-x", synced_at: "2026-12-12T09:00:00Z", status: "stale" },
+      { client_key: "agent:2", client_kind: "hook", label: autoLabel, owner_email: null,
+        policy_version: 2, policy_hash: "v2-x", synced_at: "2026-12-12T09:00:00Z", status: "current" },
+    ] })))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    fireEvent.click(await screen.findByText("Clients"))
+    expect(screen.getByText("dev@example.com")).toBeTruthy()
+    expect(screen.getByText("Unknown member")).toBeTruthy()
+    expect(screen.queryByText(autoLabel)).toBeNull()
+  })
+
   it("disables publish without the publish permission", async () => {
     authFetch.mockImplementation(() => respond(200, state()))
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish={false} refreshToken={0} />)
