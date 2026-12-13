@@ -116,13 +116,19 @@ def create_approval_request(
     session_id: str | None = None,
     source_run_id: str | _uuid.UUID | None = None,
     source_block_id: str | None = None,
+    binding: dict | None = None,
     now: datetime | None = None,
 ) -> GuardApprovalRequest:
     """Materialise one pending approval row + write the audit event.
 
     Notifications are fanned out separately (dispatch_approval_notifications)
     so callers that emit their own audit path (like guard_block) can control
-    ordering and error handling."""
+    ordering and error handling.
+
+    ``binding`` (requester_actor / action_hash / policy_version) is set by
+    ``approval_binding.gate`` so the approval can later be consumed once for
+    the exact same request. Rows without a binding are never consumable by a
+    hook, MCP or Lens retry (workflow approvals resume their run instead)."""
     ws = workspace_id if isinstance(workspace_id, _uuid.UUID) else _uuid.UUID(str(workspace_id))
     ts = now or datetime.now(timezone.utc)
 
@@ -152,6 +158,8 @@ def create_approval_request(
         status="pending",
         created_at=ts,
         timeout_at=ts + timedelta(seconds=timeout_sec),
+        **{k: v for k, v in (binding or {}).items()
+           if k in ("requester_actor", "action_hash", "policy_version")},
     )
     db.add(row)
     db.flush()  # need row.id for audit + fanout
@@ -334,31 +342,6 @@ def pending_marker(request: GuardApprovalRequest) -> str:
     )
 
 
-def resume_verdict(prior: GuardApprovalRequest | None) -> tuple[str, str | None]:
-    """Given a prior approval request for the same (session, rule), return
-    the resume verdict for the caller (MCP guard_check, hook, runtime).
-
-    Returns (verdict, block_reason):
-      ("proceed", None)      — prior approved, caller returns ok / exit 0
-      ("block", reason)      — prior rejected or timed_out, caller returns BLOCKED
-      ("wait", None)         — prior still pending, caller returns existing marker
-      ("create", None)       — no prior, caller creates a new approval request
-
-    The prior row must already have been passed through sweep_if_timed_out
-    so its status is current.
-    """
-    if prior is None:
-        return ("create", None)
-    if prior.status == "approved":
-        return ("proceed", None)
-    if prior.status == "rejected":
-        return ("block", "human reviewer rejected this action")
-    if prior.status == "timed_out":
-        return ("block", "prior approval request timed out — ask a human to re-approve")
-    # pending or any other status → keep waiting
-    return ("wait", None)
-
-
 def sweep_if_timed_out(db: Session, row: GuardApprovalRequest, *, now: datetime | None = None) -> GuardApprovalRequest:
     """Lazy timeout: called on every read. If the request is still pending
     past `timeout_at`, mark it timed_out and commit. No background job needed."""
@@ -428,6 +411,10 @@ def apply_decision(
     on runs.status stays atomic in one place."""
     if decision not in ("approved", "rejected"):
         raise ValueError("decision must be 'approved' or 'rejected'")
+    if row.status != "pending":
+        # Callers lock the row first; this keeps revoked/consumed/timed-out
+        # rows terminal even if a future caller forgets to check.
+        raise ValueError(f"approval is no longer pending ({row.status})")
 
     ts = now or datetime.now(timezone.utc)
     row.status = decision

@@ -134,6 +134,11 @@ class GuardApprovalRequest(Base):
             "idx_guard_approvals_pending_timeout", "timeout_at",
             postgresql_where=sa.text("status = 'pending'"),
         ),
+        Index(
+            "idx_guard_approvals_binding",
+            "workspace_id", "requester_actor", "action_hash", "created_at",
+            postgresql_where=sa.text("action_hash IS NOT NULL AND consumed_at IS NULL"),
+        ),
     )
 
     source_run_id   = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
@@ -151,6 +156,17 @@ class GuardApprovalRequest(Base):
 
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     timeout_at = Column(DateTime(timezone=True), nullable=False)
+
+    # #2687 binding: an approval is honored once, only for the same actor,
+    # canonical action hash, effective policy version and surface.
+    requester_actor = Column(String(255), nullable=True)
+    action_hash     = Column(String(64), nullable=True)
+    policy_version  = Column(Text, nullable=True)
+    consumed_at     = Column(DateTime(timezone=True), nullable=True)
+    revoked_at         = Column(DateTime(timezone=True), nullable=True)
+    revoked_by_email   = Column(String(255), nullable=True)
+    revoked_by_user_id = Column(String(255), nullable=True)
+    revoked_reason     = Column(Text, nullable=True)
 
 
 class GuardInbox(Base):
