@@ -189,6 +189,12 @@ class LiteLLMTransport:
             payload_fields["stream_options"] = {
                 **(payload_fields.get("stream_options") or {}), "include_usage": True,
             }
+        for field in _NATIVE_ONLY_FIELDS.get(operation, ()):
+            # Forwarded verbatim on the native Anthropic path above; LiteLLM
+            # does not know them, so drop rather than fail the request.
+            if payload_fields.pop(field, None) is not None:
+                log.info("gateway.payload_field_dropped", field=field, operation=operation,
+                         provider=target.provider)
         kwargs.update(payload_fields)
 
         # Late import: keeps ``litellm`` off the module-load path so
@@ -386,11 +392,19 @@ _ALLOWED_PAYLOAD_FIELDS: dict[Operation, frozenset[str]] = {
         "messages", "system", "max_tokens", "metadata",
         "stop_sequences", "temperature", "top_k", "top_p", "tools",
         "tool_choice", "thinking", "service_tier", "context_management",
-        "output_config", "container",
+        "output_config", "container", "safeguards",
     }),
     "anthropic_count_tokens": frozenset({
         "messages", "system", "tools", "tool_choice",
     }),
+}
+
+
+# Fields only the native Anthropic HTTP path forwards (same-provider SSE).
+# Claude Code's interactive sessions send ``safeguards``; refusing it broke
+# every interactive turn with UnsupportedPayloadFields. Other paths drop it.
+_NATIVE_ONLY_FIELDS: dict[Operation, tuple[str, ...]] = {
+    "anthropic_messages": ("safeguards",),
 }
 
 
