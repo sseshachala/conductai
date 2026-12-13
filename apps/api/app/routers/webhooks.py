@@ -362,6 +362,23 @@ async def clerk_webhook(request: Request, db: Session = Depends(get_db)):
     # this webhook use one code path. `provision_workspace_for_user` is
     # idempotent (returns existing id if user already has a workspace).
     from app.modules.onboarding import provision_workspace_for_user
-    workspace_id = provision_workspace_for_user(db, user_id)
+    from app.modules.signup_notify import send_queued_signups
+    from app.modules.signup_notify_constants import SOURCE_WEB
+    data = payload["data"]
+    workspace_id = provision_workspace_for_user(
+        db, user_id, email=_primary_email(data), source=SOURCE_WEB,
+        display_name=" ".join(p for p in (data.get("first_name"), data.get("last_name")) if p) or None,
+    )
     db.commit()
+    send_queued_signups(db)
     return {"ok": True, "workspace_id": str(workspace_id)}
+
+
+def _primary_email(data: dict) -> str | None:
+    """Primary address from a Clerk user payload, if present."""
+    addresses = data.get("email_addresses") or []
+    primary = data.get("primary_email_address_id")
+    for a in addresses:
+        if a.get("id") == primary and a.get("email_address"):
+            return a["email_address"]
+    return next((a.get("email_address") for a in addresses if a.get("email_address")), None)
