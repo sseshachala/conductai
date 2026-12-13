@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-13
+
 ### Added
 - `conduct guard approvals revoke <id> [--reason TEXT]` revokes a pending request, or an approved request that was not used yet (#2687). It explains each refusal: not found in this workspace, already used or decided (409), and missing approver rights (403, needs `platform.approvals.decide`, admin or security role). Without `--reason` it records "Revoked from the Conduct CLI".
 - `conduct guard approvals list` shows the lifecycle state (pending, approved, used, rejected, revoked, expired), the requester, the surface and when it expires, was used or was revoked (by whom and why). New `--status used|revoked|expired` filters and `--json`.
