@@ -30,6 +30,9 @@ def provision_workspace_for_user(
     clerk_user_id: str,
     *,
     name: str = "Engineering",
+    email: str | None = None,
+    display_name: str | None = None,
+    source: str | None = None,
 ) -> _uuid.UUID:
     """Create a workspace for a new Clerk user, or return the existing one.
 
@@ -37,6 +40,10 @@ def provision_workspace_for_user(
     without re-seeding (matches the webhook's "workspace already exists"
     early-return). Caller is responsible for `db.commit()` so this can
     compose into larger transactions.
+
+    When a workspace is created and ``source`` is given, the signup is queued
+    for the team notification email; the caller sends it after commit with
+    ``signup_notify.send_queued_signups(db)``.
 
     Returns the workspace id.
     """
@@ -108,6 +115,16 @@ def provision_workspace_for_user(
     # Trial seed (#1567) — rate/budget caps + 14-day trial agent identity.
     from app.modules.guard.trial_seed import seed_trial
     seed_trial(db, str(workspace_id))
+
+    if source:
+        from datetime import timedelta
+
+        from app.modules.guard.trial_seed import TRIAL_DAYS
+        from app.modules.signup_notify import SignupInfo, queue_signup
+        queue_signup(db, SignupInfo(
+            workspace_id=str(workspace_id), email=email, name=display_name or name, source=source,
+            created_at=now, trial_ends_at=now + timedelta(days=TRIAL_DAYS),
+        ))
 
     log.info("onboarding.workspace_created", clerk_user_id=clerk_user_id, workspace_id=str(workspace_id))
     return workspace_id

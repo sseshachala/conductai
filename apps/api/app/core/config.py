@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Email — system-level default; can also be added per-workspace in Settings
     resend_api_key: str = ""
     email_from: str = "Conduct AI <notifications@conductai.ai>"
+    # Comma-separated addresses emailed on each new signup; empty disables it.
+    signup_notify_emails: str = ""
     # Webhook secrets
     clerk_webhook_secret: str = ""   # Clerk signing secret (whsec_…) for user.created events
     vercel_webhook_secret: str = ""
