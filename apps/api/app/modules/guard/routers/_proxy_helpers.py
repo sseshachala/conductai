@@ -123,11 +123,15 @@ def render_approval(
     decision, background, workspace_id, clerk_user_id, ai_tool, provider,
     model, body, prompt_summary, user_email, run_id, workflow,
     workflow_id, hook_session_id, started, record_audit_fn,
-    *, routing_meta=None, agent_identity_id=None, route=None,
+    *, routing_meta=None, agent_identity_id=None, route=None, token=None,
 ):
-    from app.modules.guard.models import GuardApprovalRequest as _GAR
+    """428 approval response, or None when a bound approval was consumed.
+
+    #2687: the approval is bound to the caller, the canonical hash of
+    (provider, model, request body), the policy version and the gateway
+    surface; an identical retry after approval proceeds exactly once."""
     from app.modules.guard import approval as _approval
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from app.modules.guard import approval_binding as _binding
 
     extras = decision.extras or {}
     rule_dict = extras.get("rule") or {"id": decision.rule_id, "message": decision.reason}
@@ -135,31 +139,27 @@ def render_approval(
 
     _db2 = SessionLocal()
     try:
-        cutoff = _dt.now(_tz.utc) - _td(minutes=5)
-        existing = _db2.query(_GAR).filter(
-            _GAR.workspace_id == uuid.UUID(workspace_id),
-            _GAR.rule_id == decision.rule_id,
-            _GAR.requester_user_id == (clerk_user_id or ""),
-            _GAR.status == "pending",
-            _GAR.created_at >= cutoff,
-        ).first() if clerk_user_id else None
-
-        if existing is None:
-            req = _approval.create_approval_request(
-                _db2,
-                workspace_id=workspace_id,
-                rule=rule_dict,
-                tool_name=f"llm.{provider}",
-                tool_input={"model": model, "prompt": prompt_summary},
-                requester_email=user_email,
-                requester_user_id=clerk_user_id,
-                surface="proxy",
-                session_id=hook_session_id,
-                source_run_id=run_id,
-            )
-            _approval.dispatch_approval_notifications(_db2, req)
-        else:
-            req = existing
+        gate = _binding.gate(
+            _db2,
+            workspace_id=workspace_id,
+            actor=_binding.actor_key(clerk_user_id, token),
+            surface="proxy",
+            rule=rule_dict,
+            tool_name=f"llm.{provider}",
+            tool_input={"model": model, "body": body},
+            display_input={"model": model, "prompt": prompt_summary},
+            requester_email=user_email,
+            requester_user_id=clerk_user_id,
+            session_id=hook_session_id,
+            persona="proxy",
+        )
+        if gate.proceed:
+            return None
+        req = gate.row
+        if req is None:
+            return fail_closed_response(gate.reason)
+        if gate.verdict != "pending":
+            return fail_closed_response(f"approval request {req.id} was {req.status}", req.id)
 
         background.add_task(
             record_audit_fn, workspace_id, clerk_user_id, ai_tool, provider, model,
@@ -183,9 +183,20 @@ def render_approval(
                 "approval_request_id": str(req.id),
                 "approval_url": _approval.approval_url(req.id),
                 "pending_marker": _approval.pending_marker(req),
+                "expires_at": req.timeout_at.isoformat(),
+                "retry_hint": "Approve this request in Conduct, then resend the identical request.",
                 "matched_rules": decision.matched_rules,
                 "defense_score": decision.defense_score,
             }},
         )
     finally:
         _db2.close()
+
+
+def fail_closed_response(reason, request_id=None):
+    """403 for an approval that is denied (rejected/revoked) or unattributable."""
+    return JSONResponse(status_code=403, content={"error": {
+        "type": "guard_approval_denied",
+        "message": f"Approval not honored: {reason or 'denied'}.",
+        "approval_request_id": str(request_id) if request_id else None,
+    }})

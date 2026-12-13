@@ -101,13 +101,18 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
 
     if _pd.needs_approval:
         from app.modules.guard.routers._proxy_helpers import render_approval as _render_approval
-        return _render_approval(
+        _approval_response = _render_approval(
             _pd, background, workspace_id, clerk_user_id, ai_tool, provider,
             model, body, prompt_summary, st.user_email, st.run_id, st.workflow,
             st.workflow_id, st.hook_session_id, st.started, _record_audit,
             routing_meta=st.routing_meta, agent_identity_id=_agent_identity_id,
-            route=request.url.path,
+            route=request.url.path, token=st.token,
         )
+        if _approval_response is not None:
+            return _approval_response
+        # #2687: a bound approval for this exact request was consumed once.
+        st.audit_decision, st.audit_rule_id = "allowed", _pd.rule_id
+        return None
 
     # Map internal action to audit decision string
     st.audit_decision = "warned" if _action == "WARN" else "allowed"

@@ -57,11 +57,6 @@ Gate response (`GateOut`): `decision` (`proceed` | `pending` | `denied`), `id`, 
 
 ## Behavior per surface while an approval is pending
 
-Rows marked † (Conduct MCP server, Lens adapter, LLM gateway) land in the stacked follow-up PR
-on branch `work/fy27-approvals-2687-mcp`. Until it merges, those surfaces deny every
-approval-required call without creating a request (MCP server, Lens) or never honor an approval
-(gateway).
-
 `client_wait_sec` comes from `SURFACE_CLIENT_WAIT_SEC` (server). It is capped by the CLI's
 `CLIENT_MAX_WAIT_SEC` and by the time left before `timeout_at`.
 
@@ -72,10 +67,10 @@ approval-required call without creating a request (MCP server, Lens) or never ho
 | Copilot CLI | 0 | `timeoutSec: 30`; the wrapper kills the child at 20 s | `permissionDecision: deny` with the hook's own "APPROVAL PENDING" text (id, link, expiry, retry) | Identical retry proceeds once |
 | Cursor | 0 | `timeout: 25`, `failClosed: true` | `permission: deny`, `user_message` = pending text | Identical retry proceeds once |
 | Windsurf | 0 | none (wrapper 20 s) | Exit 2 with the pending text on stderr | Identical retry proceeds once |
-| Lens chat (`lens_adapter` †) | 0 | n/a | Tool result `{"error": "PENDING approval ...", "approval_pending": true, "approval_request_id", "approval_url", "expires_at"}` | Identical tool call proceeds once |
-| Conduct MCP server (`/mcp` †) | 0 | n/a | `isError: true`, `_approvalPending: true`, `_approvalId`, `_approvalUrl`, text with retry hint | Identical `tools/call` proceeds once |
+| Lens chat (`lens_adapter`) | 0 | n/a | Tool result `{"error": "PENDING approval ...", "approval_pending": true, "approval_request_id", "approval_url", "expires_at"}` | Identical tool call proceeds once |
+| Conduct MCP server (`/mcp`) | 0 | n/a | `isError: true`, `_approvalPending: true`, `_approvalId`, `_approvalUrl`, text with retry hint | Identical `tools/call` proceeds once |
 | MCP `guard_check` (`/guard/mcp`, `/mcp`) | 0 | n/a | Returns the stable `PENDING approval` marker text (id, link, expiry, retry hint). A random MCP session id no longer matters. | Returns `ok` once for the identical call |
-| LLM gateway (proxy †) | 0 | n/a | HTTP 428 `guard_approval_required` with `approval_request_id`, `approval_url`, `expires_at`, `retry_hint` | The identical request body proceeds once. Rejected or revoked: 403 `guard_approval_denied`. |
+| LLM gateway (proxy) | 0 | n/a | HTTP 428 `guard_approval_required` with `approval_request_id`, `approval_url`, `expires_at`, `retry_hint` | The identical request body proceeds once. Rejected or revoked: 403 `guard_approval_denied`. |
 | Workflow `guard` block | run pauses | n/a | Run paused. The decision resumes or cancels it (unchanged). | n/a (bound to run and block) |
 
 If the Guard API is unreachable for an approval-required call, the hook now blocks with "approval

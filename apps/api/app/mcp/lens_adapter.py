@@ -99,15 +99,24 @@ def dispatch(name: str, arguments_json: str, ctx: MCPContext) -> str:
         })
 
     if decision.action == PolicyAction.APPROVAL:
-        log.info("lens_adapter.approval_pending", tool=name, rule=decision.rule_id)
-        return json.dumps({
-            "error": (
-                f"Approval required by Guard rule {decision.rule_id}: "
-                f"{decision.reason or 'approval required'}. The tool was not executed."
-            ),
-            "approval_pending": True,
-            "rule_id": decision.rule_id,
-        })
+        # #2687: Lens cannot wait. Create (or reuse) a bound approval and tell
+        # the user where to approve; a retry of the identical call after
+        # approval consumes it exactly once.
+        from app.mcp.approval_gate import describe, gate_tool_call
+        gate = gate_tool_call(
+            workspace_id=ctx.workspace_id, clerk_user_id=ctx.clerk_user_id,
+            token=ctx.resolved_token, user_email=ctx.user_email, session_id=ctx.session_id,
+            surface="lens", tool_name=name, arguments=args, decision=decision,
+        )
+        log.info("lens_adapter.approval_gate", tool=name, rule=decision.rule_id, verdict=gate.verdict)
+        if not gate.proceed:
+            text, fields = describe(gate)
+            return json.dumps({
+                "error": text,
+                "approval_pending": gate.verdict == "pending",
+                "rule_id": decision.rule_id,
+                **{k: v for k, v in fields.items() if v},
+            })
 
     try:
         return json.dumps(tool.impl(ctx, **args))
