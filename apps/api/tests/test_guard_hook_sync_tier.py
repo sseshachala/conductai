@@ -76,7 +76,7 @@ def sync(monkeypatch):
     def call(tier):
         monkeypatch.setattr("app.core.auth.caller_risk_tier", lambda token, db: tier if token else None)
         out = policies_read.sync_policies(
-            workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="ws",
+            workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="fd4b6608-f320-44b8-af22-fc579bd53600",
             authorization="Bearer cond_agt_test",
         )
         return {r.rule_id for r in out.rules}
@@ -103,7 +103,7 @@ def test_sync_carries_pack_except_paths(monkeypatch):
     monkeypatch.setattr(policies_read, "_audit_exception_transitions", lambda *a, **k: None)
     monkeypatch.setattr("app.core.auth.caller_risk_tier", lambda token, db: None)
     out = policies_read.sync_policies(
-        workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="ws",
+        workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="fd4b6608-f320-44b8-af22-fc579bd53600",
         authorization="Bearer cond_agt_test",
     )
     assert out.rules[0].except_paths == ["tests/fixtures/guard_packs"]
