@@ -47,3 +47,26 @@ SURFACE_ALIASES: dict[str, str] = {
 CANDIDATE_LIMIT = 5
 
 RETRY_HINT = "Approve this request in Conduct, then retry the same action."
+
+# Workflow brain/agentic block tool calls (runtime). Distinct from the
+# workflow ``guard`` block (surface ``workflow``), whose approvals resume a
+# paused run instead of being consumed by a retry.
+SURFACE_WORKFLOW_AGENT = "workflow-agent"
+# Requester identity for runs without a human trigger (schedule, webhook):
+# the approval is bound to the workflow that asked.
+WORKFLOW_ACTOR_PREFIX = "workflow:"
+# ``runs.triggered_by`` holds a Clerk user id for human-started runs.
+CLERK_USER_ID_PREFIX = "user_"
+
+# Prefixes on brain tool results so the model (and the run trace) can tell an
+# approval wait apart from a hard block.
+RUNTIME_PENDING_PREFIX = "[approval_pending]"
+RUNTIME_DENIED_PREFIX = "[approval_denied]"
+
+# Lifecycle labels shown to people (web UI, CLI). ``used`` is an approved row
+# whose single use was consumed; ``expired`` is the ``timed_out`` status.
+STATE_USED = "used"
+STATE_EXPIRED = "expired"
+# Characters of a machine-credential fingerprint shown to approvers. The
+# stored fingerprint is already a one-way hash; this only shortens it.
+ACTOR_FINGERPRINT_DISPLAY_CHARS = 12

@@ -255,3 +255,22 @@ def revoke(db: Session, row: GuardApprovalRequest, *, revoker_email: str | None,
     log.info("guard.approval.revoke", request_id=str(row.id), workspace_id=str(row.workspace_id),
              won=won)
     return won
+
+
+def lifecycle_state(row: GuardApprovalRequest) -> str:
+    """Human lifecycle label: pending, approved, used, rejected, revoked or expired."""
+    if row.status == C.STATUS_APPROVED and row.consumed_at is not None:
+        return C.STATE_USED
+    if row.status == C.STATUS_TIMED_OUT:
+        return C.STATE_EXPIRED
+    return row.status
+
+
+def display_actor(actor: str | None) -> str | None:
+    """Requester key safe to show approvers: machine fingerprints are shortened."""
+    if not actor:
+        return None
+    kind, _, value = actor.partition(":")
+    if kind == "token" and value:
+        return f"token:{value[:C.ACTOR_FINGERPRINT_DISPLAY_CHARS]}"
+    return actor

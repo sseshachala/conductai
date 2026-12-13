@@ -1,6 +1,6 @@
 # Guard approvals: binding, single use and surface-aware waits
 
-Story: #2687 (E02-S02), slice 1. Related: #1140 (original HITL flow), #2686 (surface failure
+Story: #2687 (E02-S02), slices 1 and 2. Related: #1140 (original HITL flow), #2686 (surface failure
 behavior), #1335 / #1916 (reviewed policy publishing).
 
 A Guard rule with `action: approval` pauses an agent action until a person decides. This page
@@ -18,7 +18,7 @@ An approval is honored only when **all** of these match the request that created
 | Rule | matched rule id | `rule_id` |
 | Action payload | SHA-256 of canonical JSON `{tool, input}` (sorted keys, domain-separated, computed **before** redaction) | `action_hash` |
 | Policy version | effective `guard_policy_cache.version_hash` for the persona when the request was created | `policy_version` |
-| Surface | normalized label (`claude-code`, `codex`, `copilot-cli`, `cursor`, `windsurf`, `lens`, `proxy`, MCP client label) | `surface` |
+| Surface | normalized label (`claude-code`, `codex`, `copilot-cli`, `cursor`, `windsurf`, `lens`, `proxy`, `workflow-agent`, MCP client label) | `surface` |
 | Expiry | `timeout_at` (rule `approval_timeout_sec`, default 30 min) | `timeout_at` |
 
 Lifecycle (`apps/api/app/modules/guard/approval_binding.py`):
@@ -46,6 +46,18 @@ Constraint `ck_guard_approval_consumed_approved` keeps `consumed_at` on approved
 | `POST /guard/approvals/{id}/redeem` | `guard.policies.view` | Requester poll for one known request. Consumes it once when approved. Another actor or tenant gets 404. |
 | `POST /guard/approvals/{id}/decide` | `platform.approvals.decide` (admin, security) | Approve or reject (unchanged; row lock, 409 on non-pending). |
 | `POST /guard/approvals/{id}/revoke` | `platform.approvals.decide` | Revoke a pending, or approved but unused, request. 409 once it is used. |
+| `GET /guard/approvals?status=` | `platform.approvals.decide` | Approver list. `status` is `pending`, `approved` (approved and still unused), `used` (approved and consumed), `rejected`, `revoked`, `timed_out` or `all`. `counts` has the same keys. |
+| `GET /guard/approvals/{id}` | `platform.approvals.decide` | Approver detail. |
+
+List and detail rows (`ApprovalOut`) carry `state` (`pending`, `approved`, `used`, `rejected`, `revoked`,
+`expired`), `requester_actor` (`user:<clerk id>`, `workflow:<id>`, or `token:` plus the first 12 characters of
+the credential fingerprint), `surface`, `timeout_at`, `consumed_at`, `revoked_at`, `revoked_by_email` and
+`revoked_reason`. `tool_input` is the redacted snapshot stored at creation; the raw payload is never stored.
+
+The web Approvals page (`/theguard/approvals`) shows these states with requester, surface and expiry. It shows
+Approve/Reject on pending rows and Revoke (reason required) on approved-but-unused rows, only to users whose
+`/me/permissions` include `platform.approvals.decide`. A 403 on the list shows an access message. The CLI has
+`conduct guard approvals list [--status ...] [--json]` and `conduct guard approvals revoke <id> [--reason]`.
 
 The requester endpoints only use the viewer-level permission because every response is bound to the
 caller's own identity. Previously the hook polled `GET /guard/approvals/{id}`, which requires
@@ -71,11 +83,29 @@ Gate response (`GateOut`): `decision` (`proceed` | `pending` | `denied`), `id`, 
 | Conduct MCP server (`/mcp`) | 0 | n/a | `isError: true`, `_approvalPending: true`, `_approvalId`, `_approvalUrl`, text with retry hint | Identical `tools/call` proceeds once |
 | MCP `guard_check` (`/guard/mcp`, `/mcp`) | 0 | n/a | Returns the stable `PENDING approval` marker text (id, link, expiry, retry hint). A random MCP session id no longer matters. | Returns `ok` once for the identical call |
 | LLM gateway (proxy) | 0 | n/a | HTTP 428 `guard_approval_required` with `approval_request_id`, `approval_url`, `expires_at`, `retry_hint` | The identical request body proceeds once. Rejected or revoked: 403 `guard_approval_denied`. |
+| Workflow brain/agentic block tool calls (MCP and built-in) | 0 | n/a | Tool result `[approval_pending] PENDING approval ...` with id, link, expiry and retry hint; run event `brain_tool_call` with `approval: pending` and `approval_request_id`. The tool is not called. | The identical call (same tool and arguments) proceeds once, in this or a later run of the same requester. Rejected or revoked: `[approval_denied]`. |
 | Workflow `guard` block | run pauses | n/a | Run paused. The decision resumes or cancels it (unchanged). | n/a (bound to run and block) |
 
 If the Guard API is unreachable for an approval-required call, the hook now blocks with "approval
 service unavailable - approval-required actions fail closed", **even when the workspace fail mode
 is `fail_open`**.
+
+## Workflow brain and agentic blocks (slice 2)
+
+`runtime/blocks/brain_tools.py` checks Guard rules before every brain tool call. Before slice 2 an
+`action: approval` hit was only audited and the tool ran (silent allow). Now
+`runtime/blocks/brain_approval.py` sends the hit to the shared `approval_binding.gate`:
+
+- Surface `workflow-agent`, persona `agent` (the same ruleset the runtime matches), payload hash over the
+  full tool name (`server__tool` for MCP) and arguments, `session_id` = run id.
+- Requester: `runs.triggered_by` (set by the server, never read from run state). A Clerk user id gives
+  `user:<id>`, the same key that user has on other surfaces. Runs without a human trigger (schedule,
+  webhook) are bound to `workflow:<workflow id>`. With neither, the gate denies.
+- The gate runs in its own database session. Any error there denies with `[approval_denied] ... approval
+  service unavailable`. The gate call sits outside the rule-matching `try`, so a failure cannot fall
+  through to the tool call.
+- These rows have no `source_run_id`/`source_block_id`, so deciding them never tries to resume a run. The
+  workflow `guard` block keeps its own resume flow (surface `workflow`, unbound rows).
 
 ## Reconciliation against main (39ff7c1b)
 
@@ -89,16 +119,20 @@ is `fail_open`**.
 | Bind to surface | Stored only | Implemented | `[surface]` case |
 | Approve / reject | Implemented (row lock, 409) | Kept; `apply_decision` also refuses non-pending rows | `...::test_reject_and_revoke_are_terminal` |
 | Timeout | Partial: hook waited 300 s with no hook timeout set (Claude Code kills the hook earlier and treats it as non-blocking); server expiry 30 min | Implemented: server wait contract, explicit 300 s hook timeout, 240 s wait cap | CLI `test_pretooluse_approval_e2e.py::TestInstalledTimeouts`, API `test_wait_contract_per_surface` |
-| Revoke | Missing | Implemented (`/revoke`, terminal) | `test_revoke_endpoint_blocks_use`, `test_consumed_approval_cannot_be_revoked` |
+| Revoke | Missing | Implemented (`/revoke`, terminal). Slice 2: CLI `approvals revoke`, web Revoke button, list shows used/revoked/expired | `test_revoke_endpoint_blocks_use`, `test_consumed_approval_cannot_be_revoked`; slice 2: `test_guard_approval_list_postgres.py`, CLI `test_guard_approvals_revoke.py`, web `theguard/approvals/page.test.tsx` |
 | Retry | Broken: hook polled a decider-only endpoint; the MCP server and Lens never created a request; the gateway never honored an approval | Implemented on every surface | `test_guard_approval_surfaces_postgres.py` |
 | Atomic consumption | Missing (approved = reusable) | Implemented (conditional UPDATE) | `test_concurrent_consumers_only_one_wins`, `test_concurrent_retries_through_gate_proceed_once` |
 | Clear pending state | Partial: Copilot, Cursor and Windsurf showed a generic block | Implemented (explicit pending text with id and link) | CLI `test_copilot_forwards_only_guard_deny_text`, `test_editors_show_pending_message` |
-| Publish policy only via permission-checked reviewed versions; effective vs saved state | Partial / unverified (gateway v2 drafts publish via `guard.policies.edit`; Lens reviewed publishing #1335/#1916 open) | **Remaining (slice 2)** | n/a |
+| Workflow brain/agentic tool approvals (MCP and built-in) | Missing: an approval rule was audited and the tool ran | Slice 2: bound, single use, explicit pending, fail closed | `test_guard_approval_workflow_postgres.py` (pending then single use, changed arguments, other requester and tenant, unattended runs bound to the workflow, expiry, stale policy, reject/revoke, 6-way concurrency, storage failure) |
+| Publish policy only via permission-checked reviewed versions; effective vs saved state | Partial / unverified (gateway v2 drafts publish via `guard.policies.edit`; Lens reviewed publishing #1335/#1916 open) | **Remaining (slice 3, reviewed policy publishing)** | n/a |
 
 ## Limitations and remaining scope
 
-- Workflow `guard` block approvals resume their run and are not single-use consumables. Runtime brain
-  MCP tool approvals (`runtime/blocks/brain_tools.py`) were not changed in this slice and are unverified.
+- Workflow `guard` block approvals resume their run and are not single-use consumables (unchanged).
+- Workflow brain tool approvals cannot wait inside a turn. The model gets the pending result; the identical
+  call proceeds once after approval. If the Guard rule lookup itself fails, the runtime keeps its earlier
+  behavior (logs and continues without a verdict) for every action, not only approvals. Only a matched
+  approval rule is guaranteed to fail closed.
 - Lens actor proposals (`glens/actor`) were already bound: approval executes the stored, redacted
   input server-side. They were not changed.
 - Codex wait depends on the hook detecting Codex from its environment. Undetected Codex runs use the

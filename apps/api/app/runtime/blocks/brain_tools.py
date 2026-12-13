@@ -11,6 +11,7 @@ import json
 
 import structlog
 
+from app.runtime.blocks import brain_approval
 from app.runtime.blocks.brain_guard import (
     match_builtin_rule,
     match_mcp_rule,
@@ -200,6 +201,27 @@ class ToolRunner:
         )
         return _guard_action, _guard_msg, _guard_rule_id
 
+    def _approval_gate(self, tc, turns: int, hit: dict) -> str | None:
+        """Resolve an approval rule hit (#2687). None means a bound approval
+        was consumed just now and the call may run once; otherwise the
+        explicit pending/denied tool result. Never a silent allow."""
+        r = self.r
+        gate = brain_approval.gate_runtime_tool(
+            workspace_id=r.workspace_id, run_id=r.run_id, workflow_id=r.workflow_id,
+            user_email=r.user_email, tool_name=tc.name, tool_input=tc.input or {}, rule=hit,
+        )
+        if r.db and r.run_id:
+            r.emit(r.db, r.run_id, r.block_id, "brain_tool_call", {
+                "tool": tc.name,
+                "approval": gate.verdict,
+                "approval_request_id": str(gate.row.id) if gate.row is not None else None,
+                "guard_rule": hit.get("rule_id") or hit.get("id"),
+                "turn": turns,
+            })
+        log.info("brain.approval_gate", tool=tc.name, verdict=gate.verdict,
+                 request_id=str(gate.row.id) if gate.row is not None else None)
+        return brain_approval.blocked_result(gate)
+
     def _run_mcp(self, tc, turns: int) -> tuple[str, bool]:
         r = self.r
         db, workspace_id = r.db, r.workspace_id
@@ -207,6 +229,7 @@ class ToolRunner:
         _mcp_server_name, _mcp_tool_name = tc.name.split(_MCP_JOIN_SEP, 1)
 
         # Guard check before every MCP tool call
+        _approval_hit: dict | None = None
         if r.state.get("__guard_enabled") and db and workspace_id:
             try:
                 from app.modules.guard.routers.mcp import _match_policy, _get_rules
@@ -226,8 +249,15 @@ class ToolRunner:
                     )
                     if _guard_action == "block":
                         return f"[guard_blocked] {_guard_msg}", True
+                    _approval_hit = _guard_hit if _guard_action == "approval" else None
             except Exception as _guard_exc:
                 log.warning("brain.mcp_dispatch.guard_failed", error=str(_guard_exc))
+            # #2687: outside the try so a gate failure can never fall through
+            # to the call; the gate itself denies on any error.
+            if _approval_hit is not None:
+                _held = self._approval_gate(tc, turns, _approval_hit)
+                if _held is not None:
+                    return _held, True
 
         _mcp_map = self.mcp_server_map()
         _mcp_server_row = _mcp_map.get(_mcp_server_name)
@@ -266,6 +296,7 @@ class ToolRunner:
         # block, even when match_tool included "shell" or "workflow".
         # This mirrors the MCP guard check against the same rule set.
         _guard_blocked_non_mcp = False
+        _approval_hit: dict | None = None
         if r.state.get("__guard_enabled") and db and workspace_id:
             try:
                 from app.modules.guard.routers.mcp import _get_rules
@@ -282,8 +313,14 @@ class ToolRunner:
                     if _guard_action == "block":
                         result_content = f"[guard_blocked] {_guard_msg}  [rule: {_guard_rule_id}]"
                         _guard_blocked_non_mcp = True
+                    elif _guard_action == "approval":
+                        _approval_hit = _guard_hit
             except Exception as _guard_exc:
                 log.warning("brain.non_mcp_dispatch.guard_failed", error=str(_guard_exc))
+        if _approval_hit is not None:
+            _held = self._approval_gate(tc, turns, _approval_hit)
+            if _held is not None:
+                return _held  # explicit pending/denied; not a tool error
 
         # require_tests_pass guardrail: intercept commit-like calls
         # when no test run has been observed yet in this turn.

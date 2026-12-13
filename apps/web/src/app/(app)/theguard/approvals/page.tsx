@@ -16,67 +16,23 @@ import { useAuthFetch } from "@/hooks/useAuthFetch"
 import { usePolledFetch, useLatestRequest } from "@/hooks/usePolledFetch"
 import { API } from "@/lib/api/client"
 import { AgentAvatar } from "@/components/guard/AgentAvatar"
+import { useGuardRole } from "@/hooks/useGuardRole"
+import {
+  EMPTY_COUNTS,
+  FILTER_LABEL,
+  STATE_LABEL,
+  approvalState,
+  canRevoke,
+  errorMessage,
+  requesterLabel,
+  timeUntil,
+  type ApprovalCounts,
+  type ApprovalFilter,
+  type ApprovalRow,
+  type ListOut,
+} from "./_components/approvalModel"
+import { RevokeControl } from "./_components/RevokeControl"
 
-// ─── Types ─────────────────────────────────────────────────────────────────
-
-type ApprovalStatus = "pending" | "approved" | "rejected" | "timed_out"
-
-interface ApprovalRow {
-  id: string
-  rule_id: string
-  rule_pack: string | null
-  rule_message: string | null
-  tool_name: string | null
-  tool_input: Record<string, unknown>
-  requester_email: string | null
-  requester_agent_ident: string | null
-  surface: string
-  session_id: string | null
-  source_run_id: string | null
-  source_block_id: string | null
-  approval_group: string | null
-  approval_type: string
-  status: ApprovalStatus
-  decided_by_email: string | null
-  decided_reason: string | null
-  decided_at: string | null
-  latency_ms: number | null
-  created_at: string
-  timeout_at: string
-  url: string
-}
-
-interface ApprovalCounts {
-  pending: number
-  approved: number
-  rejected: number
-  timed_out: number
-}
-
-interface ListOut {
-  workspace_id: string
-  items: ApprovalRow[]
-  counts?: ApprovalCounts
-}
-
-// ─── Helpers ───────────────────────────────────────────────────────────────
-
-function timeUntil(iso: string): string {
-  const diff = new Date(iso).getTime() - Date.now()
-  if (diff <= 0) return "expired"
-  const sec = Math.floor(diff / 1000)
-  if (sec < 60) return `${sec}s`
-  const min = Math.floor(sec / 60)
-  if (min < 60) return `${min}m`
-  return `${Math.floor(min / 60)}h`
-}
-
-const STATUS_LABEL: Record<ApprovalStatus, string> = {
-  pending:   "Pending",
-  approved:  "Approved",
-  rejected:  "Rejected",
-  timed_out: "Timed out",
-}
 
 // ─── Page ──────────────────────────────────────────────────────────────────
 
@@ -84,15 +40,16 @@ export default function ApprovalsPage() {
   const { authFetch, workspaceId } = useAuthFetch()
   const searchParams = useSearchParams()
   const highlight = searchParams?.get("highlight") ?? null
-  const [filter, setFilter] = useState<ApprovalStatus | "all">(highlight ? "all" : "pending")
+  const { permissions } = useGuardRole()
+  const canDecide = permissions.canDecideApprovals
+  const [filter, setFilter] = useState<ApprovalFilter>(highlight ? "all" : "pending")
   const [items, setItems] = useState<ApprovalRow[]>([])
   // Workspace-wide status counts — filled from data.counts each load so
   // the pills show real numbers regardless of the active filter (#1887).
-  const [statusCounts, setStatusCounts] = useState<ApprovalCounts>({
-    pending: 0, approved: 0, rejected: 0, timed_out: 0,
-  })
+  const [statusCounts, setStatusCounts] = useState<ApprovalCounts>(EMPTY_COUNTS)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [forbidden, setForbidden] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [reasonMap, setReasonMap] = useState<Record<string, string>>({})
@@ -111,11 +68,15 @@ export default function ApprovalsPage() {
     try {
       const url = `${API}/guard/approvals?status=${filter}&limit=100`
       const res = await authFetch(url)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) {
+        if (isCurrent()) setForbidden(res.status === 403)
+        throw new Error(await errorMessage(res, "viewing approvals"))
+      }
       const data: ListOut = await res.json()
       if (!isCurrent()) return
+      setForbidden(false)
       setItems(data.items)
-      if (data.counts) setStatusCounts(data.counts)
+      if (data.counts) setStatusCounts({ ...EMPTY_COUNTS, ...data.counts })
       setLastFetched(new Date())
     } catch (e) {
       if (isCurrent() && !background) setErr((e as Error).message)
@@ -150,10 +111,7 @@ export default function ApprovalsPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ decision, reason }),
         })
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }))
-          throw new Error(body.detail || `HTTP ${res.status}`)
-        }
+        if (!res.ok) throw new Error(await errorMessage(res, "deciding approvals"))
         await load()
       } catch (e) {
         setErr((e as Error).message)
@@ -162,6 +120,27 @@ export default function ApprovalsPage() {
       }
     },
     [authFetch, load, reasonMap],
+  )
+
+  const revoke = useCallback(
+    async (row: ApprovalRow, reason: string) => {
+      setBusyId(row.id)
+      setErr(null)
+      try {
+        const res = await authFetch(`${API}/guard/approvals/${row.id}/revoke`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        })
+        if (!res.ok) throw new Error(await errorMessage(res, "revoking approvals"))
+        await load()
+      } catch (e) {
+        setErr((e as Error).message)
+      } finally {
+        setBusyId(null)
+      }
+    },
+    [authFetch, load],
   )
 
   // Pill counts read from the workspace-wide statusCounts returned by
@@ -177,19 +156,25 @@ export default function ApprovalsPage() {
           description="Human-in-the-loop pauses triggered by Guard rules with action=approval."
           lastUpdated={lastFetched}
         />
-        <GuardFilterBar<ApprovalStatus | "all">
+        <GuardFilterBar<ApprovalFilter>
           pills={([
-            { value: "pending",   label: "Pending",   count: counts.pending },
-            { value: "approved",  label: "Approved",  count: counts.approved },
-            { value: "rejected",  label: "Rejected",  count: counts.rejected },
-            { value: "timed_out", label: "Timed out", count: counts.timed_out },
-            { value: "all",       label: "All" },
-          ] as const) as readonly FilterPill<ApprovalStatus | "all">[]}
-          active={filter as ApprovalStatus | "all"}
-          onChange={setFilter as (v: ApprovalStatus | "all") => void}
+            ...(Object.keys(FILTER_LABEL) as (keyof typeof FILTER_LABEL)[]).map(value => ({
+              value, label: FILTER_LABEL[value], count: counts[value],
+            })),
+            { value: "all", label: "All" },
+          ]) as readonly FilterPill<ApprovalFilter>[]}
+          active={filter}
+          onChange={setFilter}
         />
 
-        {err && (
+        {forbidden && (
+          <div role="alert" style={{ padding: 12, borderRadius: 6, background: "var(--warn-bg)", color: "var(--warn)", fontSize: 13, marginBottom: 16 }}>
+            Viewing and deciding approvals needs approver rights (platform.approvals.decide), which the admin and
+            security roles have. Ask a workspace admin for access.
+          </div>
+        )}
+
+        {err && !forbidden && (
           <div style={{ padding: 12, borderRadius: 6, background: "var(--err-bg)", color: "var(--err)", fontSize: 13, marginBottom: 16 }}>
             {err}
           </div>
@@ -202,13 +187,14 @@ export default function ApprovalsPage() {
           skeletonGap
           emptyState={err ? null : (
             <div style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
-              No {filter === "all" ? "" : STATUS_LABEL[filter as ApprovalStatus].toLowerCase()} approvals.
+              No {filter === "all" ? "" : FILTER_LABEL[filter].toLowerCase()} approvals.
             </div>
           )}
           wrap={rows => <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{rows}</div>}
           renderRow={row => {
             const isExpanded = expandedId === row.id
-            const isPending = row.status === "pending"
+            const state = approvalState(row)
+            const isPending = state === "pending"
             return (
               <div
                 key={row.id}
@@ -224,7 +210,7 @@ export default function ApprovalsPage() {
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <GuardBadge kind="status" value={row.status} label={STATUS_LABEL[row.status]} />
+                      <GuardBadge kind="status" value={state} label={STATE_LABEL[state] ?? state} />
                       <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, color: "var(--text)" }}>
                         {row.rule_id}
                       </span>
@@ -248,7 +234,7 @@ export default function ApprovalsPage() {
                             <a href={`/agent-identity?tab=identities&id=${row.requester_agent_ident}`} onClick={e => e.stopPropagation()} style={{ color: "var(--accent-text)", fontFamily: "var(--font-mono, monospace)" }}>
                               {row.requester_agent_ident.slice(0, 10)}…
                             </a>
-                          ) : (row.requester_email || "unknown")}
+                          ) : requesterLabel(row)}
                         </span>
                       </span>
                       <span>
@@ -265,7 +251,7 @@ export default function ApprovalsPage() {
                         </span>
                       )}
                       <span>{timeAgo(row.created_at)}</span>
-                      {isPending && (() => {
+                      {isPending && canDecide && (() => {
                         const t = timeUntil(row.timeout_at)
                         return (
                           <span style={{ color: "var(--warn)" }}>
@@ -273,7 +259,25 @@ export default function ApprovalsPage() {
                           </span>
                         )
                       })()}
-                      {row.status !== "pending" && row.decided_by_email && (
+                      {state === "used" && row.consumed_at && (
+                        <span>
+                          <b style={{ color: "var(--text)" }}>used</b>: {timeAgo(row.consumed_at)}
+                        </span>
+                      )}
+                      {state === "revoked" && (
+                        <span>
+                          <b style={{ color: "var(--text)" }}>revoked by</b>: {row.revoked_by_email || "unknown"}
+                          {row.revoked_at ? ` · ${timeAgo(row.revoked_at)}` : ""}
+                        </span>
+                      )}
+                      {state === "expired" && (
+                        <span style={{ color: "var(--text-muted)" }}>expired</span>
+                      )}
+                      {state === "approved" && (() => {
+                        const t = timeUntil(row.timeout_at)
+                        return <span>{t === "expired" ? "approval expired" : `usable once, expires in ${t}`}</span>
+                      })()}
+                      {!isPending && row.decided_by_email && (
                         <span>
                           <b style={{ color: "var(--text)" }}>decided by</b>: {row.decided_by_email}
                         </span>
@@ -372,6 +376,16 @@ export default function ApprovalsPage() {
                   </div>
                   )
                 })()}
+
+                {canDecide && canRevoke(row) && (
+                  <RevokeControl requestId={row.id} busy={busyId === row.id} onRevoke={reason => revoke(row, reason)} />
+                )}
+
+                {state === "revoked" && row.revoked_reason && (
+                  <div style={{ marginTop: 10, fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
+                    Revoked: “{row.revoked_reason}”
+                  </div>
+                )}
 
                 {row.decided_reason && (
                   <div style={{ marginTop: 10, fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>

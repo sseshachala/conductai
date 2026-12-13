@@ -40,6 +40,11 @@ describe("permissionsFromList", () => {
     expect(permissionsFromList(["guard.spend.view_own"]).canViewOwnSpend).toBe(true)
   })
 
+  it("maps platform.approvals.decide to canDecideApprovals", () => {
+    expect(permissionsFromList(["platform.approvals.decide"]).canDecideApprovals).toBe(true)
+    expect(permissionsFromList(["guard.policies.view"]).canDecideApprovals).toBe(false)
+  })
+
   it("maps guard.activity.export to canExportActivity", () => {
     expect(permissionsFromList(["guard.activity.export"]).canExportActivity).toBe(true)
   })
@@ -71,6 +76,7 @@ describe("permissionsFromList", () => {
       "guard.spend.view_all",
       "guard.spend.view_own",
       "guard.activity.export",
+      "platform.approvals.decide",
     ])
     expect(all).toEqual(ADMIN_PERMISSIONS)
   })

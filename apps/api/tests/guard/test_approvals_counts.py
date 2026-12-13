@@ -70,18 +70,21 @@ def test_list_returns_status_counts_alongside_filtered_items():
 
     # Second query: the workspace-wide GROUP BY count query. Returns
     # (status, count) tuples.
+    # (status, consumed, count) tuples: approved rows split into unused
+    # ("approved") and single-use consumed ("used", #2687).
     count_rows = [
-        ("pending", 3),
-        ("approved", 12),
-        ("rejected", 5),
-        ("timed_out", 1),
+        ("pending", False, 3),
+        ("approved", False, 12),
+        ("approved", True, 4),
+        ("rejected", False, 5),
+        ("timed_out", False, 1),
     ]
 
     def _query_side_effect(*args):
-        # The count query passes two args (status column + func.count).
+        # The count query passes three args (status, consumed flag, count).
         # The items query passes GuardApprovalRequest as the only arg.
         # Route by argcount so both branches work.
-        if len(args) == 2:
+        if len(args) == 3:
             m = MagicMock()
             m.filter.return_value.group_by.return_value.all.return_value = count_rows
             return m
@@ -101,6 +104,7 @@ def test_list_returns_status_counts_alongside_filtered_items():
             "rejected": 5,
             "timed_out": 1,
             "revoked": 0,
+            "used": 4,
         }
     finally:
         _teardown()
@@ -114,7 +118,7 @@ def test_list_returns_zero_counts_when_workspace_empty():
     items_q.order_by.return_value.limit.return_value.all.return_value = []
 
     def _query_side_effect(*args):
-        if len(args) == 2:
+        if len(args) == 3:
             m = MagicMock()
             m.filter.return_value.group_by.return_value.all.return_value = []
             return m
@@ -133,6 +137,7 @@ def test_list_returns_zero_counts_when_workspace_empty():
             "rejected": 0,
             "timed_out": 0,
             "revoked": 0,
+            "used": 0,
         }
     finally:
         _teardown()
