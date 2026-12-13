@@ -25,6 +25,17 @@ function StatusPill({ tone, children }: { tone: "ok" | "warn" | "muted"; childre
   )
 }
 
+// Auto-provisioned identities are named "<sign-in user id> (auto)", which means
+// nothing to an admin: show the owner's email instead and keep a short hint.
+const AUTO_IDENTITY = /^user_[A-Za-z0-9]+ \(auto\)$/
+
+function clientName(c: PolicyClientSync): { primary: string; secondary: string | null } {
+  const auto = !!c.label && AUTO_IDENTITY.test(c.label)
+  if (c.owner_email) return { primary: c.owner_email, secondary: auto ? "auto token" : c.label }
+  if (auto) return { primary: "Unknown member", secondary: "auto token" }
+  return { primary: c.label ?? c.client_key, secondary: null }
+}
+
 function ClientList({ clients }: { clients: PolicyClientSync[] }) {
   if (clients.length === 0) {
     return (
@@ -37,7 +48,12 @@ function ClientList({ clients }: { clients: PolicyClientSync[] }) {
     <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
       {clients.map((c) => (
         <li key={c.client_key} style={{ display: "flex", gap: 10, padding: "5px 0", borderTop: "1px solid var(--border)", fontSize: 12.5, flexWrap: "wrap" }}>
-          <span style={{ minWidth: 160 }}>{c.label ?? c.client_key}</span>
+          <span style={{ minWidth: 160 }}>
+            {clientName(c).primary}
+            {clientName(c).secondary && (
+              <span style={{ color: "var(--text-muted)", marginLeft: 6 }}>({clientName(c).secondary})</span>
+            )}
+          </span>
           <StatusPill tone={c.status === "current" ? "ok" : "warn"}>
             {c.status === "current" ? "up to date" : "out of date"}
           </StatusPill>
@@ -140,6 +156,7 @@ export function PolicyPublishPanel({
             </button>
           )}
           <button type="button" className="btn btn-primary btn-sm" disabled={publishDisabled} title={publishTitle}
+            style={publishDisabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
             onClick={() => { setNotice(null); setReviewing(true) }}>
             {publishLabel}
           </button>
@@ -150,7 +167,8 @@ export function PolicyPublishPanel({
         {reviewed
           ? <>Published {state.published ? new Date(state.published.published_at).toLocaleString() : ""} by{" "}
               {state.published?.published_by_email ?? state.published?.published_by}. Rule edits below are saved as a draft
-              and are not enforced until someone publishes them.</>
+              and are not enforced until someone publishes them.
+              {!state.draft_has_changes && canPublish && <> Nothing to publish yet: edit a rule below to start a draft.</>}</>
           : <>Publish a version to require a reviewed, permission-checked publish for every later change.</>}
         {!canPublish && <> {PUBLISH_DENIED_HINT}</>}
       </p>

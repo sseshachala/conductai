@@ -41,6 +41,8 @@ export interface PolicyClientSync {
   client_key: string
   client_kind: string
   label: string | null
+  /** Email of the person the client's agent identity belongs to, when known. */
+  owner_email?: string | null
   policy_version: number | null
   policy_hash: string
   synced_at: string

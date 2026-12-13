@@ -41,6 +41,7 @@ class ClientSyncOut(BaseModel):
     client_key: str
     client_kind: str
     label: str | None = None
+    owner_email: str | None = None
     policy_version: int | None = None
     policy_hash: str
     synced_at: datetime
