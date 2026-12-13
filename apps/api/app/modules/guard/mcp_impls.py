@@ -37,9 +37,7 @@ LOG = logging.getLogger("guard.mcp_impls")
 from sqlalchemy.orm import Session
 
 from app.modules.behavior import arg_anomaly as _arg_anomaly
-from app.modules.guard import approval as _approval
 from app.modules.guard.models import (
-    GuardApprovalRequest,
     GuardAuditEvent,
     GuardConfig,
     WorkspaceSkillPack,
@@ -233,44 +231,32 @@ def guard_check_impl(ctx: GuardCtx, **arguments) -> str:
         return f"WARNING — {message}  [rule: {rule_id}]{_guidance_suffix}"
 
     if action == "approval":
-        prior = None
-        if session_id:
-            prior = (
-                db.query(GuardApprovalRequest)
-                .filter(
-                    GuardApprovalRequest.workspace_id == ws_uuid,
-                    GuardApprovalRequest.rule_id == rule_id,
-                    GuardApprovalRequest.session_id == str(session_id),
-                )
-                .order_by(GuardApprovalRequest.created_at.desc())
-                .first()
-            )
-            if prior:
-                prior = _approval.sweep_if_timed_out(db, prior)
-
-        verdict, block_reason = _approval.resume_verdict(prior)
-        if verdict == "proceed":
-            _record_event(db, ws_uuid, inner_tool, inner_input, "allowed", rule_id, ai_tool, user_email, session_id, conductai_run_id=_run_id, conductai_workflow=_workflow, prompt=_prompt, source=_source)
-            return "ok"
-        if verdict == "block":
-            _record_event(db, ws_uuid, inner_tool, inner_input, "blocked", rule_id, ai_tool, user_email, session_id, conductai_run_id=_run_id, conductai_workflow=_workflow, prompt=_prompt, source=_source)
-            return f"BLOCKED — {block_reason}  [rule: {rule_id}]{_guidance_suffix}"
-        if verdict == "wait":
-            return _approval.pending_marker(prior)
-        # verdict == "create"
-        req = _approval.create_approval_request(
+        # #2687: bound + single-use. An approval is honored only for this
+        # actor, canonical (tool, input) hash, policy version and surface,
+        # and is consumed atomically; a retry of a different payload, from a
+        # different actor/tenant or after a policy change creates/needs a new
+        # approval. MCP clients cannot wait, so pending is an explicit deny.
+        from app.modules.guard import approval_binding as _binding
+        _gate = _binding.gate(
             db,
             workspace_id=ws_uuid,
+            actor=_binding.actor_key(clerk_user_id, ctx.resolved_token),
+            surface=ai_tool,
             rule=rule,
             tool_name=inner_tool,
             tool_input=inner_input,
             requester_email=user_email,
             requester_user_id=clerk_user_id,
-            surface=ai_tool,
             session_id=str(session_id) if session_id else None,
+            persona=_persona,
         )
-        _approval.dispatch_approval_notifications(db, req)
-        return _approval.pending_marker(req)
+        if _gate.proceed:
+            _record_event(db, ws_uuid, inner_tool, inner_input, "allowed", rule_id, ai_tool, user_email, session_id, conductai_run_id=_run_id, conductai_workflow=_workflow, prompt=_prompt, source=_source)
+            return "ok"
+        if _gate.verdict == "pending":
+            return _binding.pending_message(_gate.row)
+        _record_event(db, ws_uuid, inner_tool, inner_input, "blocked", rule_id, ai_tool, user_email, session_id, conductai_run_id=_run_id, conductai_workflow=_workflow, prompt=_prompt, source=_source)
+        return f"BLOCKED — approval not honored: {_gate.reason}  [rule: {rule_id}]{_guidance_suffix}"
 
     # audit action fires the side-effect but returns "ok" to the agent
     _record_event(db, ws_uuid, inner_tool, inner_input, "audited", rule_id, ai_tool, user_email, session_id, conductai_run_id=_run_id, conductai_workflow=_workflow, prompt=_prompt, source=_source)

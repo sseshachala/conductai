@@ -100,6 +100,7 @@ def test_list_returns_status_counts_alongside_filtered_items():
             "approved": 12,
             "rejected": 5,
             "timed_out": 1,
+            "revoked": 0,
         }
     finally:
         _teardown()
@@ -131,6 +132,7 @@ def test_list_returns_zero_counts_when_workspace_empty():
             "approved": 0,
             "rejected": 0,
             "timed_out": 0,
+            "revoked": 0,
         }
     finally:
         _teardown()

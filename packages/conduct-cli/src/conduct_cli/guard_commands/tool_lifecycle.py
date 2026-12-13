@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import subprocess
 
+from conduct_cli.approval_constants import APPROVAL_HOOK_TIMEOUT_SEC
 from conduct_cli.deployment import is_hosted_mcp_move, resolve
 from conduct_cli.mcp_client_config import dynamic_entry, entry_endpoint, managed_entry
 from conduct_cli.tool_adapters import ADAPTERS, CONDUCT_MCP_KEY, LEGACY_MCP_KEYS
@@ -126,8 +127,12 @@ def configure_hooks(tool, python, hook_path=None, remove=False):
                     argv = [python, "-m", "conduct_cli.hooks.session_usage", tool] if mode == "usage" else (
                         [python, str(hook_path)] + (["post"] if mode == "post" else []) if hook_path else
                         [python, "-m", "conduct_cli.hooks.posttooluse" if mode == "post" else "conduct_cli.hooks.pretooluse"])
-                    kept.append({**({"matcher": ".*"} if mode != "usage" else {}),
-                                 "hooks": [{"type": "command", "command": _command(argv)}]})
+                    entry = {"type": "command", "command": _command(argv)}
+                    if mode == "pre":
+                        # Must exceed the approval wait, or the client kills the
+                        # hook mid-wait and may let the tool run (#2687).
+                        entry["timeout"] = APPROVAL_HOOK_TIMEOUT_SEC
+                    kept.append({**({"matcher": ".*"} if mode != "usage" else {}), "hooks": [entry]})
                     if tool == "claude-code" and event == "Stop":
                         stop = shared.GUARD_DIR / "guard-stop.py"
                         if stop.exists() and not any(owned_hook(entry, tool) and "guard-stop.py" in entry.get("command", "")

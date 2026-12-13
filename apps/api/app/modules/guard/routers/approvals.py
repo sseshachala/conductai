@@ -9,7 +9,10 @@ Endpoints
 GET    /guard/approvals?status=pending           — inbox (perm: platform.approvals.decide)
 GET    /guard/approvals/{id}                     — detail + lazy timeout sweep
 POST   /guard/approvals/{id}/decide              — approve or reject (peer-check enforced)
+POST   /guard/approvals/{id}/revoke              — revoke pending/approved-unused (terminal)
 GET    /guard/approvals/{id}/stream              — SSE, waits for status change
+
+Requester endpoints (create/gate and redeem) live in approvals_requester.py.
 """
 from __future__ import annotations
 
@@ -74,6 +77,10 @@ class ApprovalOut(BaseModel):
     created_at: datetime
     timeout_at: datetime
     url: str
+    consumed_at: datetime | None = None
+    revoked_at: datetime | None = None
+    revoked_by_email: str | None = None
+    revoked_reason: str | None = None
 
 
 class ApprovalCounts(BaseModel):
@@ -85,6 +92,7 @@ class ApprovalCounts(BaseModel):
     approved: int = 0
     rejected: int = 0
     timed_out: int = 0
+    revoked: int = 0
 
 
 class ListOut(BaseModel):
@@ -130,6 +138,10 @@ def _serialize(row: GuardApprovalRequest) -> ApprovalOut:
         created_at=row.created_at,
         timeout_at=row.timeout_at,
         url=approval_url(row.id),
+        consumed_at=row.consumed_at,
+        revoked_at=row.revoked_at,
+        revoked_by_email=row.revoked_by_email,
+        revoked_reason=row.revoked_reason,
     )
 
 
@@ -254,60 +266,9 @@ def _resume_workflow_run(
 # ── endpoints ────────────────────────────────────────────────────────────────
 
 
-class CreateApprovalIn(BaseModel):
-    rule_id: str = Field(..., max_length=200)
-    rule_pack: str | None = None
-    rule_message: str | None = None
-    tool_name: str | None = None
-    tool_input: dict = Field(default_factory=dict)
-    surface: str = "unknown"
-    session_id: str | None = None
-    approval_group: str | None = None
-    approval_type: str = "any_authorized"
-    approval_timeout_sec: int = Field(default=1800, ge=60, le=86400)
-
-
-@router.post("", response_model=ApprovalOut, status_code=201)
-def create_approval(
-    body: CreateApprovalIn,
-    workspace_id: str = Depends(get_workspace_id),
-    user_id: Annotated[str | None, Depends(get_user_id)] = None,
-    db: Session = Depends(get_db),
-) -> ApprovalOut:
-    """Create a pending approval request. Called by the CLI hook (and any other
-    agent surface that isn't already in-process on the API) when a rule with
-    action=approval fires. The caller is authenticated via the standard bearer
-    token — the request is attributed to that identity as the requester."""
-    from app.modules.guard.approval import create_approval_request, dispatch_approval_notifications
-
-    requester_email = get_clerk_user_email(user_id) if user_id else None
-    rule = {
-        "id":                   body.rule_id,
-        "pack":                 body.rule_pack,
-        "message":              body.rule_message,
-        "approval_group":       body.approval_group,
-        "approval_type":        body.approval_type,
-        "approval_timeout_sec": body.approval_timeout_sec,
-    }
-    req = create_approval_request(
-        db,
-        workspace_id=workspace_id,
-        rule=rule,
-        tool_name=body.tool_name,
-        tool_input=body.tool_input,
-        requester_email=requester_email,
-        requester_user_id=user_id,
-        surface=body.surface,
-        session_id=body.session_id,
-    )
-    dispatch_approval_notifications(db, req)
-    return _serialize(req)
-
-
-
 @router.get("", response_model=ListOut)
 def list_approvals(
-    status: str = Query("pending", pattern="^(pending|approved|rejected|timed_out|all)$"),
+    status: str = Query("pending", pattern="^(pending|approved|rejected|timed_out|revoked|all)$"),
     limit: int = Query(50, ge=1, le=200),
     workspace_id: str = Depends(get_workspace_id),
     db: Session = Depends(get_db),
@@ -353,6 +314,7 @@ def list_approvals(
         approved=counts_map.get("approved", 0),
         rejected=counts_map.get("rejected", 0),
         timed_out=counts_map.get("timed_out", 0),
+        revoked=counts_map.get("revoked", 0),
     )
 
     return ListOut(
@@ -391,6 +353,7 @@ def decide_approval(
             "approved": "This approval has already been approved.",
             "rejected": "This approval has already been rejected.",
             "timed_out": "This approval has already timed out and can no longer be decided.",
+            "revoked": "This approval has been revoked and can no longer be decided.",
         }
         raise HTTPException(
             status_code=409,
@@ -435,6 +398,36 @@ def decide_approval(
         db, row, decision=body.decision, decider_email=decider_email,
     )
     return DecisionOut(request=_serialize(row), run_resumed=run_resumed)
+
+
+class RevokeIn(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=2000)
+
+
+@router.post("/{request_id}/revoke", response_model=ApprovalOut)
+def revoke_approval(
+    request_id: str,
+    body: RevokeIn,
+    workspace_id: str = Depends(get_workspace_id),
+    user_id: Annotated[str | None, Depends(get_user_id)] = None,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_permission("platform.approvals.decide")),
+) -> ApprovalOut:
+    """Terminally revoke a pending request, or an approved one not yet used.
+    A consumed approval already ran and cannot be revoked (409)."""
+    from app.modules.guard.approval_binding import revoke
+
+    row = _get_row(db, request_id, workspace_id)
+    row = sweep_if_timed_out(db, row)
+    if not revoke(
+        db, row,
+        revoker_email=get_clerk_user_email(user_id) if user_id else None,
+        revoker_user_id=user_id,
+        reason=body.reason.strip(),
+    ):
+        state = "already used" if row.consumed_at is not None else row.status
+        raise HTTPException(status_code=409, detail=f"This approval cannot be revoked ({state}).")
+    return _serialize(row)
 
 
 @router.get("/{request_id}/stream")

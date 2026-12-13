@@ -352,6 +352,8 @@ WRITE_VERB_ALLOWLIST: set[tuple[str, str]] = {
     ("POST", "/guard/policies/lint"),                # static lint
     ("POST", "/guard/trial/demo/{verb}"),           # fixed sandbox demo, no workspace edits
     ("POST", "/guard/fixture-approvals/consume"),     # caller-bound, preapproved one-use action
+    ("POST", "/guard/approvals"),                     # requester gate: caller-bound, notifies approvers
+    ("POST", "/guard/approvals/{request_id}/redeem"), # requester poll: caller-bound single-use consume
 }
 
 

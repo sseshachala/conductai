@@ -30,6 +30,7 @@ from app.modules.guard.routers import trial as guard_trial
 from app.modules.entitlements import router as entitlements_router
 from app.modules.guard.routers import inbox as guard_inbox
 from app.modules.guard.routers import approvals as guard_approvals
+from app.modules.guard.routers import approvals_requester as guard_approvals_requester
 from app.modules.guard.routers import fixture_approvals as guard_fixture_approvals
 from app.modules.guard.routers import blocks as guard_blocks
 from app.modules.guard.routers import session_reports as guard_session_reports
@@ -283,6 +284,7 @@ app.include_router(guard_alerts.router)
 app.include_router(guard_trial.router)
 app.include_router(entitlements_router.router)
 app.include_router(guard_inbox.router)
+app.include_router(guard_approvals_requester.router)
 app.include_router(guard_approvals.router)
 app.include_router(guard_fixture_approvals.router)
 app.include_router(guard_blocks.router)

@@ -8,6 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Changed
+- Guard approvals are bound and single use (#2687). The pre-tool hook asks `POST /guard/approvals` to gate the exact call. It proceeds only when the server consumed an approval for the same actor, workspace, rule, action payload, policy version and surface. Polling uses the requester-scoped `POST /guard/approvals/{id}/redeem`, so developers no longer time out on a decider-only endpoint.
+- Surface-aware waits: Claude Code and Codex wait up to 240 s (or less if the server says so). `conduct guard setup` / `sync` now writes `"timeout": 300` on their PreToolUse hook entries, so the client never kills the hook mid-wait. Copilot CLI, Cursor and Windsurf never wait. They deny immediately with "APPROVAL PENDING", the request id, the approval link, the expiry and "retry". An identical retry after approval proceeds once.
+- An approval-required action now always fails closed when the Guard API is unreachable, even if the workspace fail mode is `fail_open`.
+
+### Upgrade
+- Requires an API with migration `0180` (`/guard/approvals/{id}/redeem`). Re-run `conduct guard sync` to write the new hook timeouts. See `docs/architecture/guard-approvals.md`.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

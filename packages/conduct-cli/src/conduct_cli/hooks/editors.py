@@ -44,7 +44,10 @@ def normalize(surface, data):
     return {"tool_name": tool, "tool_input": args, "session_id": session}
 
 
-def run(surface, mode, data):
+_DEFAULT_DENY = "Conduct Guard blocked this call or could not validate it."
+
+
+def run(surface, mode, data, reasons=None):
     normalized = normalize(surface, data)
     if mode == "pre":
         from .base import load_config, active_policy_path
@@ -57,9 +60,14 @@ def run(surface, mode, data):
                 input=json.dumps(normalized), capture_output=True, text=True, timeout=20,
                 env={**os.environ, "CONDUCT_HOOK_SURFACE": surface},
             )
-            return result.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
+        from .deny_reason import from_hook
+        reason = from_hook(result.returncode, result.stdout)
+        if reason and reasons is not None:
+            # Editors cannot wait for a human; pass the explicit pending/deny text on.
+            reasons.append(reason)
+        return result.returncode == 0
     if mode not in {"post", "failure"}:
         raise ValueError("Invalid hook mode")
     from .base import post_event, record_hook_heartbeat, GUARD_DIR
@@ -75,19 +83,23 @@ def main():
     surface = sys.argv[1] if len(sys.argv) > 1 else ""
     mode = sys.argv[2] if len(sys.argv) > 2 else "pre"
     allowed = False
+    reasons = []
     try:
         raw = sys.stdin.read(1_000_001)
         if len(raw) > 1_000_000:
             raise ValueError("Oversized hook payload")
-        allowed = run(surface, mode, json.loads(raw))
+        allowed = run(surface, mode, json.loads(raw), reasons)
     except Exception:
         pass
     if mode != "pre":
         return  # Observation failure cannot undo an executed tool call.
+    reason = reasons[0] if reasons else _DEFAULT_DENY
     if surface == "cursor":
         print(json.dumps({"permission": "allow" if allowed else "deny",
-                          **({} if allowed else {"user_message": "Conduct Guard blocked this call or could not validate it."})}))
+                          **({} if allowed else {"user_message": reason})}))
     if not allowed:
+        if surface != "cursor":
+            print(reason, file=sys.stderr)
         sys.exit(2)
 
 

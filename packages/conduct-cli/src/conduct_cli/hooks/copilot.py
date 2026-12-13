@@ -68,7 +68,12 @@ def run(mode: str, hook_path: Path, data: dict) -> dict:
         except (OSError, subprocess.TimeoutExpired):
             return {"permissionDecision": "deny", "permissionDecisionReason": "Conduct Guard check unavailable or timed out. Retry after checking Guard connectivity."}
         if result.returncode:
-            return {"permissionDecision": "deny", "permissionDecisionReason": "Conduct Guard blocked this tool call. Review the Guard event for policy details."}
+            # Copilot cannot wait for a human: surface the hook's own reason
+            # (e.g. "APPROVAL PENDING ... decide: <link> ... retry") verbatim.
+            from .deny_reason import from_hook
+            reason = (from_hook(result.returncode, result.stdout)
+                      or "Conduct Guard blocked this tool call. Review the Guard event for policy details.")
+            return {"permissionDecision": "deny", "permissionDecisionReason": reason}
         # Do not grant permissions that Copilot would otherwise ask the user for.
         if result.stdout.strip():
             print(result.stdout.strip(), file=sys.stderr)

@@ -370,10 +370,15 @@ def test_mcp_persisted_approval_controls_actual_fixture_mutation(approval_journe
 
     retried = result(rpc(client, tokens["access_token"], params=params, headers=headers))["structuredContent"]
     assert retried["executed"] is (outcome == "approved")
-    if outcome != "approved":
+    if outcome == "rejected":
         assert retried["gate"].startswith("BLOCKED")
+    if outcome == "timed_out":  # #2687: an expired request is never honored; a retry asks again
+        assert retried["gate"].startswith("PENDING approval") and request_id not in retried["gate"]
+    # #2687: an approval is single use; a replay needs a new approval.
+    replay = result(rpc(client, tokens["access_token"], params=params, headers=headers))["structuredContent"]
+    assert not replay["executed"]
     with Session(engine) as db:
-        assert db.query(GuardApprovalRequest).count() == 1
+        assert db.query(GuardApprovalRequest).count() == {"approved": 2, "rejected": 1, "timed_out": 2}[outcome]
         assert db.get(GuardApprovalRequest, UUID(request_id)).status == outcome
         assert db.execute(text("SELECT value FROM acceptance_mutations")).scalar_one() == (
             7 if outcome == "approved" else 0)
