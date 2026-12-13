@@ -156,6 +156,7 @@ export function PolicyPublishPanel({
             </button>
           )}
           <button type="button" className="btn btn-primary btn-sm" disabled={publishDisabled} title={publishTitle}
+            style={publishDisabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
             onClick={() => { setNotice(null); setReviewing(true) }}>
             {publishLabel}
           </button>
@@ -166,7 +167,8 @@ export function PolicyPublishPanel({
         {reviewed
           ? <>Published {state.published ? new Date(state.published.published_at).toLocaleString() : ""} by{" "}
               {state.published?.published_by_email ?? state.published?.published_by}. Rule edits below are saved as a draft
-              and are not enforced until someone publishes them.</>
+              and are not enforced until someone publishes them.
+              {!state.draft_has_changes && canPublish && <> Nothing to publish yet: edit a rule below to start a draft.</>}</>
           : <>Publish a version to require a reviewed, permission-checked publish for every later change.</>}
         {!canPublish && <> {PUBLISH_DENIED_HINT}</>}
       </p>

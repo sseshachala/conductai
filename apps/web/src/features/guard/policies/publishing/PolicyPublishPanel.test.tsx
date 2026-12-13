@@ -62,6 +62,14 @@ describe("PolicyPublishPanel", () => {
     expect(screen.queryByText(autoLabel)).toBeNull()
   })
 
+  it("explains why publish is disabled when the draft matches the published version", async () => {
+    authFetch.mockImplementation(() => respond(200, state({ draft_has_changes: false, stale_clients: 0, clients: [] })))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    const button = await screen.findByRole("button", { name: "Review and publish" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Nothing to publish yet/)).toBeTruthy()
+  })
+
   it("disables publish without the publish permission", async () => {
     authFetch.mockImplementation(() => respond(200, state()))
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish={false} refreshToken={0} />)
