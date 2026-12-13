@@ -144,9 +144,10 @@ conduct guard status`}</Pre>
                 ["conduct guard status", "Show policy count, today's spend, violations, and active developer info"],
                 ["conduct guard sync",   "Pull latest policies from the server and refresh the hook script in all tools"],
                 ["conduct guard audit",  "Show recent activity log (last 24 h by default, --since 7d for a week)"],
-                ["conduct guard approvals list",           "List Guard HITL approval requests (--status pending|approved|rejected|all)"],
+                ["conduct guard approvals list",           "List Guard HITL approval requests with their state (--status pending|approved|used|rejected|revoked|expired|all, --json)"],
                 ["conduct guard approvals approve <id>",     "Approve a pending HITL request from the terminal (--reason optional)"],
                 ["conduct guard approvals reject <id>",      "Reject a pending HITL request from the terminal"],
+                ["conduct guard approvals revoke <id>",      "Revoke a pending, or approved but unused, request (--reason; needs approver rights)"],
               ].map(([cmd, desc]) => (
                 <tr key={cmd}>
                   <td className="px-4 py-3 font-mono text-xs text-stone-800">{cmd}</td>

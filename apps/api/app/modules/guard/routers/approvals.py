@@ -38,6 +38,7 @@ from app.core.auth import (
 )
 from app.core.database import get_db
 from app.models.run import Run, RunEvent
+from app.modules.guard.approval_binding import display_actor, lifecycle_state
 from app.modules.guard.approval import (
     apply_decision,
     approval_url,
@@ -81,6 +82,10 @@ class ApprovalOut(BaseModel):
     revoked_at: datetime | None = None
     revoked_by_email: str | None = None
     revoked_reason: str | None = None
+    # #2687 slice 2: lifecycle label (pending/approved/used/rejected/revoked/
+    # expired) and the bound requester (machine fingerprints shortened).
+    state: str = "pending"
+    requester_actor: str | None = None
 
 
 class ApprovalCounts(BaseModel):
@@ -93,6 +98,7 @@ class ApprovalCounts(BaseModel):
     rejected: int = 0
     timed_out: int = 0
     revoked: int = 0
+    used: int = 0
 
 
 class ListOut(BaseModel):
@@ -142,6 +148,8 @@ def _serialize(row: GuardApprovalRequest) -> ApprovalOut:
         revoked_at=row.revoked_at,
         revoked_by_email=row.revoked_by_email,
         revoked_reason=row.revoked_reason,
+        state=lifecycle_state(row),
+        requester_actor=display_actor(row.requester_actor),
     )
 
 
@@ -268,7 +276,7 @@ def _resume_workflow_run(
 
 @router.get("", response_model=ListOut)
 def list_approvals(
-    status: str = Query("pending", pattern="^(pending|approved|rejected|timed_out|revoked|all)$"),
+    status: str = Query("pending", pattern="^(pending|approved|used|rejected|timed_out|revoked|all)$"),
     limit: int = Query(50, ge=1, le=200),
     workspace_id: str = Depends(get_workspace_id),
     db: Session = Depends(get_db),
@@ -279,9 +287,15 @@ def list_approvals(
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid workspace_id")
 
-    q = db.query(GuardApprovalRequest).filter(GuardApprovalRequest.workspace_id == ws)
-    if status != "all":
-        q = q.filter(GuardApprovalRequest.status == status)
+    T = GuardApprovalRequest
+    q = db.query(T).filter(T.workspace_id == ws)
+    # "approved" = approved and still unused; "used" = approved and consumed (#2687).
+    if status == "used":
+        q = q.filter(T.status == "approved", T.consumed_at.isnot(None))
+    elif status == "approved":
+        q = q.filter(T.status == "approved", T.consumed_at.is_(None))
+    elif status != "all":
+        q = q.filter(T.status == status)
     rows = q.order_by(GuardApprovalRequest.created_at.desc()).limit(limit).all()
 
     # Lazy timeout sweep so the inbox never shows a stale "pending" row.
@@ -296,22 +310,27 @@ def list_approvals(
         for r in rows:
             if r.status == "pending" and r.timeout_at <= now:
                 sweep_if_timed_out(db, r, now=now)
-    if status != "all":
-        rows = [r for r in rows if r.status == status]
+    if status == "pending":
+        rows = [r for r in rows if r.status == "pending"]
 
     # Workspace-wide status counts for the filter pills. One GROUP BY
     # query independent of the client's status filter — otherwise the
     # pills always show 0 for inactive statuses (#1887).
+    used_expr = T.consumed_at.isnot(None)
     count_rows = (
-        db.query(GuardApprovalRequest.status, func.count(GuardApprovalRequest.id))
-        .filter(GuardApprovalRequest.workspace_id == ws)
-        .group_by(GuardApprovalRequest.status)
+        db.query(T.status, used_expr, func.count(T.id))
+        .filter(T.workspace_id == ws)
+        .group_by(T.status, used_expr)
         .all()
     )
-    counts_map = {s: int(n) for s, n in count_rows}
+    counts_map: dict[str, int] = {}
+    for s, used, n in count_rows:
+        key = "used" if s == "approved" and used else s
+        counts_map[key] = counts_map.get(key, 0) + int(n)
     counts = ApprovalCounts(
         pending=counts_map.get("pending", 0),
         approved=counts_map.get("approved", 0),
+        used=counts_map.get("used", 0),
         rejected=counts_map.get("rejected", 0),
         timed_out=counts_map.get("timed_out", 0),
         revoked=counts_map.get("revoked", 0),
