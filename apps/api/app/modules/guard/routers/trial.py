@@ -647,8 +647,13 @@ def redeem_trial(
     # Shared onboarding — same function the `user.created` webhook uses.
     # Idempotent under the (extremely narrow) race where the webhook lands
     # before our commit: whoever wins, the loser returns the same row.
-    ws_id_uuid = provision_workspace_for_user(db, clerk_user_id, name=ch.company[:60])
+    from app.modules.signup_notify import send_queued_signups
+    from app.modules.signup_notify_constants import SOURCE_CLI_TRIAL
+    ws_id_uuid = provision_workspace_for_user(
+        db, clerk_user_id, name=ch.company[:60], email=ch.email, source=SOURCE_CLI_TRIAL,
+    )
     db.commit()
+    send_queued_signups(db)
     ws_id = str(ws_id_uuid)
     log.info("guard.trial.redeem.provisioned", workspace_id=ws_id, clerk_user_id=clerk_user_id, email=ch.email, ip=ip)
 
