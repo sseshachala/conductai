@@ -383,3 +383,34 @@ async def test_operation_body_fields_still_forwarded(fake_litellm):
     assert kwargs["tool_choice"] == "auto"
     assert kwargs["temperature"] == 0.5
     assert kwargs["response_format"] == {"type": "json_object"}
+
+
+# ─── Claude Code interactive fields (#2687 follow-up) ─────────────────
+
+
+@pytest.mark.anyio("asyncio")
+async def test_safeguards_is_forwarded_on_the_native_anthropic_stream_path(fake_litellm):
+    native = SimpleNamespace(execute=AsyncMock(return_value="sse"))
+    await LiteLLMTransport(native_transport=native).execute(
+        target=_target(),
+        operation="anthropic_messages",
+        payload={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 10,
+                 "safeguards": {"mode": "default"}},
+        credential_resolver=lambda ref: "sk-ant-fake",
+        stream=True,
+    )
+    assert native.execute.await_args.kwargs["payload"]["safeguards"] == {"mode": "default"}
+    fake_litellm.anthropic_messages.assert_not_called()
+
+
+@pytest.mark.anyio("asyncio")
+async def test_safeguards_is_dropped_not_refused_on_the_litellm_path(fake_litellm):
+    await LiteLLMTransport().execute(
+        target=_target(),
+        operation="anthropic_messages",
+        payload={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 10,
+                 "safeguards": {"mode": "default"}},
+        credential_resolver=lambda ref: "sk-ant-fake",
+    )
+    kwargs = fake_litellm.anthropic_messages.await_args.kwargs
+    assert "safeguards" not in kwargs and kwargs["max_tokens"] == 10
