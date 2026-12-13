@@ -12,6 +12,7 @@ export type GuardRole = "admin" | "security" | "developer" | "viewer"
 
 export interface GuardPermissions {
   canEditPolicies:    boolean
+  canPublishPolicies: boolean
   canEditSettings:    boolean
   canEditBudgets:     boolean
   canViewAllActivity: boolean
@@ -23,6 +24,7 @@ export interface GuardPermissions {
 
 export const VIEWER_PERMISSIONS: GuardPermissions = {
   canEditPolicies:    false,
+  canPublishPolicies: false,
   canEditSettings:    false,
   canEditBudgets:     false,
   canViewAllActivity: false,
@@ -34,6 +36,7 @@ export const VIEWER_PERMISSIONS: GuardPermissions = {
 
 export const ADMIN_PERMISSIONS: GuardPermissions = {
   canEditPolicies:    true,
+  canPublishPolicies: true,
   canEditSettings:    true,
   canEditBudgets:     true,
   canViewAllActivity: true,
@@ -47,6 +50,7 @@ export function permissionsFromList(perms: string[]): GuardPermissions {
   const has = (p: string) => perms.includes(p)
   return {
     canEditPolicies:    has("guard.policies.edit"),
+    canPublishPolicies: has("guard.policies.publish"),
     canEditSettings:    has("guard.settings.edit"),
     canEditBudgets:     has("guard.spend.budgets.edit"),
     canViewAllActivity: has("guard.activity.view_all"),

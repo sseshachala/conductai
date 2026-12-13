@@ -24,6 +24,13 @@ describe("permissionsFromList", () => {
     expect(permissionsFromList(["guard.settings.edit"]).canEditSettings).toBe(true)
   })
 
+  it("maps guard.policies.publish to canPublishPolicies only", () => {
+    const p = permissionsFromList(["guard.policies.publish"])
+    expect(p.canPublishPolicies).toBe(true)
+    expect(p.canEditPolicies).toBe(false)
+    expect(permissionsFromList(["guard.policies.edit"]).canPublishPolicies).toBe(false)
+  })
+
   it("maps guard.spend.budgets.edit to canEditBudgets", () => {
     expect(permissionsFromList(["guard.spend.budgets.edit"]).canEditBudgets).toBe(true)
   })
@@ -70,6 +77,7 @@ describe("permissionsFromList", () => {
   it("full admin perm set matches ADMIN_PERMISSIONS", () => {
     const all = permissionsFromList([
       "guard.policies.edit",
+      "guard.policies.publish",
       "guard.settings.edit",
       "guard.spend.budgets.edit",
       "guard.activity.view_all",

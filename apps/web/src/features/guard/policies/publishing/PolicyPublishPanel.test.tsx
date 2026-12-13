@@ -1,0 +1,91 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { PolicyPublishState } from "@/lib/api/guard-policy-versions"
+
+const authFetch = vi.fn()
+vi.mock("@/hooks/useAuthFetch", () => ({ useAuthFetch: () => ({ authFetch }) }))
+
+import { PolicyPublishPanel } from "./PolicyPublishPanel"
+
+function respond(status: number, body: unknown) {
+  return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }))
+}
+
+const published = {
+  version: 3, source: "publish", based_on_version: 2, rolled_back_from: null, published_by: "user_1",
+  published_by_email: "sec@example.com", published_at: "2026-12-12T10:00:00Z", note: null,
+  content_hash: "a".repeat(64), diff_summary: { counts: { added: 1, removed: 0, changed: 0 } },
+}
+
+function state(over: Partial<PolicyPublishState> = {}): PolicyPublishState {
+  return {
+    mode: "reviewed", published: published as PolicyPublishState["published"], effective_policy_hash: "v3-abc",
+    draft_hash: "b".repeat(64), base_version: 3, draft_has_changes: true, stale_clients: 1,
+    clients: [{ client_key: "agent:1", client_kind: "hook", label: "dev laptop", policy_version: 2,
+      policy_hash: "v2-x", synced_at: "2026-12-12T09:00:00Z", status: "stale" }],
+    ...over,
+  }
+}
+
+const diff = {
+  mode: "reviewed", base_version: 3, draft_hash: "b".repeat(64), has_changes: true,
+  diff: { initial: false, added: [{ rule_id: "no-prod-deploy", personas: ["agent"], action: "block" }],
+    removed: [], changed: [], packs: [], counts: { added: 1, removed: 0, changed: 0 } },
+}
+
+describe("PolicyPublishPanel", () => {
+  beforeEach(() => { authFetch.mockReset() })
+
+  it("shows the effective version, the unpublished draft and stale clients", async () => {
+    authFetch.mockImplementation(() => respond(200, state()))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    expect(await screen.findByText("In effect: version 3")).toBeTruthy()
+    expect(screen.getByText("Draft not published")).toBeTruthy()
+    expect(screen.getByText("1 client out of date")).toBeTruthy()
+    fireEvent.click(screen.getByText("Clients"))
+    expect(screen.getByText("dev laptop")).toBeTruthy()
+    expect(screen.getByText("out of date")).toBeTruthy()
+  })
+
+  it("disables publish without the publish permission", async () => {
+    authFetch.mockImplementation(() => respond(200, state()))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish={false} refreshToken={0} />)
+    const button = await screen.findByRole("button", { name: "Review and publish" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(button.getAttribute("title")).toContain("guard.policies.publish")
+  })
+
+  it("explains direct mode before the first version", async () => {
+    authFetch.mockImplementation(() => respond(200, state({ mode: "direct", published: null, base_version: 0,
+      draft_has_changes: false, stale_clients: 0, clients: [] })))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    expect(await screen.findByText("Edits take effect immediately")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Publish first version" }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("shows a 403 without leaking state", async () => {
+    authFetch.mockImplementation(() => respond(403, { detail: "Permission denied: guard.policies.view" }))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    expect(await screen.findByText("You do not have access to policy version state.")).toBeTruthy()
+  })
+
+  it("reviews the diff, publishes with the reviewed hash and surfaces a stale-review conflict", async () => {
+    const posts: unknown[] = []
+    authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/publish-state")) return respond(200, state())
+      if (url.includes("/draft-diff")) return respond(200, diff)
+      if (url.includes("/policies/publish")) {
+        posts.push(JSON.parse(String(init?.body)))
+        return respond(409, { detail: { code: "draft_changed", message: "The draft changed after it was reviewed.", current_version: 3 } })
+      }
+      return respond(404, {})
+    })
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Review and publish" }))
+    expect(await screen.findByText("no-prod-deploy")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 4" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("draft changed"))
+    expect(posts).toEqual([{ base_version: 3, draft_hash: "b".repeat(64) }])
+    expect(screen.getByRole("button", { name: "Reload diff" })).toBeTruthy()
+  })
+})

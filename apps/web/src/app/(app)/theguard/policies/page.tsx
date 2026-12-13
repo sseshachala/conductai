@@ -12,6 +12,7 @@ import AppShell from "@/components/AppShell"
 import { GuardShell } from "@/components/guard/GuardShell"
 import { EnforcementCoverageMatrix } from "@/components/guard/EnforcementCoverageMatrix"
 import EnforcementPanel from "@/features/guard/policies/enforcement/Panel"
+import { PolicyPublishPanel } from "@/features/guard/policies/publishing/PolicyPublishPanel"
 import { ACTION_RESTRICTIVENESS, PACK_LABELS, PolicyExceptionModal, formatUpdatedAt, normalizePolicy } from "./_components/shared"
 import type { Gate, Policy, PolicyAction, PolicyExceptionRequest } from "./_components/shared"
 import { AddRuleModal } from "./_components/AddRuleModal"
@@ -403,6 +404,15 @@ function PoliciesContent() {
           <div style={{ borderRadius: 10, border: "1px solid var(--err-bd)", background: "var(--err-bg)", padding: "10px 16px", fontSize: 13, color: "var(--err)", marginBottom: 16 }}>
             {error}
           </div>
+        )}
+
+        {/* #2687: effective (published) vs saved (draft) policy, publish, history, stale clients */}
+        {!teamLoading && !teamError && (
+          <PolicyPublishPanel
+            workspaceId={teamId}
+            canPublish={!permissionsLoading && permissions.canPublishPolicies}
+            refreshToken={policies}
+          />
         )}
 
         {/* Guard not installed */}
