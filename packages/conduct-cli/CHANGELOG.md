@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+- `conduct guard approvals revoke <id> [--reason TEXT]` revokes a pending request, or an approved request that was not used yet (#2687). It explains each refusal: not found in this workspace, already used or decided (409), and missing approver rights (403, needs `platform.approvals.decide`, admin or security role). Without `--reason` it records "Revoked from the Conduct CLI".
+- `conduct guard approvals list` shows the lifecycle state (pending, approved, used, rejected, revoked, expired), the requester, the surface and when it expires, was used or was revoked (by whom and why). New `--status used|revoked|expired` filters and `--json`.
+
 ### Changed
 - Guard approvals are bound and single use (#2687). The pre-tool hook asks `POST /guard/approvals` to gate the exact call. It proceeds only when the server consumed an approval for the same actor, workspace, rule, action payload, policy version and surface. Polling uses the requester-scoped `POST /guard/approvals/{id}/redeem`, so developers no longer time out on a decider-only endpoint.
 - Surface-aware waits: Claude Code and Codex wait up to 240 s (or less if the server says so). `conduct guard setup` / `sync` now writes `"timeout": 300` on their PreToolUse hook entries, so the client never kills the hook mid-wait. Copilot CLI, Cursor and Windsurf never wait. They deny immediately with "APPROVAL PENDING", the request id, the approval link, the expiry and "retry". An identical retry after approval proceeds once.

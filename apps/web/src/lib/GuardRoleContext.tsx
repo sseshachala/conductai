@@ -18,6 +18,7 @@ export interface GuardPermissions {
   canViewAllSpend:    boolean
   canViewOwnSpend:    boolean
   canExportActivity:  boolean
+  canDecideApprovals: boolean
 }
 
 export const VIEWER_PERMISSIONS: GuardPermissions = {
@@ -28,6 +29,7 @@ export const VIEWER_PERMISSIONS: GuardPermissions = {
   canViewAllSpend:    false,
   canViewOwnSpend:    false,
   canExportActivity:  false,
+  canDecideApprovals: false,
 }
 
 export const ADMIN_PERMISSIONS: GuardPermissions = {
@@ -38,6 +40,7 @@ export const ADMIN_PERMISSIONS: GuardPermissions = {
   canViewAllSpend:    true,
   canViewOwnSpend:    true,
   canExportActivity:  true,
+  canDecideApprovals: true,
 }
 
 export function permissionsFromList(perms: string[]): GuardPermissions {
@@ -50,6 +53,7 @@ export function permissionsFromList(perms: string[]): GuardPermissions {
     canViewAllSpend:    has("guard.spend.view_all"),
     canViewOwnSpend:    has("guard.spend.view_own"),
     canExportActivity:  has("guard.activity.export"),
+    canDecideApprovals: has("platform.approvals.decide"),
   }
 }
 

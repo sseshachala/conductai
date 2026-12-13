@@ -15,7 +15,7 @@ from conduct_cli.guard_commands import instructions
 
 MODULES = (
     "shared", "policy", "hooks", "mcp", "instructions", "setup", "gateway",
-    "discovery", "watch", "reporting", "verification", "booster",
+    "discovery", "watch", "reporting", "verification", "booster", "approvals",
 )
 COMMANDS = (
     ("sync", "cmd_guard_sync"), ("status", "cmd_guard_status"),

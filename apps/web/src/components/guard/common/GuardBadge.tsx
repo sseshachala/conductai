@@ -37,9 +37,9 @@ function toneFor(kind: Kind, value: string): Tone {
   }
   if (kind === "status") {
     if (v === "open" || v === "pending") return "warn"
-    if (v === "triaging") return "info"
+    if (v === "triaging" || v === "used") return "info"
     if (v === "resolved" || v === "approved") return "ok"
-    if (v === "rejected") return "critical"
+    if (v === "rejected" || v === "revoked") return "critical"
     return "plain"
   }
   // source — all neutral by design; the color language is reserved for
