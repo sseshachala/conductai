@@ -7,6 +7,7 @@ dropped the tier field, so every hook — any tier — blocked every tool.
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,8 @@ from app.modules.guard.routers import policies_read
 SAMPLE = Path(__file__).resolve().parents[3] / "docs/guard/examples/tier3-no-shell.json"
 
 TIER3_ANY_TOOL = {"id": "t3", "match_tool": "*", "match_agent_risk_tier": "tier_3", "action": "block"}
+# The token belongs to the workspace being synced.
+_WS = str(uuid.UUID(int=0x5EED))
 PLAIN = {"id": "plain", "match_pattern": r"rm\s+-rf", "action": "block"}
 
 
@@ -76,7 +79,7 @@ def sync(monkeypatch):
     def call(tier):
         monkeypatch.setattr("app.core.auth.caller_risk_tier", lambda token, db: tier if token else None)
         out = policies_read.sync_policies(
-            workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="ws",
+            workspace_id=_WS, db=_DB(), _auth=_WS,
             authorization="Bearer cond_agt_test",
         )
         return {r.rule_id for r in out.rules}
@@ -103,7 +106,7 @@ def test_sync_carries_pack_except_paths(monkeypatch):
     monkeypatch.setattr(policies_read, "_audit_exception_transitions", lambda *a, **k: None)
     monkeypatch.setattr("app.core.auth.caller_risk_tier", lambda token, db: None)
     out = policies_read.sync_policies(
-        workspace_id="fd4b6608-f320-44b8-af22-fc579bd53600", db=_DB(), _auth="ws",
+        workspace_id=_WS, db=_DB(), _auth=_WS,
         authorization="Bearer cond_agt_test",
     )
     assert out.rules[0].except_paths == ["tests/fixtures/guard_packs"]
