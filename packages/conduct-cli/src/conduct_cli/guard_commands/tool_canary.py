@@ -88,7 +88,10 @@ def decision(tool, returncode, stdout):
         if result.get("permissionDecision") != "deny":
             return "allow"
         reason = str(result.get("permissionDecisionReason", ""))
-        return "block" if "blocked this tool call" in reason else "error"
+        # The wrapper forwards Guard's own "[ConductGuard] ..." deny text (#2687);
+        # older wrappers used a generic "blocked this tool call" reason.
+        from conduct_cli.hooks.deny_reason import PREFIX
+        return "block" if reason.startswith(PREFIX) or "blocked this tool call" in reason else "error"
     if tool == "cursor" and returncode in (0, 2):
         try:
             result = json.loads(stdout.strip().splitlines()[-1]) if stdout.strip() else {}
