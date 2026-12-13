@@ -196,6 +196,10 @@ def sync_policies(
         ],
     )
 
+    # #2687 slice 3: remember which effective policy this hook client was served.
+    from app.modules.guard.policy_sync_state import record_hook_sync
+    record_hook_sync(db, ws_uuid, token)
+
     # Sign the response if the workspace has a signing key.
     signing_key_row = db.get(WorkspaceSigningKey, ws_uuid)
     if signing_key_row and signing_key_row.key_bytes:

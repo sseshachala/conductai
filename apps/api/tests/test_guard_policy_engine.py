@@ -69,6 +69,13 @@ from app.modules.guard.policy_engine import (  # noqa: E402
 # Helpers
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _direct_mode():
+    """These tests exercise direct mode: no published policy version (#2687)."""
+    with patch("app.modules.guard.policy_versions.latest_version", return_value=None):
+        yield
+
+
 def _mock_db():
     """Return a fresh MagicMock that behaves like a SQLAlchemy Session."""
     return MagicMock()

@@ -23,6 +23,9 @@ from app.modules.guard.models.policy import (  # noqa: F401 — re-exports
     GuardVerifyRun, PolicyCertification, SkillPack, WorkspaceCustomRule, WorkspaceSigningKey,
     WorkspaceSkillPack,
 )
+from app.modules.guard.models.policy_versions import (  # noqa: F401 — re-exports
+    GuardPolicySyncState, GuardPolicyVersion,
+)
 from app.modules.guard.models.projection import (  # noqa: F401 — re-exports
     GuardApprovalRequest, GuardInbox, GuardProjectionIntent, GuardProjectionSummary,
 )
