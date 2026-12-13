@@ -33,8 +33,6 @@ ARGS = {"repo": "acme/api"}
 @pytest.fixture
 def wf(db_factory, monkeypatch):  # noqa: F811
     """Factory for (workspace, workflow, run) rows plus fixed rules and transport."""
-    from app.models.run import Run
-    from app.models.workflow import Workflow, WorkflowVersion
     from app.modules.guard.routers import mcp as guard_mcp
     from app.runtime.integrations import mcp_client
 
@@ -46,20 +44,20 @@ def wf(db_factory, monkeypatch):  # noqa: F811
     runs: list[uuid.UUID] = []
 
     def make(ws: str | None = None, triggered_by: str | None = "user_alice") -> SimpleNamespace:
+        # Raw SQL: some unit tests leak a MagicMock into sys.modules["app.models.run"].
         ws = ws or db_factory.workspace()
+        flow_id, version_id, run_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
         with db_factory() as db:
-            flow = Workflow(workspace_id=uuid.UUID(ws), name="approval-wf")
-            db.add(flow)
-            db.flush()
-            version = WorkflowVersion(workflow_id=flow.id, graph={})
-            db.add(version)
-            db.flush()
-            run = Run(workflow_version_id=version.id, workspace_id=uuid.UUID(ws),
-                      triggered_by=triggered_by, status="running", state={})
-            db.add(run)
+            db.execute(text("INSERT INTO workflows (id, workspace_id, name, default_mode, created_at, updated_at) "
+                            "VALUES (:id, :ws, 'approval-wf', 'dag', now(), now())"), {"id": flow_id, "ws": ws})
+            db.execute(text("INSERT INTO workflow_versions (id, workflow_id, graph, created_at) "
+                            "VALUES (:id, :wf, '{}'::jsonb, now())"), {"id": version_id, "wf": flow_id})
+            db.execute(text("INSERT INTO runs (id, workflow_version_id, workspace_id, triggered_by, status, state, "
+                            "created_at, attempt_count) VALUES (:id, :v, :ws, :t, 'running', '{}'::jsonb, now(), 0)"),
+                       {"id": run_id, "v": version_id, "ws": ws, "t": triggered_by})
             db.commit()
-            runs.append(run.id)
-            return SimpleNamespace(ws=ws, workflow_id=str(flow.id), run_id=str(run.id))
+        runs.append(run_id)
+        return SimpleNamespace(ws=ws, workflow_id=str(flow_id), run_id=str(run_id))
 
     make.calls, make.shell = calls, shell
     yield make

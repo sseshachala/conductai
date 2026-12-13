@@ -36,13 +36,12 @@ def runtime_actor(triggered_by: str | None, workflow_id: str | None) -> str | No
 def _triggered_by(db, run_id: str | None, workspace_id: _uuid.UUID) -> str | None:
     if not run_id:
         return None
-    from app.models.run import Run
+    from sqlalchemy import text
 
-    return (
-        db.query(Run.triggered_by)
-        .filter(Run.id == _uuid.UUID(str(run_id)), Run.workspace_id == workspace_id)
-        .scalar()
-    )
+    return db.execute(
+        text("SELECT triggered_by FROM runs WHERE id = :id AND workspace_id = :ws"),
+        {"id": _uuid.UUID(str(run_id)), "ws": workspace_id},
+    ).scalar()
 
 
 def gate_runtime_tool(
