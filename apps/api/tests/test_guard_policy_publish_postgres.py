@@ -423,11 +423,49 @@ def test_clients_show_the_owner_email_for_auto_identities(factory):
                                         policy_version=None, policy_hash="", synced_at=now))
         db.commit()
         try:
-            clients = {c["client_key"]: c for c in sync_state.publish_state(db, ws)["clients"]}
+            from app.core import auth_clerk
+            looked_up = []
+            def fake_provider(uid):
+                looked_up.append(uid)
+                return None
+            orig = auth_clerk.get_clerk_user_email
+            auth_clerk.get_clerk_user_email = fake_provider
+            try:
+                clients = {c["client_key"]: c for c in sync_state.publish_state(db, ws)["clients"]}
+            finally:
+                auth_clerk.get_clerk_user_email = orig
             assert clients[f"agent:{ident_id}"]["owner_email"] == email
             assert clients[f"agent:{nameless_id}"]["owner_email"] is None
+            assert looked_up == ["user_nobody"]  # only unresolved owners reach the provider
         finally:
             db.execute(text("DELETE FROM guard_policy_sync_state WHERE workspace_id = :ws"), {"ws": ws})
             db.execute(text("DELETE FROM agent_identities WHERE workspace_id = :ws"), {"ws": ws})
             db.execute(text("DELETE FROM users WHERE workspace_id = :ws"), {"ws": ws})
+            db.commit()
+
+
+def test_auto_identity_without_owner_resolves_through_the_sign_in_provider(factory, monkeypatch):
+    from app.core import auth_clerk
+    ws = factory.workspace()
+    owner = "user_" + uuid.uuid4().hex[:16]
+    iid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    seen = []
+    monkeypatch.setattr(auth_clerk, "get_clerk_user_email",
+                        lambda uid: (seen.append(uid), "dev@example.com")[1] if uid == owner else None)
+    with factory() as db:
+        # Like production: no owner_user_id / created_by on the identity, only the auto name.
+        db.execute(text("INSERT INTO agent_identities (id, workspace_id, name, provider, token_prefix, "
+                        "token_encrypted, created_at) VALUES (:id, :ws, :n, 'conduct', 'cond_agt_', 'x', :now)"),
+                   {"id": iid, "ws": ws, "n": f"{owner} (auto)", "now": now})
+        db.add(GuardPolicySyncState(id=uuid.uuid4(), workspace_id=ws, client_key=f"agent:{iid}",
+                                    client_kind="hook", label=f"{owner} (auto)", agent_identity_id=iid,
+                                    policy_version=None, policy_hash="", synced_at=now))
+        db.commit()
+        try:
+            client = sync_state.publish_state(db, ws)["clients"][0]
+            assert client["owner_email"] == "dev@example.com" and seen == [owner]
+        finally:
+            db.execute(text("DELETE FROM guard_policy_sync_state WHERE workspace_id = :ws"), {"ws": ws})
+            db.execute(text("DELETE FROM agent_identities WHERE workspace_id = :ws"), {"ws": ws})
             db.commit()

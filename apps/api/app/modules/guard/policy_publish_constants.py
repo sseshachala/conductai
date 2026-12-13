@@ -1,6 +1,8 @@
 """Constants for reviewed Guard policy publishing (#2687 slice 3)."""
 from __future__ import annotations
 
+import re
+
 PUBLISH_PERMISSION = "guard.policies.publish"
 
 # Workspace modes. ``direct``: no published version yet, edits apply at once.
@@ -48,3 +50,9 @@ AUDIT_RULE_ID = "policy-version"
 # Machine credentials may never publish: an agent must not approve its own
 # policy change. These prefixes identify workspace/agent tokens.
 MACHINE_TOKEN_PREFIXES = ("cond_agt_", "cond_api_")
+
+
+# Auto-provisioned agent identities are named "<sign-in user id> (auto)".
+AUTO_IDENTITY_LABEL = re.compile(r"^(user_[A-Za-z0-9]+) \(auto\)$")
+# Sign-in provider lookups per policies-page load (results are cached per process).
+OWNER_PROVIDER_LOOKUPS_MAX = 20

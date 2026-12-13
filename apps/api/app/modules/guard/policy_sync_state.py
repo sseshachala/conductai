@@ -111,7 +111,7 @@ def publish_state(db: Session, workspace_id: uuid.UUID) -> dict[str, Any]:
         .populate_existing()
         .all()
     )
-    owners = _owner_emails(db, workspace_id, [r.agent_identity_id for r in rows if r.agent_identity_id])
+    owners = _owner_emails(db, workspace_id, rows)
     clients = [
         {
             "client_key": r.client_key,
@@ -137,19 +137,24 @@ def publish_state(db: Session, workspace_id: uuid.UUID) -> dict[str, Any]:
     }
 
 
-def _owner_emails(db: Session, workspace_id: uuid.UUID, identity_ids: list[str]) -> dict[str, str]:
-    """Email of the person each agent identity belongs to, for display.
+def _owner_emails(db: Session, workspace_id: uuid.UUID, rows: list[GuardPolicySyncState]) -> dict[str, str]:
+    """Email of the person each client's agent identity belongs to, for display.
 
-    Auto-provisioned identities are named after the sign-in user id, which
-    means nothing to an admin. Resolve the owner (``owner_user_id``, else
-    ``created_by_clerk_user_id``) to the workspace member's email, falling
-    back to the email recorded on that user's Guard sessions."""
-    if not identity_ids:
+    Auto-provisioned identities are named ``<sign-in user id> (auto)``, which
+    means nothing to an admin. The owner is the identity's ``owner_user_id``,
+    else ``created_by_clerk_user_id``, else the user id in that auto name. It
+    resolves to the workspace user's email, else the email on that user's
+    Guard sessions, else the sign-in provider (cached per process)."""
+    ids = list({str(r.agent_identity_id) for r in rows if r.agent_identity_id})
+    if not ids:
         return {}
+    owner_by_id: dict[str, str] = {}
+    emails: dict[str, str] = {}
     try:
-        rows = db.execute(
+        found = db.execute(
             text("""
                 SELECT ai.id AS identity_id,
+                       COALESCE(ai.owner_user_id, ai.created_by_clerk_user_id) AS owner,
                        COALESCE(
                          (SELECT u.email FROM users u
                            WHERE u.clerk_id = COALESCE(ai.owner_user_id, ai.created_by_clerk_user_id)
@@ -163,14 +168,33 @@ def _owner_emails(db: Session, workspace_id: uuid.UUID, identity_ids: list[str])
                   FROM agent_identities ai
                  WHERE ai.workspace_id = :ws AND ai.id = ANY(:ids)
             """),
-            {"ws": workspace_id, "ids": list({str(i) for i in identity_ids})},
+            {"ws": workspace_id, "ids": ids},
         ).fetchall()
+        for r in found:
+            if r.owner:
+                owner_by_id[str(r.identity_id)] = r.owner
+            if r.email:
+                emails[str(r.identity_id)] = r.email
     except Exception as exc:  # noqa: BLE001 — display only; never fail the page
         db.rollback()
         log.warning("guard.policy.client_owner_lookup_failed", workspace_id=str(workspace_id),
                     error=type(exc).__name__)
-        return {}
-    return {str(r.identity_id): r.email for r in rows if r.email}
+    for r in rows:
+        iid = str(r.agent_identity_id) if r.agent_identity_id else None
+        if iid and iid not in owner_by_id and r.label:
+            m = C.AUTO_IDENTITY_LABEL.match(r.label)
+            if m:
+                owner_by_id[iid] = m.group(1)
+    from app.core.auth_clerk import get_clerk_user_email
+    lookups = 0
+    for iid, owner in owner_by_id.items():
+        if iid in emails or lookups >= C.OWNER_PROVIDER_LOOKUPS_MAX:
+            continue
+        lookups += 1
+        email = get_clerk_user_email(owner)
+        if email:
+            emails[iid] = email
+    return emails
 
 
 version_out = _version_out
