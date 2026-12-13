@@ -68,6 +68,12 @@ def owned_hook(entry, tool):
     return len(argv) in {2, 3} and argv[1] in scripts and (len(argv) == 2 or argv[2] == "post")
 
 
+def hook_config_path(tool):
+    """The file that holds this client's hook entries."""
+    return ADAPTERS[tool].root() / ("settings.json" if tool == "claude-code" else
+                                    "hooks/conduct-guard.json" if tool == "copilot-cli" else "hooks.json")
+
+
 def configure_hooks(tool, python, hook_path=None, remove=False):
     adapter = ADAPTERS[tool]
     if adapter.hooks is None or not adapter.root().is_dir():
@@ -75,8 +81,7 @@ def configure_hooks(tool, python, hook_path=None, remove=False):
     if tool in {"cursor", "windsurf"}:
         from .editor_setup import configure
         return configure(tool, python, remove=remove)
-    path = adapter.root() / ("settings.json" if tool == "claude-code" else
-                              "hooks/conduct-guard.json" if tool == "copilot-cli" else "hooks.json")
+    path = hook_config_path(tool)
     if remove and not path.exists():
         return False
     with edit_document(path) as document:

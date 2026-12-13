@@ -8,6 +8,10 @@ Deciding and revoking stay behind ``platform.approvals.decide``.
 
 POST /guard/approvals              — gate an action: consume / wait / deny / create
 POST /guard/approvals/{id}/redeem  — re-check one known request while waiting
+
+Pre-0.20 hooks (raw surface ``claude_code_hook``) polled the decider-only
+``GET /guard/approvals/{id}`` and never consumed an approval. Their requests
+are refused with a terminal ``rejected`` row (``approval_legacy``).
 """
 from __future__ import annotations
 
@@ -25,6 +29,7 @@ from app.core.auth import _bearer, get_clerk_user_email, get_user_id, get_worksp
 from app.core.database import get_db
 from app.modules.guard import approval_binding as binding
 from app.modules.guard import approval_constants as C
+from app.modules.guard import approval_legacy as legacy
 from app.modules.guard.approval import approval_url
 from app.modules.guard.models import GuardApprovalRequest
 
@@ -121,6 +126,14 @@ def create_approval(
         "approval_type": body.approval_type,
         "approval_timeout_sec": body.approval_timeout_sec,
     }
+    if legacy.is_legacy_client(body.surface):
+        gate = legacy.refuse(
+            db, workspace_id=workspace_id, actor=_actor(user_id, credentials), rule=rule,
+            tool_name=body.tool_name, tool_input=body.tool_input,
+            requester_email=get_clerk_user_email(user_id) if user_id else None,
+            requester_user_id=user_id, session_id=body.session_id,
+        )
+        return _gate_out(gate, C.LEGACY_SURFACE_LABEL)
     gate = binding.gate(
         db,
         workspace_id=workspace_id,

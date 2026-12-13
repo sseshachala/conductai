@@ -15,6 +15,8 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    # GUARD_DIR is resolved at import time; without this, switch rewrote the real ~/.conduct/hook.py.
+    monkeypatch.setattr(_guard_shared, "GUARD_DIR", tmp_path / ".conduct")
 
 
 # ---------------------------------------------------------------------------

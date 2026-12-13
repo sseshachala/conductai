@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Fixed
+- Hooks no longer run an older conduct-cli than the one you upgraded (#2687). Hook commands used to name the newest `python3.x` on PATH. If `pip install --upgrade conduct-cli` upgraded a different interpreter, the hook kept importing the old code. Before 0.20 that code honored an approval without consuming it. Hook commands now use the interpreter that runs `conduct`.
+- `conduct guard setup` and `conduct guard sync` check every interpreter named in Conduct-owned hook entries for Claude Code, Codex, Copilot CLI, Cursor and Windsurf. Each check runs `<interpreter> -c` with a 5 s timeout and no shell. The commands move those entries to the CLI's interpreter and print each move, for example `Claude Code hook runtime: /opt/homebrew/bin/python3.11 (conduct-cli 0.14.19) -> /usr/bin/python3 (conduct-cli <new>)`. Other entries and settings are kept.
+- `conduct guard status` prints `Hook runtime: MISMATCH ...` with the fix (`conduct guard sync`, or the exact `pip install` command for that interpreter).
+- `~/.conduct/hook.py` records the conduct-cli version that wrote it. When the runtime that imports it is older, it prints `[ConductGuard] hook runtime is conduct-cli X but setup wrote Y; run: conduct guard sync` to stderr. If conduct-cli is missing there, it says so. Neither message blocks the tool call by itself.
+
+### Server
+- The API refuses the pre-0.20 approval flow (raw surface `claude_code_hook`). Old clients read the request as rejected and block the tool call. Upgrade and run `conduct guard sync`.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

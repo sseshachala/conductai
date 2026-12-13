@@ -1,0 +1,34 @@
+"""Hook runtime version-skew detection (#2687).
+
+AI clients run Conduct hooks with the interpreter written into their hook
+command. If ``pip install --upgrade conduct-cli`` upgrades another
+interpreter, the hook keeps importing the old conduct-cli. These constants
+drive the check in ``guard_commands/hook_runtime.py`` and the warning in the
+``~/.conduct/hook.py`` launcher.
+"""
+from __future__ import annotations
+
+DIST_NAME = "conduct-cli"
+
+# Read the installed conduct-cli version of another interpreter. Passed as one
+# ``-c`` argument in an argv list (never through a shell). One line, so batch
+# shims on Windows pass it intact. Exits non-zero when conduct-cli is missing.
+PROBE_SCRIPT = f"import importlib.metadata as m; print(m.version({DIST_NAME!r}))"
+PROBE_TIMEOUT_SEC = 5
+# Longest version string accepted from a probe; anything else is ignored.
+PROBE_MAX_CHARS = 64
+
+FIX_COMMAND = "conduct guard sync"
+
+# Labels shown to people.
+TOOL_LABELS = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "copilot-cli": "Copilot CLI",
+    "cursor": "Cursor",
+    "windsurf": "Windsurf",
+}
+NOT_INSTALLED = "not installed"
+
+# Placeholder in the hook.py template, replaced with the writer's version.
+WRITER_VERSION_PLACEHOLDER = "__CONDUCT_WRITER_VERSION__"

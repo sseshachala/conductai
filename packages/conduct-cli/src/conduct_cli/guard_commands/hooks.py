@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 
+from conduct_cli import hook_runtime_constants as _C
 from . import shared as _guard_shared
 
 
@@ -11,6 +12,27 @@ _THIN_LAUNCHERS = {
     "pretooluse": (
         "#!/usr/bin/env python3\n"
         "import sys\n"
+        f"_WRITER = '{_C.WRITER_VERSION_PLACEHOLDER}'\n"
+        "def _vt(text):\n"
+        "    out = []\n"
+        "    for part in text.split('.')[:3]:\n"
+        "        digits = ''\n"
+        "        for ch in part:\n"
+        "            if not ch.isdigit(): break\n"
+        "            digits += ch\n"
+        "        out.append(int(digits or 0))\n"
+        "    return tuple(out)\n"
+        "def _skew():\n"
+        "    # #2687: an interpreter left on an older conduct-cli runs old hook code.\n"
+        "    try:\n"
+        "        if not _WRITER[:1].isdigit(): return\n"
+        "        from importlib.metadata import version\n"
+        f"        have = version('{_C.DIST_NAME}')\n"
+        "        if _vt(have) < _vt(_WRITER):\n"
+        "            sys.stderr.write('[ConductGuard] hook runtime is conduct-cli %s but setup wrote %s; '\n"
+        f"                             'run: {_C.FIX_COMMAND}\\n' % (have, _WRITER))\n"
+        "    except Exception:\n"
+        "        pass\n"
         "_cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
         "if _cmd == 'post':\n"
         "    try:\n        from conduct_cli.hooks.posttooluse import main; main()\n"
@@ -19,7 +41,13 @@ _THIN_LAUNCHERS = {
         "    try:\n        from conduct_cli.hooks.base import run_drain_daemon; run_drain_daemon()\n"
         "    except (ImportError, ModuleNotFoundError): sys.exit(0)\n"
         "else:\n"
-        "    try:\n        from conduct_cli.hooks.pretooluse import main; main()\n"
+        "    _skew()\n"
+        "    try:\n        from conduct_cli.hooks.pretooluse import main\n"
+        "    except (ImportError, ModuleNotFoundError):\n"
+        f"        sys.stderr.write('[ConductGuard] conduct-cli is not installed for %s; run: {_C.FIX_COMMAND}\\n'\n"
+        "                         % sys.executable)\n"
+        "        sys.exit(0)\n"
+        "    try:\n        main()\n"
         "    except (ImportError, ModuleNotFoundError): sys.exit(0)\n"
     ),
     "posttooluse": (
@@ -54,9 +82,14 @@ def _is_thin_launcher(path: Path) -> bool:
 
 
 def _best_python() -> str:
-    """Return the best available Python 3 interpreter path.
-    Prefers 3.11+ (Homebrew) over Apple's system Python 3.9 which has
-    restrictions that cause the hook to fail silently."""
+    """Interpreter written into hook commands.
+
+    The interpreter running this CLI, because it is the one that has this
+    conduct-cli installed. Picking the newest interpreter on PATH (the old
+    behavior) left hooks on whatever conduct-cli that interpreter had (#2687).
+    The PATH scan is only a fallback for embedded runtimes without one."""
+    if sys.executable:
+        return sys.executable
     import shutil
     for candidate in ("python3.13", "python3.12", "python3.11", "python3.10"):
         found = shutil.which(candidate)
@@ -83,7 +116,8 @@ def _write_hook(path: Path) -> None:
         backup = path.read_text()
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    content = _THIN_LAUNCHERS["pretooluse"]
+    from .hook_runtime import running_version
+    content = _THIN_LAUNCHERS["pretooluse"].replace(_C.WRITER_VERSION_PLACEHOLDER, running_version())
 
     path.write_text(content)
     path.chmod(0o755)
@@ -108,6 +142,7 @@ def _write_session_hook(path: Path, launcher_key: str) -> None:
 def _install_session_hooks() -> None:
     from conduct_cli.tool_adapters import ADAPTERS
     from conduct_cli.tool_config import edit_document
+    from .hook_runtime import runs_script
     from .tool_lifecycle import disabled, _command
     if disabled("claude-code"):
         return
@@ -132,8 +167,11 @@ def _install_session_hooks() -> None:
                        or any(not isinstance(entry, dict) for entry in group.get("hooks", []))
                        for group in entries):
                     raise ValueError("Invalid hook commands")
-                command = _command([python, str(_guard_shared.GUARD_DIR / filename)])
-                if not any(command == entry.get("command") for group in entries for entry in group.get("hooks", [])):
+                script = str(_guard_shared.GUARD_DIR / filename)
+                command = _command([python, script])
+                # Same script under another interpreter counts as installed;
+                # hook_runtime.reconcile moves it to this interpreter.
+                if not any(runs_script(entry, script) for group in entries for entry in group.get("hooks", [])):
                     entries.append({"hooks": [{"type": "command", "command": command}]})
     except (OSError, ValueError, TimeoutError):
         print("Claude Code session hook configuration is invalid or unavailable; left unchanged.")

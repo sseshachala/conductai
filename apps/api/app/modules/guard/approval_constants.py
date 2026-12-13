@@ -70,3 +70,20 @@ STATE_EXPIRED = "expired"
 # Characters of a machine-credential fingerprint shown to approvers. The
 # stored fingerprint is already a one-way hash; this only shortens it.
 ACTOR_FINGERPRINT_DISPLAY_CHARS = 12
+
+# Pre-0.20 CLI hooks (conduct-cli 0.11 - 0.19) sent this exact raw surface on
+# ``POST /guard/approvals`` and then polled ``GET /guard/approvals/{id}`` for
+# ``status == "approved"``. That flow never consumes an approval, so the
+# server refuses it: the request is stored as a terminal ``rejected`` row that
+# an old client reads as "approval rejected - tool call blocked". New clients
+# send a normalized label (``claude-code``, ``cursor``, ...) and are not affected.
+LEGACY_CLIENT_SURFACES = frozenset({"claude_code_hook"})
+# Stored surface for refused legacy requests. Refused rows carry no action
+# hash, so the gate can never match, reuse or consume them.
+LEGACY_SURFACE_LABEL = "legacy-cli"
+MIN_APPROVAL_CLIENT_VERSION = "0.20.0"
+LEGACY_CLIENT_REASON = (
+    f"conduct-cli older than {MIN_APPROVAL_CLIENT_VERSION} cannot use single-use approvals. "
+    f"Upgrade conduct-cli to >={MIN_APPROVAL_CLIENT_VERSION} in the interpreter your hook uses, "
+    "then run: conduct guard sync"
+)
