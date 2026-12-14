@@ -329,7 +329,9 @@ def _build_stream_tool_policy_check(
                     agent_identity_id=agent_identity_id,
                     provider=provider,
                     model=model,
-                    body=body,
+                    # Response gate reads the model's reply from ``body``,
+                    # same as the non-streaming gate (gateway_helpers).
+                    body=synthetic_response_body,
                     input_tokens=_estimate_tokens(body).input_tokens,
                     db=_db_local,
                     gate="response",
@@ -338,7 +340,6 @@ def _build_stream_tool_policy_check(
                     tool_names_offered=_tool_names_offered_snapshot,
                     tool_names_generated=gen_names,
                     tool_names_supplied=_tool_names_supplied_snapshot,
-                    response_body=synthetic_response_body,
                 )
                 pd = _eval_composed(_ctx)
             finally:
