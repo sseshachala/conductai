@@ -6,11 +6,10 @@
 import { useCallback, useEffect, useState } from "react"
 import { useAuthFetch } from "@/hooks/useAuthFetch"
 import { PolicyVersionError, policyVersions } from "@/lib/api/guard-policy-versions"
-import type { PolicyClientSync, PolicyPublishState } from "@/lib/api/guard-policy-versions"
+import type { PolicyClientSync, PolicyDiff, PolicyPublishState } from "@/lib/api/guard-policy-versions"
+import { DirectModeBanner, PolicyStages } from "./PolicyStages"
 import { PublishReviewModal } from "./PublishReviewModal"
 import { VersionHistory } from "./VersionHistory"
-
-const PUBLISH_DENIED_HINT = "Publishing needs the guard.policies.publish permission (admin or security)."
 
 function StatusPill({ tone, children }: { tone: "ok" | "warn" | "muted"; children: React.ReactNode }) {
   const colors = {
@@ -84,13 +83,22 @@ export function PolicyPublishPanel({
   const [panel, setPanel] = useState<"none" | "history" | "clients">("none")
   const [historyToken, setHistoryToken] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
+  const [draftDiff, setDraftDiff] = useState<PolicyDiff | null>(null)
 
   const load = useCallback(async () => {
     if (!workspaceId) return
     setLoading(true)
     setError(null)
     try {
-      setState(await policyVersions.state(authFetch, workspaceId))
+      const next = await policyVersions.state(authFetch, workspaceId)
+      setState(next)
+      setDraftDiff(null)
+      if (next.mode === "reviewed" && next.draft_has_changes) {
+        // Summary counts for the Draft stage; the review modal reloads it.
+        policyVersions.draftDiff(authFetch, workspaceId)
+          .then((d) => setDraftDiff(d?.diff?.counts ? d.diff : null))
+          .catch(() => setDraftDiff(null))
+      }
     } catch (e) {
       const status = e instanceof PolicyVersionError ? e.status : 0
       setError({ status, message: e instanceof Error ? e.message : "Could not load policy version state." })
@@ -126,52 +134,15 @@ export function PolicyPublishPanel({
   if (!state) return null
 
   const reviewed = state.mode === "reviewed"
-  const publishLabel = reviewed ? "Review and publish" : "Publish first version"
-  const publishDisabled = !canPublish || (reviewed && !state.draft_has_changes)
-  const publishTitle = !canPublish ? PUBLISH_DENIED_HINT
-    : publishDisabled ? "The saved policy already matches the published version." : undefined
+  const toggle = (p: "history" | "clients") => setPanel(panel === p ? "none" : p)
+  const review = () => { setNotice(null); setReviewing(true) }
 
   return (
     <div className="card" style={box} data-testid="policy-publish-panel">
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <strong style={{ fontSize: 13 }}>
-          {reviewed ? `In effect: version ${state.published?.version}` : "Edits take effect immediately"}
-        </strong>
-        {reviewed && (state.draft_has_changes
-          ? <StatusPill tone="warn">Draft not published</StatusPill>
-          : <StatusPill tone="ok">Saved policy is in effect</StatusPill>)}
-        {!reviewed && <StatusPill tone="muted">No reviewed versions</StatusPill>}
-        {state.stale_clients > 0 && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel(panel === "clients" ? "none" : "clients")}>
-            <StatusPill tone="warn">{state.stale_clients} client{state.stale_clients === 1 ? "" : "s"} out of date</StatusPill>
-          </button>
-        )}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel(panel === "clients" ? "none" : "clients")}>
-            Clients
-          </button>
-          {reviewed && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel(panel === "history" ? "none" : "history")}>
-              History
-            </button>
-          )}
-          <button type="button" className="btn btn-primary btn-sm" disabled={publishDisabled} title={publishTitle}
-            style={publishDisabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
-            onClick={() => { setNotice(null); setReviewing(true) }}>
-            {publishLabel}
-          </button>
-        </span>
-      </div>
-
-      <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "6px 0 0" }}>
-        {reviewed
-          ? <>Published {state.published ? new Date(state.published.published_at).toLocaleString() : ""} by{" "}
-              {state.published?.published_by_email ?? state.published?.published_by}. Rule edits below are saved as a draft
-              and are not enforced until someone publishes them.
-              {!state.draft_has_changes && canPublish && <> Nothing to publish yet: edit a rule below to start a draft.</>}</>
-          : <>Publish a version to require a reviewed, permission-checked publish for every later change.</>}
-        {!canPublish && <> {PUBLISH_DENIED_HINT}</>}
-      </p>
+      {reviewed
+        ? <PolicyStages state={state} diff={draftDiff} canPublish={canPublish} onReview={review}
+            onShowClients={() => toggle("clients")} onShowHistory={() => toggle("history")} />
+        : <DirectModeBanner canPublish={canPublish} onEnable={review} />}
 
       {notice && <p role="status" style={{ fontSize: 12.5, color: "var(--success, #15803d)", margin: "8px 0 0" }}>{notice}</p>}
 
