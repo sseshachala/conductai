@@ -36,13 +36,14 @@ const diff = {
 describe("PolicyPublishPanel", () => {
   beforeEach(() => { authFetch.mockReset() })
 
-  it("shows the effective version, the unpublished draft and stale clients", async () => {
-    authFetch.mockImplementation(() => respond(200, state()))
+  it("shows draft, review and live stages with the pending changes and stale clients", async () => {
+    authFetch.mockImplementation((url: string) => respond(200, url.includes("/draft-diff") ? diff : state()))
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
-    expect(await screen.findByText("In effect: version 3")).toBeTruthy()
-    expect(screen.getByText("Draft not published")).toBeTruthy()
-    expect(screen.getByText("1 client out of date")).toBeTruthy()
-    fireEvent.click(screen.getByText("Clients"))
+    expect(await screen.findByText("Version 3")).toBeTruthy()
+    expect(await screen.findByText("1 change")).toBeTruthy()
+    expect(screen.getByText(/1 added · 0 removed · 0 changed/)).toBeTruthy()
+    expect(screen.getByText(/Clients still enforce version 3/)).toBeTruthy()
+    fireEvent.click(screen.getByText("1 of 1 client out of date"))
     expect(screen.getByText("dev laptop")).toBeTruthy()
     expect(screen.getByText("out of date")).toBeTruthy()
   })
@@ -56,7 +57,7 @@ describe("PolicyPublishPanel", () => {
         policy_version: 2, policy_hash: "v2-x", synced_at: "2026-12-12T09:00:00Z", status: "current" },
     ] })))
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
-    fireEvent.click(await screen.findByText("Clients"))
+    fireEvent.click(await screen.findByText("1 of 2 clients out of date"))
     expect(screen.getByText("dev@example.com")).toBeTruthy()
     expect(screen.getByText("Unknown member")).toBeTruthy()
     expect(screen.queryByText(autoLabel)).toBeNull()
@@ -67,7 +68,8 @@ describe("PolicyPublishPanel", () => {
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
     const button = await screen.findByRole("button", { name: "Review and publish" })
     expect((button as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Nothing to publish yet/)).toBeTruthy()
+    expect(screen.getByText("No changes")).toBeTruthy()
+    expect(screen.queryByText(/Clients still enforce/)).toBeNull()
   })
 
   it("disables publish without the publish permission", async () => {
@@ -82,8 +84,8 @@ describe("PolicyPublishPanel", () => {
     authFetch.mockImplementation(() => respond(200, state({ mode: "direct", published: null, base_version: 0,
       draft_has_changes: false, stale_clients: 0, clients: [] })))
     render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
-    expect(await screen.findByText("Edits take effect immediately")).toBeTruthy()
-    expect((screen.getByRole("button", { name: "Publish first version" }) as HTMLButtonElement).disabled).toBe(false)
+    expect(await screen.findByText("Live editing")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Turn on review" }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it("shows a 403 without leaking state", async () => {
