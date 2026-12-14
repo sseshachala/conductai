@@ -3,7 +3,7 @@
   "private": true,
   "workspaces": ["apps/web"],
   "devDependencies": {
-    "@clerk/shared": "^4.48.0",
+    "@clerk/shared": "^4.53.1",
     "turbo": "^2.11.13"
   },
   "overrides": {
