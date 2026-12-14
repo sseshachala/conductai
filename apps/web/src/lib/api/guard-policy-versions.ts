@@ -68,6 +68,12 @@ export interface PolicyDraftDiff {
   diff: PolicyDiff
 }
 
+export interface PolicyDiscardResult {
+  discarded: { added: number; removed: number; changed: number }
+  matches_published: boolean
+  remaining_changes: number
+}
+
 export interface PolicyPublishResult {
   version: PolicyVersion
   effective_policy_hash: string
@@ -123,6 +129,8 @@ export const policyVersions = {
     call<PolicyVersion[]>(f, `${base()}/policies/versions?${q(workspaceId)}&limit=${limit}`),
   publish: (f: AuthFetch, workspaceId: string, body: { base_version: number; draft_hash: string; note?: string }) =>
     call<PolicyPublishResult>(f, `${base()}/policies/publish?${q(workspaceId)}`, postJson(body)),
+  discardDraft: (f: AuthFetch, workspaceId: string, body: { base_version: number; draft_hash: string }) =>
+    call<PolicyDiscardResult>(f, `${base()}/policies/draft/discard?${q(workspaceId)}`, postJson(body)),
   rollback: (f: AuthFetch, workspaceId: string, version: number, body: { base_version: number; note?: string }) =>
     call<PolicyPublishResult>(f, `${base()}/policies/versions/${version}/rollback?${q(workspaceId)}`, postJson(body)),
 }

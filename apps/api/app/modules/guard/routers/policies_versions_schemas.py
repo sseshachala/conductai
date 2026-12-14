@@ -70,3 +70,14 @@ class DraftDiffOut(BaseModel):
 class PublishOut(BaseModel):
     version: VersionOut
     effective_policy_hash: str
+
+
+class DiscardDraftIn(BaseModel):
+    base_version: int
+    draft_hash: str
+
+
+class DiscardDraftOut(BaseModel):
+    discarded: dict[str, int]
+    matches_published: bool
+    remaining_changes: int

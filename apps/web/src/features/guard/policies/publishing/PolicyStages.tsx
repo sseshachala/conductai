@@ -2,6 +2,7 @@
 
 // Draft → Review → Live strip for reviewed Guard policies (#2687).
 // One glance answers: what is enforced now, what is waiting, what to do next.
+import { useState } from "react"
 import type { PolicyDiff, PolicyPublishState } from "@/lib/api/guard-policy-versions"
 
 export const PUBLISH_DENIED_HINT = "Publishing needs the guard.policies.publish permission (admin or security)."
@@ -66,20 +67,50 @@ export function DirectModeBanner({ canPublish, onEnable }: { canPublish: boolean
   )
 }
 
-export function PolicyStages({ state, diff, canPublish, onReview, onShowClients, onShowHistory }: {
+function Confirm({ text, action, busy, onYes, onNo }: {
+  text: string; action: string; busy: boolean; onYes: () => void; onNo: () => void
+}) {
+  return (
+    <div role="group" aria-label={action} style={{ marginTop: 8, fontSize: 12.5 }}>
+      <div>{text}</div>
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onYes}>
+          {busy ? "Working…" : action}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onNo}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
+export function PolicyStages({
+  state, diff, canPublish, canEdit, onReview, onShowClients, onShowHistory, onDiscard, onUndo,
+}: {
   state: PolicyPublishState
   diff: PolicyDiff | null
   canPublish: boolean
+  canEdit: boolean
   onReview: () => void
   onShowClients: () => void
   onShowHistory: () => void
+  /** Reset the draft to the live version. Resolves when done. */
+  onDiscard: () => Promise<void>
+  /** Roll back to the version before the live one. Resolves when done. */
+  onUndo: () => Promise<void>
 }) {
+  const [confirming, setConfirming] = useState<"discard" | "undo" | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function run(fn: () => Promise<void>) {
+    setBusy(true)
+    try { await fn() } finally { setBusy(false); setConfirming(null) }
+  }
   const live = state.published
   const pending = state.draft_has_changes
   const count = changeCount(diff)
   const reviewDisabled = !canPublish || !pending
   const clients = state.clients.length
   const stale = state.stale_clients
+  const canUndo = canPublish && !!live && live.version > 1
 
   return (
     <div>
@@ -93,6 +124,17 @@ export function PolicyStages({ state, diff, canPublish, onReview, onShowClients,
                   {diff.counts.added} added · {diff.counts.removed} removed · {diff.counts.changed} changed
                   {diff.packs.length > 0 && <> · {plural(diff.packs.length, "pack")}</>}
                 </div>
+              )}
+              {canEdit && confirming !== "discard" && (
+                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, marginTop: 4 }}
+                  onClick={() => setConfirming("discard")}>
+                  Discard draft
+                </button>
+              )}
+              {confirming === "discard" && (
+                <Confirm action="Discard changes" busy={busy} onNo={() => setConfirming(null)}
+                  onYes={() => void run(onDiscard)}
+                  text={`Throw away ${count ? plural(count, "change") : "these changes"} and go back to version ${live?.version}? Clients are not affected.`} />
               )}
             </>
           ) : (
@@ -132,7 +174,18 @@ export function PolicyStages({ state, diff, canPublish, onReview, onShowClients,
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0 }} onClick={onShowHistory}>
               History
             </button>
+            {canUndo && confirming !== "undo" && (
+              <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0 }}
+                onClick={() => setConfirming("undo")}>
+                Undo last publish
+              </button>
+            )}
           </div>
+          {confirming === "undo" && live && (
+            <Confirm action={`Go back to version ${live.version - 1}`} busy={busy} onNo={() => setConfirming(null)}
+              onYes={() => void run(onUndo)}
+              text={`Publish a copy of version ${live.version - 1} as version ${live.version + 1}? Clients switch on their next sync. Version ${live.version} stays in history.`} />
+          )}
         </Stage>
       </div>
       {pending && (
