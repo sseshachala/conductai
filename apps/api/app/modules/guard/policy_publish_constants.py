@@ -41,10 +41,12 @@ CONFLICT_STALE_BASE = "stale_base_version"
 CONFLICT_DRAFT_CHANGED = "draft_changed"
 CONFLICT_NO_CHANGES = "no_changes"
 CONFLICT_CONCURRENT = "concurrent_publish"
+CONFLICT_NO_VERSION = "no_published_version"
 
 # Audit events (guard_audit_events.tool_call).
 AUDIT_PUBLISHED = "policy_version_published"
 AUDIT_ROLLED_BACK = "policy_version_rolled_back"
+AUDIT_DRAFT_DISCARDED = "policy_draft_discarded"
 AUDIT_RULE_ID = "policy-version"
 
 # Machine credentials may never publish: an agent must not approve its own

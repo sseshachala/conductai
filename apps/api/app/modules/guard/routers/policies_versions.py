@@ -6,6 +6,7 @@ GET  /guard/policies/versions                   — version history (newest firs
 GET  /guard/policies/versions/{version}         — one version with its effective rules
 POST /guard/policies/publish                    — publish the reviewed draft as version N+1
 POST /guard/policies/versions/{version}/rollback — publish a copy of an older version as N+1
+POST /guard/policies/draft/discard              — reset the saved draft to the published version
 
 Reads need ``guard.policies.view``. Publish and rollback need
 ``guard.policies.publish`` *and* a signed-in person: agent and machine tokens
@@ -26,7 +27,10 @@ from app.modules.guard import policy_sync_state as sync_state
 from app.modules.guard import policy_versions as versions
 from app.modules.guard.models import get_policy_hash
 from app.modules.guard.routers.policies_helpers import _ws_uuid
+from app.modules.guard import policy_draft_discard as discard
 from app.modules.guard.routers.policies_versions_schemas import (
+    DiscardDraftIn,
+    DiscardDraftOut,
     DraftDiffOut,
     PublishIn,
     PublishOut,
@@ -169,3 +173,24 @@ def rollback_policy(
         raise _conflict(exc)
     return PublishOut(version=sync_state.version_out(row),
                       effective_policy_hash=get_policy_hash(db, ws, "agent") or "")
+
+
+@router.post("/draft/discard", response_model=DiscardDraftOut)
+def discard_policy_draft(
+    body: DiscardDraftIn,
+    db: Session = Depends(get_db),
+    workspace_id: str = Depends(get_workspace_id),
+    user_id: str = Depends(require_human_publisher),
+    _: str = Depends(require_permission("guard.policies.edit")),
+):
+    """Throw away unpublished edits: the saved policy goes back to the published
+    version. Enforcement is unchanged. 409 when the draft or published version
+    changed since the caller looked, or when there is nothing to discard."""
+    ws = _ws_uuid(workspace_id)
+    try:
+        result = discard.discard_draft(db, ws, actor=_actor(user_id), base_version=body.base_version,
+                                       draft_hash=body.draft_hash)
+    except versions.PublishConflict as exc:
+        raise _conflict(exc)
+    return DiscardDraftOut(discarded=result.discarded, matches_published=result.matches_published,
+                           remaining_changes=result.remaining_changes)

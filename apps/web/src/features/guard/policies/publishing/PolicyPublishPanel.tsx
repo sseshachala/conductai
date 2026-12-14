@@ -68,10 +68,16 @@ function ClientList({ clients }: { clients: PolicyClientSync[] }) {
 export function PolicyPublishPanel({
   workspaceId,
   canPublish,
+  canEdit = false,
   refreshToken,
+  onDraftDiscarded,
 }: {
   workspaceId: string | null
   canPublish: boolean
+  /** guard.policies.edit: may discard the draft. */
+  canEdit?: boolean
+  /** Called after the draft is discarded so the rules list reloads. */
+  onDraftDiscarded?: () => void
   /** Changes whenever the policy list is edited, so the draft state reloads. */
   refreshToken: unknown
 }) {
@@ -136,12 +142,34 @@ export function PolicyPublishPanel({
   const reviewed = state.mode === "reviewed"
   const toggle = (p: "history" | "clients") => setPanel(panel === p ? "none" : p)
   const review = () => { setNotice(null); setReviewing(true) }
+  const failed = (e: unknown) => setNotice(e instanceof Error ? e.message : "That did not work. Try again.")
+  const discardDraft = async () => {
+    try {
+      const r = await policyVersions.discardDraft(authFetch, workspaceId, {
+        base_version: state.base_version, draft_hash: state.draft_hash,
+      })
+      changed(r.matches_published
+        ? `Draft discarded. The saved policy matches version ${state.published?.version} again.`
+        : `Draft discarded, but ${r.remaining_changes} difference(s) remain. Review them before publishing.`)
+      onDraftDiscarded?.()
+    } catch (e) { failed(e) }
+  }
+  const undoPublish = async () => {
+    const live = state.published?.version ?? 0
+    try {
+      const r = await policyVersions.rollback(authFetch, workspaceId, live - 1, {
+        base_version: live, note: `Undo version ${live}`,
+      })
+      changed(`Version ${r.version.version} published (copy of version ${live - 1}). Clients pick it up on their next sync.`)
+    } catch (e) { failed(e) }
+  }
 
   return (
     <div className="card" style={box} data-testid="policy-publish-panel">
       {reviewed
-        ? <PolicyStages state={state} diff={draftDiff} canPublish={canPublish} onReview={review}
-            onShowClients={() => toggle("clients")} onShowHistory={() => toggle("history")} />
+        ? <PolicyStages state={state} diff={draftDiff} canPublish={canPublish} canEdit={canEdit} onReview={review}
+            onShowClients={() => toggle("clients")} onShowHistory={() => toggle("history")}
+            onDiscard={discardDraft} onUndo={undoPublish} />
         : <DirectModeBanner canPublish={canPublish} onEnable={review} />}
 
       {notice && <p role="status" style={{ fontSize: 12.5, color: "var(--success, #15803d)", margin: "8px 0 0" }}>{notice}</p>}

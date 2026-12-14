@@ -48,6 +48,7 @@ function PoliciesContent() {
   const [modalPersona, setModalPersona] = useState<"agent" | "proxy">("agent")
   const [submitting, setSubmitting] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [confirmDeleteValue, setConfirmDeleteValue] = useState("")
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
@@ -87,7 +88,7 @@ function PoliciesContent() {
       }
     }
     load()
-  }, [authFetch, teamId])
+  }, [authFetch, teamId, reloadKey])
 
   useEffect(() => {
     const msg = sessionStorage.getItem("guard.policies.saved")
@@ -411,7 +412,9 @@ function PoliciesContent() {
           <PolicyPublishPanel
             workspaceId={teamId}
             canPublish={!permissionsLoading && permissions.canPublishPolicies}
+            canEdit={canWrite}
             refreshToken={policies}
+            onDraftDiscarded={() => setReloadKey((k) => k + 1)}
           />
         )}
 

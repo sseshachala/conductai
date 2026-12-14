@@ -113,4 +113,48 @@ describe("PolicyPublishPanel", () => {
     expect(posts).toEqual([{ base_version: 3, draft_hash: "b".repeat(64) }])
     expect(screen.getByRole("button", { name: "Reload diff" })).toBeTruthy()
   })
+  it("discards the draft after an inline confirmation and reloads the rules", async () => {
+    const posts: { url: string; body: unknown }[] = []
+    const reloaded = vi.fn()
+    authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/draft/discard")) {
+        posts.push({ url, body: JSON.parse(String(init?.body)) })
+        return respond(200, { discarded: { added: 1, removed: 0, changed: 0 }, matches_published: true, remaining_changes: 0 })
+      }
+      return respond(200, url.includes("/draft-diff") ? diff : state())
+    })
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish canEdit refreshToken={0} onDraftDiscarded={reloaded} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }))
+    expect(posts).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }))
+    await waitFor(() => expect(reloaded).toHaveBeenCalled())
+    expect(posts[0].body).toEqual({ base_version: 3, draft_hash: "b".repeat(64) })
+    expect(await screen.findByText(/Draft discarded/)).toBeTruthy()
+  })
+
+  it("hides discard without edit permission", async () => {
+    authFetch.mockImplementation((url: string) => respond(200, url.includes("/draft-diff") ? diff : state()))
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    await screen.findByText("Version 3")
+    expect(screen.queryByRole("button", { name: "Discard draft" })).toBeNull()
+  })
+
+  it("undoes the last publish by rolling back to the previous version", async () => {
+    const posts: string[] = []
+    authFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/rollback")) {
+        posts.push(url + " " + String(init?.body))
+        return respond(201, { version: { ...published, version: 4, source: "rollback" }, effective_policy_hash: "v4" })
+      }
+      return respond(200, url.includes("/draft-diff") ? diff : state({ draft_has_changes: false }))
+    })
+    render(<PolicyPublishPanel workspaceId="ws-1" canPublish refreshToken={0} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Undo last publish" }))
+    fireEvent.click(screen.getByRole("button", { name: "Go back to version 2" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toContain("/versions/2/rollback")
+    expect(posts[0]).toContain('"base_version":3')
+    expect(await screen.findByText(/Version 4 published \(copy of version 2\)/)).toBeTruthy()
+  })
 })
+
