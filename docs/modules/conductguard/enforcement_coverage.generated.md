@@ -16,7 +16,7 @@ Generated from `apps/api/app/modules/guard/surface_capabilities.py`. One row per
 | Copilot CLI hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `follows_fail_mode` | `honored` | pending |
 | Cursor hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
 | Windsurf hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
-| Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `conditional` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `ignored` | pending |
+| Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `enforced` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
 | Conduct MCP guard_check | mcp | action | `advisory` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
 | Workflow runtime | runtime | action | `enforced` | `not_supported` | `not_supported` | `pauses_run` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
 | Agent SDK adapters (conduct-agent-guard) | mcp | action | `conditional` | `not_supported` | `not_supported` | `treated_as_deny` | `observed` | `follows_deny_on_error` | `fail_closed` | `honored` | pending |
@@ -31,17 +31,13 @@ Entry point: PreToolUse/PostToolUse hooks (packages/conduct-cli hooks/pretooluse
 - **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
 - **Approval** (`waits`): Waits up to 240 s (SURFACE_CLIENT_WAIT_SEC); hook timeout 300 s.
 - **Observation** (`observed`): PostToolUse records status, tokens and cost.
-- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy follows fail_mode (check_policy).
+- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy, unparseable hook input, conduct-cli missing for the hook's Python, or an unexpected hook error follows fail_mode (check_policy, pretooluse.main, guard_commands/hooks.py launcher).
 - **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
 - **Advisory mode** (`honored`): Matches are recorded as audited and allowed.
 
 Known gaps:
 
-- The hook launcher exits 0 (allow) when conduct-cli cannot be imported (guard_commands/hooks.py launcher).
-- Malformed hook input exits 0 (pretooluse.main).
 - A failed background policy sync keeps the stale cached policy without warning (pretooluse._maybe_sync_policy).
-- fail_mode and advisory_mode are copied into the local config by `conduct guard setup` only; background sync does not refresh them.
-- Any uncaught hook exception exits 1, which Claude Code does not treat as a block.
 
 ### Codex hook
 
@@ -52,16 +48,13 @@ Entry point: Codex PreToolUse/PostToolUse hooks (same script as Claude Code)
 - **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
 - **Approval** (`waits`): Waits up to 240 s when the surface is detected as Codex; otherwise denies until approved.
 - **Observation** (`observed`): PostToolUse records status and output events.
-- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy follows fail_mode (check_policy).
+- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy, unparseable hook input, conduct-cli missing for the hook's Python, or an unexpected hook error follows fail_mode (check_policy, pretooluse.main, guard_commands/hooks.py launcher).
 - **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
 - **Advisory mode** (`honored`): Same as Claude Code.
 
 Known gaps:
 
-- The hook launcher exits 0 (allow) when conduct-cli cannot be imported (guard_commands/hooks.py launcher).
-- Malformed hook input exits 0 (pretooluse.main).
 - A failed background policy sync keeps the stale cached policy without warning (pretooluse._maybe_sync_policy).
-- fail_mode and advisory_mode are copied into the local config by `conduct guard setup` only; background sync does not refresh them.
 - Which Codex tool kinds reach hooks is not verified on a live install.
 
 ### Copilot CLI hook
@@ -120,20 +113,18 @@ Known gaps:
 Entry point: /gateway/v1/{anthropic,openai} (modules/guard/gateway_handler.py)
 
 - **Pre-call** (`enforced`): Prompt gate on every routed request; block returns 403 (gateway_phase_policy).
-- **Response** (`enforced`): Non-streaming replies: tool-argument check (502) and response gate (451) before return (gateway_helpers._apply_response_gate).
-- **Streaming** (`conditional`): Streamed tool calls are held and checked only when the request has tools and guard_gateway_tools_stream_enabled is on or a v2 plan applies. Streamed text is scanned after it is sent (log only).
+- **Response** (`enforced`): Non-streaming replies: tool-argument check (502) and response gate (451) before return; an approval verdict withholds the reply (gateway_helpers._apply_response_gate).
+- **Streaming** (`enforced`): Streamed tool calls are held and checked (guard_gateway_tools_stream_enabled, default on). Streamed text is held and checked when the workspace has response rules that can block; otherwise it streams unchanged (gateway_stream_hold).
 - **Approval** (`deny_until_approved`): Returns 428 guard_approval_required; a bound, approved retry proceeds once.
 - **Observation** (`observed`): Every request is recorded with usage and decision.
-- **Engine error** (`follows_deny_on_error`): Policy load and response-gate errors follow deny_on_error (default on); streamed tool-policy errors always deny.
+- **Engine error** (`follows_deny_on_error`): Policy load, response-gate and held-stream check errors follow deny_on_error (default on); streamed tool-policy errors always deny.
 - **Guard unreachable** (`n/a`): The gateway is part of Guard.
-- **Advisory mode** (`ignored`): Workspace advisory_mode is not read on this path.
+- **Advisory mode** (`honored`): Block and approval rule hits are recorded as warnings (app/guard/policy.evaluate); caps and engine errors still block.
 
 Known gaps:
 
-- Streamed text replies are never blocked; the end-of-stream scan only logs.
-- Streamed tool calls are unchecked unless guard_gateway_tools_stream_enabled is on (default off) or a v2 plan applies.
-- An approval verdict at the response gate passes the reply through.
-- Workspace advisory_mode is ignored.
+- Setting GUARD_GATEWAY_TOOLS_STREAM_ENABLED=false turns off streamed tool-call checks on routes without a v2 plan.
+- A held reply is delivered all at once after the check, not token by token.
 
 ### Conduct MCP guard_check
 
@@ -161,13 +152,12 @@ Entry point: Workflow block boundary and brain/agentic tool calls (apps/api/app/
 - **Streaming** (`not_supported`): Not applicable.
 - **Approval** (`pauses_run`): Block-level approval pauses the run; a per-tool approval returns [approval_pending] to the model instead of pausing.
 - **Observation** (`observed`): Run events record each decision.
-- **Engine error** (`follows_deny_on_error`): Policy load follows deny_on_error.
+- **Engine error** (`follows_deny_on_error`): Policy load and per-tool check errors follow deny_on_error (blocks/brain_tools.py).
 - **Guard unreachable** (`n/a`): Runs inside Conduct.
 - **Advisory mode** (`honored`): Block-level scan only.
 
 Known gaps:
 
-- A rule-evaluation exception in the per-tool check is logged and the call proceeds (blocks/brain_tools.py).
 - Per-tool checks ignore advisory_mode.
 
 ### Agent SDK adapters (conduct-agent-guard)
@@ -181,11 +171,7 @@ Entry point: Pre-tool adapters for Claude Agent SDK, OpenAI Agents SDK, LangChai
 - **Observation** (`observed`): Each check is recorded by guard_check.
 - **Engine error** (`follows_deny_on_error`): Server-side errors follow deny_on_error.
 - **Guard unreachable** (`fail_closed`): Unreachable Guard denies by default (unreachable_fallback).
-- **Advisory mode** (`honored`): Advisory verdicts are allowed.
-
-Known gaps:
-
-- Verdicts 'unknown' and 'advisory', including the MCP fail-open error string, are allowed.
+- **Advisory mode** (`honored`): Advisory verdicts are allowed; an unrecognized reply blocks under fail_closed.
 
 ### LiteLLM guardrail (conduct-litellm-guard)
 

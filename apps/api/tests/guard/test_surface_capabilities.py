@@ -41,25 +41,25 @@ def test_only_surfaces_with_a_client_wait_declare_waiting():
         assert f"{SURFACE_CLIENT_WAIT_SEC[surface_id]} s" in SC.surface(surface_id).capabilities["approval"].evidence
 
 
-def test_gateway_streaming_is_conditional_while_tool_stream_gate_is_off_by_default():
+def test_gateway_streaming_is_enforced_while_tool_stream_gate_is_on_by_default():
     default = Settings.model_fields["guard_gateway_tools_stream_enabled"].default
     streaming = SC.surface("gateway").capabilities["streaming"]
-    assert default is False
-    assert streaming.mode == C.CONDITIONAL
+    assert default is True
+    assert streaming.mode == C.ENFORCED
     assert "guard_gateway_tools_stream_enabled" in streaming.evidence
-    assert any("Streamed text replies are never blocked" in g for g in SC.surface("gateway").known_gaps)
+    assert (GUARD_DIR / "gateway_stream_hold.py").exists()
 
 
-def test_gateway_declares_advisory_mode_ignored_while_no_gateway_code_reads_it():
-    sources = [p.read_text() for p in GUARD_DIR.glob("gateway*.py")]
-    assert not any("advisory_mode" in src for src in sources)
-    assert SC.surface("gateway").capabilities["advisory_mode"].mode == C.IGNORED
+def test_gateway_declares_advisory_mode_honored_where_the_evaluator_reads_it():
+    source = (API_ROOT / "app/guard/policy.py").read_text()
+    assert "_workspace_advisory_mode(db, policy_ws_id)" in source
+    assert SC.surface("gateway").capabilities["advisory_mode"].mode == C.HONORED
 
 
-def test_only_the_gateway_enforces_replies_before_return():
-    enforced = {s.id for s in SC.SURFACES if s.capabilities["response"].mode == C.ENFORCED}
-    assert enforced == {"gateway"}
-    assert all(s.capabilities["streaming"].mode != C.ENFORCED for s in SC.SURFACES)
+def test_only_the_gateway_enforces_replies_and_streams():
+    for field in ("response", "streaming"):
+        enforced = {s.id for s in SC.SURFACES if s.capabilities[field].mode == C.ENFORCED}
+        assert enforced == {"gateway"}, field
 
 
 def test_mcp_guard_check_is_advisory_pre_call():
