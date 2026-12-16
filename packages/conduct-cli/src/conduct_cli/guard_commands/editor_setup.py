@@ -38,11 +38,13 @@ def configure(surface, python, remove=False):
         had_hooks = "hooks" in config
         before = json.dumps(config, sort_keys=True)
         hooks = config.setdefault("hooks", {})
+        removed = False
         for event, mode in EVENTS[surface].items():
             entries = hooks.get(event, [])
             if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
                 raise ValueError("Invalid hook entries")
             kept = [e for e in entries if not owned(e, surface)]
+            removed |= len(kept) != len(entries)
             if not remove:
                 argv = [python, "-m", MODULE, surface, mode]
                 command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
@@ -56,7 +58,7 @@ def configure(surface, python, remove=False):
                 hooks[event] = kept
             else:
                 hooks.pop(event, None)
-        if not hooks and not had_hooks:
+        if not hooks and (not had_hooks or (remove and removed)):
             config.pop("hooks", None)
         if surface == "cursor" and not remove:
             config.setdefault("version", 1)

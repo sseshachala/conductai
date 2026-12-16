@@ -171,7 +171,7 @@ What the server does now (`approval_legacy.py`):
   endpoints are unchanged. Refused rows show as `rejected` with surface `legacy-cli`.
 
 Client side (the next conduct-cli release after 0.20.0): hook commands use the interpreter that runs `conduct`
-(`sys.executable`), not the newest `python3.x` on PATH. `conduct guard setup` and `sync` read the
+(`sys.executable`), not the newest `python3.x` on PATH. `conduct guard install` and `sync` read the
 conduct-cli version of every interpreter named in Conduct-owned hook entries (Claude Code, Codex,
 Copilot CLI, Cursor, Windsurf). They move those entries to the CLI's interpreter and print each
 move. `conduct guard status` reports a mismatch and the fix. `~/.conduct/hook.py` stores the version

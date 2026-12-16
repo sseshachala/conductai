@@ -13,6 +13,7 @@ from .deployment import is_hosted_mcp_move, resolve
 from .mcp_auth_constants import (
     AGENT_TOKEN_PATTERN,
     HARDENING_FAILED_EVENT,
+    HARDENING_SIGN_IN_REQUIRED,
     PRIVATE_FILE_MODE,
     TRANSPORT_FIELDS,
 )
@@ -47,17 +48,21 @@ def _migrate_entry(entry: object, endpoint: str) -> dict | None:
     return migrated
 
 
+class SignInRequired(ValueError):
+    """No usable Conduct agent credential; the user must run `conduct login`."""
+
+
 def harden(apply: bool = False) -> dict:
     from .commands.shared import CONFIG_PATH
 
     config = read_document(CONFIG_PATH)
-    endpoint = resolve(config).mcp
     if (
         not isinstance(config.get("agent_token"), str)
         or not config["agent_token"]
         or not re.fullmatch(AGENT_TOKEN_PATTERN, config["agent_token"])
     ):
-        raise ValueError("Conduct sign-in required")
+        raise SignInRequired("Conduct sign-in required")
+    endpoint = resolve(config).mcp
     if CONFIG_PATH.is_symlink():
         raise ValueError("Credential store must be a regular file")
     if apply and os.name != "nt":
@@ -140,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = harden(args.apply)
+    except SignInRequired:
+        # Same convention as other sign-in-required commands: message, exit 1.
+        print(HARDENING_SIGN_IN_REQUIRED, file=sys.stderr)
+        return 1
     except (OSError, ValueError, TypeError, AttributeError, TimeoutError):
         print(
             json.dumps(
