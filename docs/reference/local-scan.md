@@ -53,7 +53,7 @@ Story: [E03-S04](https://github.com/sseshachala/conductai/issues/2695). Every fi
 | `confidence`, `confidence_basis` | One vocabulary for all rule families (below) |
 | `evidence` | Fixed-vocabulary evidence only (MCP-003 to MCP-006); never names or values |
 | `limitation` | What the rule cannot see; present on every finding |
-| `fix` | Manual steps, an optional Guard command and a docs link; `automatic` is always `false` |
+| `fix` | Manual steps, a docs link, and an optional Guard command with its setup guide (`guard_docs_url`); `automatic` is always `false` |
 
 | Confidence | Basis | Rules |
 | --- | --- | --- |
@@ -64,13 +64,15 @@ Story: [E03-S04](https://github.com/sseshachala/conductai/issues/2695). Every fi
 
 `assessment` summarizes the scan without a score, rating or percentage: `coverage` (`complete`, `partial` or `failed`), `coverage_issues` (issue code → count), `not_assessed` (areas a configuration-only scan never covers: running processes and sessions, tools offered by servers, endpoint authentication, effective merged settings, installed enforcement), `finding_count`, `by_severity`, `by_confidence`, `by_rule`, and per-client `clients` entries with `coverage`, `finding_count`, `highest_severity` (`null` when none), `by_severity`, `conduct_entry_configured` (shape match only) and `protection_status: unverified`. Its `statement` says the result is not a certification and that no findings does not mean secure. A client is `partial` when one of its sources was rejected, unreadable or partly invalid, even when the scan has findings elsewhere.
 
-**Formats.** `--format text` (default) adds an "Assessment summary" section and, per finding, the rule version, confidence and numbered manual fix. `--format markdown` prints a shareable report (summary, findings table, per-finding fixes, incomplete coverage, optional protection steps, limitations) built from the same allowlisted fields. `--format json` is the versioned machine-readable report. All three are sanitized identically.
+**Formats.** `--format text` (default) adds an "Assessment summary" section and, per finding, the rule version, confidence and numbered manual fix. `--format markdown` prints a shareable report (summary, findings table, per-finding fixes, incomplete coverage, optional protection steps, limitations) built from the same allowlisted fields. `--format json` is the versioned machine-readable report. All three are sanitized identically. When a scan has no findings, the text and Markdown reports say whether coverage was complete, partial (some sources were not assessed and may contain risks) or failed (nothing was assessed); zero findings is never presented as a clean result for partial or failed coverage.
+
+**Reproducible output.** The same configuration produces the same report in every format, apart from the random `scan_id` and the `started_at`/`completed_at` timestamps (and the matching Scan ID and Completed lines in text and Markdown). Ordering does not depend on Python hash randomization.
 
 **JSON Schema.** The report contract is published as [`scan-report-v1.schema.json`](../../packages/conduct-cli/src/conduct_cli/local_scan/schemas/scan-report-v1.schema.json) (JSON Schema 2020-12), bundled in the package and printed by `conduct scan --schema`. The file name follows `schema_version`; changes within version 1 are additive, so validate with unknown properties allowed and keep `not_assessed`/`unknown` states explicit. Tests validate complete, partial, failed and clean reports against it and keep its enums in sync with the code.
 
 ## Fixing findings
 
-`conduct scan` never applies a fix and never changes policy or configuration. Each finding's `fix.steps` are manual and end with rerunning `conduct scan`. For rules about agent approval and tool authority (AGENT-001, AGENT-002, PERM-001 to PERM-004), `fix.guard_command` names the supported Guard command for that client: `conduct guard tool setup --tool <client>`, or `conduct guard tool verify --tool <client>` when a Conduct-managed MCP entry is already configured. Guard setup is optional, needs sign-in and review, adds runtime policy checks and does not change the setting the finding names. Configuration hygiene rules (MCP-001 to MCP-006) are fixed in the file itself and carry no Guard command.
+`conduct scan` never applies a fix and never changes policy or configuration. Each finding's `fix.steps` are manual and end with rerunning `conduct scan`. For rules about agent approval and tool authority (AGENT-001, AGENT-002, PERM-001 to PERM-004), `fix.guard_command` names the supported Guard command for that client: `conduct guard tool setup --tool <client>`, or `conduct guard tool verify --tool <client>` when a Conduct-managed MCP entry is already configured. Guard setup is optional, needs sign-in and review, adds runtime policy checks and does not change the setting the finding names. Every finding with a Guard command also carries `fix.guard_docs_url`, a link to [Guarded setup and verification](guarded-setup-and-verification.md); both are `null` otherwise. Configuration hygiene rules (MCP-001 to MCP-006) are fixed in the file itself and carry no Guard command. After a manual fix, rerun `conduct scan`: the resolved finding disappears and `assessment.by_rule` changes accordingly.
 
 | Rule | Manual fix |
 | --- | --- |

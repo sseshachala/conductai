@@ -24,7 +24,13 @@ from .constants import (
     IssueCode,
     ScanStatus,
 )
-from .assessment import assess, finding_detail_lines, report_schema_text, summary_lines
+from .assessment import (
+    assess,
+    finding_detail_lines,
+    no_findings_line,
+    report_schema_text,
+    summary_lines,
+)
 from .display import conduct_entry_frameworks, location, scope_label, source_display, tool_step_lines
 from .gate import SEVERITY_CHOICES, gating_findings, rule_id, threshold
 from .inventory_constants import EvidenceStatus, PermissionStatus
@@ -220,9 +226,7 @@ def _text(report: ScanReport) -> str:
         )
         lines.append("")
     if not report.findings:
-        lines.append(
-            "No findings from the inspected configuration. This does not establish security or protection."
-        )
+        lines.append(no_findings_line(report))
     lines.extend(
         [
             "",

@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+- `conduct scan` findings with a Guard command now carry `fix.guard_docs_url`, a link to the supported Guard setup and verification guide (#2695). The text and Markdown reports print it next to the command. The field is additive and optional in `scan-report-v1.schema.json`; `schema_version` stays 1.
+
+### Changed
+- `conduct scan` no longer prints the same "No findings" message for partial or failed scans (#2695). A partial scan says the unassessed sources may contain risks, and a failed scan says nothing was assessed. The message for a complete scan is unchanged.
+
+### Tests
+- Report contract tests run the real entry point with risky configuration for all five clients and a selected project. They check that canary values never reach stdout or stderr in any format, including `--verbose` diagnostics. They also check that output is identical under different hash seeds, that the scan writes nothing, and that a rerun after a manual fix shows the finding resolved.
+
 ## [0.21.2] - 2026-12-16
 
 ### Changed
