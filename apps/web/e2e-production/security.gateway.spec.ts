@@ -12,6 +12,7 @@ import {
   guardEvents,
   waitForGuardEvent,
   expectNoCredentialMaterial,
+  redactCredentials,
   useProductionHarness,
 } from "./security-support"
 
@@ -262,7 +263,8 @@ test.describe("bounded production security canaries", () => {
       },
       data: { model, input: "Reply with the single word OK.", max_output_tokens: 16 },
     })
-    expect(response.status()).toBe(200)
+    // Name the upstream cause (e.g. insufficient_quota vs rate limit) when it fails.
+    expect(response.status(), response.ok() ? "" : `gateway error body: ${redactCredentials((await response.text()).slice(0, 500))}`).toBe(200)
     const body = await response.json() as { id?: string; output?: unknown[] }
     expect(typeof body.id).toBe("string")
     expect(Array.isArray(body.output)).toBe(true)
