@@ -4,8 +4,8 @@ Kept separate from behaviour so operators can reason about defaults in one
 place. Env overrides live on ``app.core.config.Settings``."""
 from __future__ import annotations
 
-# Timeouts (seconds). ``total`` is not defined here: it stays the published
-# gateway profile's ``timeout_seconds`` (the only knob operators already use).
+# Timeouts (seconds). ``total`` comes from the published gateway profile's
+# ``timeout_seconds``, raised to STREAM_TOTAL_TIMEOUT_FLOOR_SECONDS for bodies.
 # Measured from the moment the response body iterator starts being consumed
 # (upstream headers already received) for first-byte/idle, and from request
 # start for total.
@@ -13,6 +13,15 @@ DEFAULT_FIRST_BYTE_TIMEOUT_SECONDS = 120.0
 # Idle raised 120 -> 300: reasoning models can be silent for minutes between
 # frames; first-byte stays 120 (headers already arrived, first frame is prompt).
 DEFAULT_IDLE_TIMEOUT_SECONDS = 300.0
+# Floor for the stream-body wall-clock cap. A profile's timeout_seconds
+# (60-120s typical) bounds the wait for headers; a reply that keeps
+# producing bytes may run much longer.
+STREAM_TOTAL_TIMEOUT_FLOOR_SECONDS = 1800.0
+# While a native tool stream is held for validation, send a protocol
+# keep-alive this often so the client and the stream watchdog see bytes.
+TOOL_STREAM_KEEPALIVE_SECONDS = 10.0
+ANTHROPIC_PING_FRAME = b'event: ping\ndata: {"type": "ping"}\n\n'
+SSE_COMMENT_KEEPALIVE = b": keepalive\n\n"
 
 # Responses API SSE terminal event types. A stream that ends without one of
 # these is truncated; the gateway must never invent ``response.completed``.

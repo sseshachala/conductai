@@ -48,6 +48,20 @@ def resolve_timeouts(total: float | None) -> StreamTimeouts:
     )
 
 
+def stream_total_seconds(profile_timeout: float | None) -> float | None:
+    """Wall-clock cap for a stream body.
+
+    The profile's ``timeout_seconds`` bounds the wait for a response to
+    start. A streaming reply that keeps producing bytes can legitimately run
+    far longer (a coding agent writing a large file), so the body cap never
+    drops below ``STREAM_TOTAL_TIMEOUT_FLOOR_SECONDS``. First-byte and idle
+    timeouts still catch stalls.
+    """
+    if profile_timeout is None:
+        return None
+    return max(float(profile_timeout), C.STREAM_TOTAL_TIMEOUT_FLOOR_SECONDS)
+
+
 @dataclass
 class StreamState:
     """Outcome record the owning wrapper reads after the stream ends."""
