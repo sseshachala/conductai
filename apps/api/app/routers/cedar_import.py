@@ -316,12 +316,8 @@ def export_pack_as_cedar(
         if not installed:
             raise HTTPException(status_code=404, detail=f"Pack {slug!r} not found")
 
-    query = db.query(SkillPack).filter(SkillPack.slug == slug)
-    if version:
-        query = query.filter(SkillPack.version == version)
-    else:
-        query = query.order_by(SkillPack.version.desc())
-    pack = query.first()
+    from app.modules.guard.policy_engine import latest_pack
+    pack = latest_pack(db, slug, version or None)
     if not pack:
         raise HTTPException(status_code=404, detail=f"Pack {slug!r} not found")
 

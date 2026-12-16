@@ -61,12 +61,11 @@ def browse_marketplace(ctx, query: str | None = None, limit: int = 30):
                 sa_func.lower(SkillPack.slug).like(like),
                 sa_func.lower(SkillPack.name).like(like),
                 sa_func.lower(SkillPack.description).like(like)))
-        rows = q.order_by(SkillPack.slug.asc(), SkillPack.version.desc()).limit(min(limit * 3, 200)).all()
-        seen, out = set(), []
+        from app.modules.guard.policy_engine import latest_per_slug
+        # Versions compare numerically; ordering the column as text put 2.9.0 above 2.19.1.
+        rows = latest_per_slug(q.all())
+        out = []
         for r in rows:
-            if r.slug in seen:
-                continue
-            seen.add(r.slug)
             rules = r.rules if isinstance(r.rules, list) else []
             out.append({"slug": r.slug, "version": r.version, "name": r.name,
                         "description": r.description, "tier": r.tier,
@@ -86,7 +85,8 @@ def get_pack_details(ctx, slug: str):
     from app.modules.guard.models import SkillPack
     db = SessionLocal()
     try:
-        r = db.query(SkillPack).filter(SkillPack.slug == slug).order_by(SkillPack.version.desc()).first()
+        from app.modules.guard.policy_engine import latest_pack
+        r = latest_pack(db, slug)
         if not r:
             return {"error": f"Pack '{slug}' not found"}
         rules = r.rules if isinstance(r.rules, list) else []

@@ -221,8 +221,10 @@ def test_guarded_client_call_forwards_hook_session_id_to_audit(monkeypatch):
 
 def test_receipt_url_honors_env_overrides_and_defaults_to_localhost(monkeypatch):
     """Resolution order: CONDUCT_WEB_URL > APP_URL > localhost default."""
+    from app.core.config import settings
     from app.guard.receipts import build_receipt_url, DEFAULT_LOCAL_WEB_URL
 
+    monkeypatch.setattr(settings, "environment", "development")
     monkeypatch.delenv("CONDUCT_WEB_URL", raising=False)
     monkeypatch.delenv("APP_URL", raising=False)
     assert build_receipt_url("abc").startswith(f"{DEFAULT_LOCAL_WEB_URL}/theguard/blocks/")
@@ -234,6 +236,35 @@ def test_receipt_url_honors_env_overrides_and_defaults_to_localhost(monkeypatch)
     monkeypatch.setenv("CONDUCT_WEB_URL", "https://staging.example.com")
     url = build_receipt_url("abc", "cond_bkr_xyz")
     assert url == "https://staging.example.com/b/abc/cond_bkr_xyz"
+
+
+def test_hosted_receipt_url_never_points_at_localhost(monkeypatch):
+    """Production gateway receipts linked to http://localhost:3000 (2026-12-16):
+    hosted services fall back to the public console and ignore localhost values."""
+    from app.core.config import settings
+    from app.guard.receipts import DEFAULT_HOSTED_WEB_URL, build_receipt_url
+
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.delenv("CONDUCT_WEB_URL", raising=False)
+    monkeypatch.delenv("APP_URL", raising=False)
+    assert build_receipt_url("abc") == f"{DEFAULT_HOSTED_WEB_URL}/theguard/blocks/abc"
+
+    monkeypatch.setenv("CONDUCT_WEB_URL", "http://localhost:3000")
+    monkeypatch.setenv("APP_URL", "https://console.example.com/")
+    assert build_receipt_url("abc") == "https://console.example.com/theguard/blocks/abc"
+
+    for local_url in ("http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost"):
+        monkeypatch.setenv("APP_URL", local_url)
+        assert build_receipt_url("abc").startswith(DEFAULT_HOSTED_WEB_URL), local_url
+
+
+def test_local_environment_keeps_localhost_values(monkeypatch):
+    from app.core.config import settings
+    from app.guard.receipts import build_receipt_url
+
+    monkeypatch.setattr(settings, "environment", "local")
+    monkeypatch.setenv("CONDUCT_WEB_URL", "http://localhost:3001")
+    assert build_receipt_url("abc") == "http://localhost:3001/theguard/blocks/abc"
 
 
 # ─── HTTP endpoint tests ──────────────────────────────────────────────────────

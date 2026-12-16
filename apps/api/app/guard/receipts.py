@@ -22,10 +22,17 @@ import hashlib
 import os
 import secrets
 
+import structlog
+
 SHARE_TOKEN_PREFIX = "cond_bkr_"
 
 
+_log = structlog.get_logger(__name__)
+
 DEFAULT_LOCAL_WEB_URL = "http://localhost:3000"
+# Hosted fallback: a production service with no web URL configured must not
+# hand users localhost links (gateway receipts did, 2026-12-16).
+DEFAULT_HOSTED_WEB_URL = "https://app.conductai.ai"
 
 
 def web_base_url() -> str:
@@ -46,11 +53,37 @@ def web_base_url() -> str:
     same string as the code default would fall through to localhost.
 
     Trailing slash stripped so callers can safely append paths."""
+    local = _is_local_environment()
     for var in ("CONDUCT_WEB_URL", "APP_URL"):
-        val = os.environ.get(var)
-        if val:
-            return val.rstrip("/")
-    return DEFAULT_LOCAL_WEB_URL
+        val = (os.environ.get(var) or "").strip()
+        if not val:
+            continue
+        if not local and _points_at_localhost(val):
+            _log.warning("receipts.web_url_localhost_ignored", var=var)
+            continue
+        return val.rstrip("/")
+    return DEFAULT_LOCAL_WEB_URL if local else DEFAULT_HOSTED_WEB_URL
+
+
+def _is_local_environment() -> bool:
+    try:
+        from app.core.config import settings
+        return bool(settings.is_local_environment)
+    except Exception:
+        return True
+
+
+def _points_at_localhost(url: str) -> bool:
+    import ipaddress
+    from urllib.parse import urlsplit
+    host = (urlsplit(url).hostname or "").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
 
 
 # Backwards-compat alias — earlier PRs referenced the private name.
