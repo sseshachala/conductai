@@ -439,6 +439,14 @@ export async function waitForGuardEvent(
   return found!
 }
 
+// Public CI logs: strip key-shaped strings before printing upstream error bodies.
+export function redactCredentials(text: string): string {
+  return text
+    .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/sk-(?:proj-)?[A-Za-z0-9_-]{20,}/g, "[redacted]")
+    .replace(/cond_(?:agt|api|ref)_[A-Za-z0-9_-]{8,}/g, "[redacted]")
+}
+
 export function expectNoCredentialMaterial(value: unknown): void {
   const encoded = JSON.stringify(value)
   expect(encoded).not.toMatch(/sk-ant-[A-Za-z0-9_-]{8,}/)
