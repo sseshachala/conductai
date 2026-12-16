@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next"
+import { SITE_URL } from "@/lib/seo/site"
 
 // Audit U08: robots policy missed several authenticated route families
 // added after this file last shipped. Belt-and-braces against
@@ -37,10 +38,11 @@ export default function robots(): MetadataRoute.Robots {
           "/sign-in",
           "/sign-up",
           "/accept-invite",
+          "/cli-login-success",
         ],
       },
     ],
-    sitemap: "https://conductai.ai/sitemap.xml",
-    host: "https://conductai.ai",
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   }
 }
