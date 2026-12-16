@@ -11,6 +11,7 @@ import json
 
 import structlog
 
+from app.modules.guard import fail_mode_constants as FM
 from app.runtime.blocks import brain_approval
 from app.runtime.blocks.brain_guard import (
     match_builtin_rule,
@@ -120,6 +121,11 @@ def _classify_tool_error(result: str) -> str:
         return f"[tool_error] {result}"
     return result
 
+
+
+def _guard_check_error_denies(workspace_id: str) -> bool:
+    from app.modules.guard.response_gate_failure import workspace_denies_on_error
+    return workspace_denies_on_error(workspace_id)
 
 class ToolRunner:
     """Dispatches the agentic loop's tool calls for one brain block run."""
@@ -251,7 +257,10 @@ class ToolRunner:
                         return f"[guard_blocked] {_guard_msg}", True
                     _approval_hit = _guard_hit if _guard_action == "approval" else None
             except Exception as _guard_exc:
-                log.warning("brain.mcp_dispatch.guard_failed", error=str(_guard_exc))
+                log.warning("brain.mcp_dispatch.guard_failed", error_type=type(_guard_exc).__name__)
+                # #2686: a check that could not run follows deny_on_error.
+                if _guard_check_error_denies(workspace_id):
+                    return f"[guard_blocked] {FM.RUNTIME_TOOL_CHECK_ERROR_MESSAGE}", True
             # #2687: outside the try so a gate failure can never fall through
             # to the call; the gate itself denies on any error.
             if _approval_hit is not None:
@@ -316,7 +325,11 @@ class ToolRunner:
                     elif _guard_action == "approval":
                         _approval_hit = _guard_hit
             except Exception as _guard_exc:
-                log.warning("brain.non_mcp_dispatch.guard_failed", error=str(_guard_exc))
+                log.warning("brain.non_mcp_dispatch.guard_failed", error_type=type(_guard_exc).__name__)
+                # #2686: a check that could not run follows deny_on_error.
+                if _guard_check_error_denies(workspace_id):
+                    result_content = f"[guard_blocked] {FM.RUNTIME_TOOL_CHECK_ERROR_MESSAGE}"
+                    _guard_blocked_non_mcp = True
         if _approval_hit is not None:
             _held = self._approval_gate(tc, turns, _approval_hit)
             if _held is not None:

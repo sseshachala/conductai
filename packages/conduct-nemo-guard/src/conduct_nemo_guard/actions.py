@@ -30,7 +30,7 @@ import os
 from typing import Any
 
 from conduct_nemo_guard._client import GuardCheckClient, GuardCheckError
-from conduct_nemo_guard._decisions import GuardDecision
+from conduct_nemo_guard._decisions import GuardDecision, unrecognized_decision
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +121,8 @@ async def conduct_guard_check(
         )
     else:
         decision = GuardDecision.parse(raw)
+        if decision.verdict == "unknown":
+            decision = unrecognized_decision(decision.raw)
 
     return {
         "verdict": decision.verdict,

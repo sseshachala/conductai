@@ -96,3 +96,12 @@ class ConductGuardBlocked(Exception):
     def __init__(self, decision: GuardDecision):
         super().__init__(decision.message or decision.raw or "blocked by Conduct Guard")
         self.decision = decision
+
+
+def unrecognized_decision(raw: str) -> GuardDecision:
+    """#2686: a guard_check reply this client cannot parse is not an allow."""
+    return GuardDecision(
+        verdict="block",
+        raw=raw or "unrecognized_policy_result",
+        message="Conduct returned a policy result this client does not recognize (fail_closed).",
+    )

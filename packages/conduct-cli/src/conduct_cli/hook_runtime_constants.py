@@ -32,3 +32,12 @@ NOT_INSTALLED = "not installed"
 
 # Placeholder in the hook.py template, replaced with the writer's version.
 WRITER_VERSION_PLACEHOLDER = "__CONDUCT_WRITER_VERSION__"
+
+# #2686: what the pre-tool launcher does when the hook cannot run (conduct-cli
+# missing for that interpreter, or an unexpected error). Read from the local
+# Guard config without importing conduct-cli.
+CONFIG_RELATIVE_PATH = ".conduct/config.json"
+LAUNCHER_FAIL_CLOSED_MESSAGE = (
+    "[ConductGuard] %s - tool call blocked (fail-closed). Run: " + FIX_COMMAND + "\n"
+)
+LAUNCHER_FAIL_OPEN_MESSAGE = "[ConductGuard] %s - tool call allowed (fail-open). Run: " + FIX_COMMAND + "\n"

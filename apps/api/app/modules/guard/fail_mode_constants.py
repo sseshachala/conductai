@@ -23,3 +23,9 @@ RESPONSE_GATE_ERROR_MESSAGE = (
 )
 # record_fail_open surface label for an allowed, unchecked response.
 FAIL_OPEN_SURFACE_RESPONSE = "proxy_response"
+
+# Workflow brain/agentic tool call whose Guard check could not run (#2686).
+RUNTIME_TOOL_CHECK_ERROR_MESSAGE = (
+    "ConductGuard could not check this tool call, and this workspace blocks "
+    "tool calls when a policy check fails."
+)

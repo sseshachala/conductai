@@ -38,6 +38,7 @@ from conduct_cli.hooks.base import (
     load_config,
     post_event,
     record_hook_heartbeat,
+    restrict_to_owner,
     run_drain_daemon,
 )
 from conduct_cli.hooks.policy_scan import (
@@ -118,7 +119,13 @@ def _post_signature_invalid_event(expected_sig, computed_sig, policy_version, ho
 # ── Policy sync ───────────────────────────────────────────────────────────────
 
 def _maybe_sync_policy() -> None:
-    """Sync policy from daemon (instant) or remote API (once per minute). Never raises."""
+    """Sync policy from daemon (instant) or remote API (once per minute). Never raises.
+
+    #2686: a policy from either source is accepted only if its signature
+    verifies and it does not downgrade fail_closed without the token. An
+    accepted policy also refreshes fail_mode and advisory_mode in the local
+    config, which the hook reads when the policy file itself is unusable.
+    """
     try:
         cfg = load_config()
         workspace_id = cfg.get("workspace_id") or cfg.get("workspace")
@@ -128,22 +135,20 @@ def _maybe_sync_policy() -> None:
             return
 
         pol_path = active_policy_path()
-
-        if _daemon_alive():
+        from_daemon = _daemon_alive()
+        if from_daemon:
             url = f"{_DAEMON_URL}/policy?workspace_id={workspace_id}"
             with urllib.request.urlopen(url, timeout=1) as resp:
                 remote = json.loads(resp.read())
-            pol_path.write_text(json.dumps(remote, indent=2))
-            return
-
-        if VERSION_CACHE_PATH.exists():
-            cache = json.loads(VERSION_CACHE_PATH.read_text())
-            if time.time() - cache.get("ts", 0) < VERSION_CACHE_TTL:
-                return
-        url = f"{api_url}/guard/policies/sync?workspace_id={workspace_id}"
-        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {agent_token}"} if agent_token else {})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            remote = json.loads(resp.read())
+        else:
+            if VERSION_CACHE_PATH.exists():
+                cache = json.loads(VERSION_CACHE_PATH.read_text())
+                if time.time() - cache.get("ts", 0) < VERSION_CACHE_TTL:
+                    return
+            url = f"{api_url}/guard/policies/sync?workspace_id={workspace_id}"
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {agent_token}"} if agent_token else {})
+            with urllib.request.urlopen(req, timeout=2) as resp:
+                remote = json.loads(resp.read())
 
         import platform as _platform
         if not _verify_policy_signature(remote):
@@ -159,11 +164,14 @@ def _maybe_sync_policy() -> None:
         local_version  = ""
         local_policy: dict = {}
         if pol_path.exists():
-            local_policy  = json.loads(pol_path.read_text())
-            local_version = local_policy.get("version", "")
+            try:
+                local_policy  = json.loads(pol_path.read_text())
+                local_version = local_policy.get("version", "")
+            except Exception:
+                local_policy = {}
 
-        old_mode = local_policy.get("fail_mode", "fail_open")
-        new_mode = remote.get("fail_mode", "fail_open")
+        old_mode = local_policy.get("fail_mode", "fail_closed")
+        new_mode = remote.get("fail_mode", "fail_closed")
         if old_mode == "fail_closed" and new_mode != "fail_closed":
             expected = local_policy.get("fail_mode_downgrade_token")
             provided = remote.get("fail_mode_downgrade_token")
@@ -172,15 +180,35 @@ def _maybe_sync_policy() -> None:
                     expected_sig=f"fail_mode_downgrade_token:{expected}",
                     computed_sig=f"fail_mode_downgrade_token:{provided}",
                     policy_version=remote_version,
-                    hostname=__import__("platform").node(),
+                    hostname=_platform.node(),
                 )
                 return
 
-        if remote_version != local_version:
+        if from_daemon or remote_version != local_version:
             pol_path.write_text(json.dumps(remote, indent=2))
-        VERSION_CACHE_PATH.write_text(json.dumps({"ts": time.time(), "version": remote_version}))
+        _mirror_policy_modes(remote)
+        if not from_daemon:
+            VERSION_CACHE_PATH.write_text(json.dumps({"ts": time.time(), "version": remote_version}))
     except Exception:
         pass
+
+
+def _mirror_policy_modes(policy: dict) -> None:
+    """Copy fail_mode / advisory_mode from an accepted policy into the local
+    config. Atomic replace, so a concurrent hook never reads a torn file."""
+    changes: dict = {}
+    if policy.get("fail_mode") in ("fail_open", "fail_closed"):
+        changes["fail_mode"] = policy["fail_mode"]
+    if isinstance(policy.get("advisory_mode"), bool):
+        changes["advisory_mode"] = policy["advisory_mode"]
+    cfg = load_config()
+    if not cfg or all(cfg.get(k) == v for k, v in changes.items()):
+        return
+    cfg.update(changes)
+    tmp = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2))
+    restrict_to_owner(tmp)
+    os.replace(tmp, CONFIG_PATH)
 
 
 # ── Fail mode ─────────────────────────────────────────────────────────────────
@@ -470,6 +498,11 @@ def main() -> None:
     try:
         data = json.load(sys.stdin)
     except Exception:
+        # #2686: input we cannot parse cannot be checked; follow the fail mode.
+        if _get_fail_mode() == "fail_closed":
+            print(PI.MALFORMED_INPUT_MESSAGE)
+            print(PI.MALFORMED_INPUT_MESSAGE, file=sys.stderr)
+            sys.exit(2)
         sys.exit(0)
     record_hook_heartbeat("pre_tool_use")
     from .session_usage import handle as collect_usage
