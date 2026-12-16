@@ -224,6 +224,18 @@ async def forward_v1(st: GatewayCall):
     )
 
 
+def stream_operation(st: GatewayCall) -> str:
+    """Wire protocol of the stream the client receives."""
+    _v2_plan = st.v2_plan
+    return (
+        "openai_chat_completions" if _v2_plan and _v2_plan.needs_anthropic_conversion
+        else _v2_plan.operation if _v2_plan
+        else "openai_responses" if st.request.url.path.endswith("/responses")
+        else "anthropic_messages" if st.provider == "anthropic"
+        else "openai_chat_completions"
+    )
+
+
 def wrap_stream_tool_gate(st: GatewayCall, _response, _routing_meta):
     """#2155 — streaming tool_call gate. Returns ``(response, outcome)``.
 
@@ -255,13 +267,7 @@ def wrap_stream_tool_gate(st: GatewayCall, _response, _routing_meta):
     # set decision + execution_status and to merge correlation_ids into
     # routing_meta instead of a false-positive "allowed / ok".
     _tool_stream_outcome = _StreamGateOutcome()
-    _stream_operation = (
-        "openai_chat_completions" if _v2_plan and _v2_plan.needs_anthropic_conversion
-        else _v2_plan.operation if _v2_plan
-        else "openai_responses" if st.request.url.path.endswith("/responses")
-        else "anthropic_messages" if st.provider == "anthropic"
-        else "openai_chat_completions"
-    )
+    _stream_operation = stream_operation(st)
     _stream_gate = _wrap_tool_stream_gate
     _stream_gate_args = {}
     if _stream_operation != "openai_chat_completions":
@@ -353,10 +359,15 @@ async def apply_response_gate(st: GatewayCall, _response, _routing_meta):
         and isinstance(_response, StreamingResponse)
         and _response.status_code < 400
     ):
+        # #2686: hold the reply only where a response rule can block it.
+        from app.modules.guard.gateway_stream_hold import workspace_holds_streamed_replies
+        _hold = await run_in_threadpool(workspace_holds_streamed_replies, workspace_id)
         _response = _wrap_streaming_response(
             _response, workspace_id=workspace_id, provider=provider, model=model,
             clerk_user_id=st.clerk_user_id, agent_identity_id=st.agent_identity_id,
             agent_risk_tier=st.agent_risk_tier,
             ai_tool=st.ai_tool,
+            hold=_hold,
+            operation=stream_operation(st),
         )
     return _response, _routing_meta

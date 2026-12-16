@@ -23,3 +23,12 @@ RESPONSE_GATE_ERROR_MESSAGE = (
 )
 # record_fail_open surface label for an allowed, unchecked response.
 FAIL_OPEN_SURFACE_RESPONSE = "proxy_response"
+
+# A response-gate rule asked for approval. A reply cannot wait for a human
+# and a retry produces a different reply, so the reply is withheld (#2686).
+RESPONSE_APPROVAL_WITHHELD_MESSAGE = (
+    "This reply matched a ConductGuard rule that requires approval. Replies "
+    "cannot wait for approval, so it was withheld."
+)
+# Prefix for rule hits allowed because the workspace runs in advisory mode.
+ADVISORY_MESSAGE_PREFIX = "[advisory] "
