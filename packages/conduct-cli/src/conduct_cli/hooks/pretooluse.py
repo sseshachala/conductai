@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from conduct_cli import policy_integrity_constants as PI
 from conduct_cli.tool_groups import expand_match_tool, tool_matches
 # Periodic team-memory flush (every 8 hours): one implementation, in memory.py.
 from conduct_cli.memory import (
@@ -247,6 +248,13 @@ def _fetch_budget_status():
 
 # ── Policy matching ───────────────────────────────────────────────────────────
 
+def _untrusted_policy(reason: str):
+    """#2686 — a policy that cannot be read or verified follows the fail mode."""
+    if _get_fail_mode() == "fail_closed":
+        return None, "block", PI.RULE_ID, PI.BLOCK_MESSAGE.format(reason=reason)
+    return None, "allow", None, None
+
+
 def check_policy(tool_name: str, tool_input: dict, tokens_before: int = 0, *, fixture_approved: bool = False):
     """Return (matched_rule, action, rule_id, message) or (None, 'allow', None, None)."""
     pol_path = active_policy_path()
@@ -255,7 +263,7 @@ def check_policy(tool_name: str, tool_input: dict, tokens_before: int = 0, *, fi
     try:
         policy = json.loads(pol_path.read_text())
     except Exception:
-        return None, "allow", None, None
+        return _untrusted_policy(PI.REASON_UNREADABLE)
 
     if not _verify_policy_signature(policy):
         import platform as _platform
@@ -265,7 +273,7 @@ def check_policy(tool_name: str, tool_input: dict, tokens_before: int = 0, *, fi
             policy_version=policy.get("version"),
             hostname=_platform.node(),
         )
-        return None, "allow", None, None
+        return _untrusted_policy(PI.REASON_SIGNATURE)
 
     rules = policy.get("rules", [])
     if tool_name in expand_match_tool("shell") and tool_input.get("command"):

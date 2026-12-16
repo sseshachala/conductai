@@ -33,6 +33,7 @@ from app.tools.registrations.lens._shared import (
     _TS_UNTIL,
 )
 from app.tools.types import ToolDef
+from app.modules.guard import fail_mode_constants as FM
 
 # ── Migrated from Executor (epic #1655 PR 8/9) ─────────────────────────
 MIN_SIMILARITY_SCORE = 0.3  # Distance ceiling for pgvector semantic search (moved from Executor).
@@ -299,11 +300,11 @@ def get_guard_config(ctx):
             return {"configured": False}
         return {
             "enforcement_mode": cfg.enforcement_mode,
-            "fail_mode": getattr(cfg, "fail_mode", "fail_open"),
+            "fail_mode": getattr(cfg, "fail_mode", FM.DEFAULT_FAIL_MODE),
             "advisory_mode": cfg.advisory_mode,
             "notify_on_block": cfg.notify_on_block,
             "notify_on_budget": cfg.notify_on_budget,
-            "deny_on_error": getattr(cfg, "deny_on_error", False),
+            "deny_on_error": getattr(cfg, "deny_on_error", FM.DEFAULT_DENY_ON_ERROR),
             "persona": cfg.persona,
         }
     finally:

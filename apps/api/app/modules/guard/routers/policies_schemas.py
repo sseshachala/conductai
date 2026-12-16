@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel
+from app.modules.guard import fail_mode_constants as FM
 
 
 class PolicyOut(BaseModel):
@@ -97,7 +98,7 @@ class PolicySyncOut(BaseModel):
     workspace_id: str
     version: str
     persona: str
-    fail_mode: str = "fail_open"   # CLI hook reads this to decide outage behavior
+    fail_mode: str = FM.DEFAULT_FAIL_MODE   # CLI hook reads this to decide outage behavior
     advisory_mode: bool = False     # CLI hook reads this to skip blocking
     rules: list[PolicySyncRule]
     signature: Optional[str] = None    # HMAC-SHA256 hex; present when workspace has a signing key

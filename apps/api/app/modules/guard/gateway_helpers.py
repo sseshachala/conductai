@@ -130,7 +130,7 @@ def _apply_tier_resolution(
 
 # ── Response-gate evaluation (shared by non-streaming and streaming paths) ──
 
-def _evaluate_response_body(
+def _evaluate_response_body_or_raise(
     resp_body: dict,
     *,
     workspace_id: str,
@@ -144,33 +144,37 @@ def _evaluate_response_body(
     tool_names_generated: list[str] | None = None,
     tool_names_supplied: list[str] | None = None,
 ):
-    """#1733 PRs 4+5 — shared response-gate evaluator. Called by both the
-    non-streaming path (post-upstream, pre-return) and the streaming path
-    (end-of-stream, post-yield). Returns a ``PolicyDecision`` or ``None`` on
-    engine error. Never raises."""
-    try:
-        from app.guard.policy import evaluate_composed as _eval_composed
-        from app.guard.policy_types import PolicyContext as _PC
+    """#1733 PRs 4+5 — shared response-gate evaluator. Returns a
+    ``PolicyDecision``; raises on engine error so each caller decides."""
+    from app.guard.policy import evaluate_composed as _eval_composed
+    from app.guard.policy_types import PolicyContext as _PC
 
-        _ctx = _PC(
-            workspace_id=workspace_id,
-            clerk_user_id=clerk_user_id or None,
-            agent_identity_id=str(agent_identity_id) if agent_identity_id else None,
-            provider=provider,
-            model=model,
-            body=resp_body,
-            input_tokens=0,
-            db=None,
-            gate="response",  # #1733: inbound model reply
-            risk_tier=agent_risk_tier,
-            ai_tool=ai_tool,
-            tool_names_offered=tool_names_offered,
-            tool_names_generated=tool_names_generated,
-            tool_names_supplied=tool_names_supplied,
-        )
-        return _eval_composed(_ctx)
+    _ctx = _PC(
+        workspace_id=workspace_id,
+        clerk_user_id=clerk_user_id or None,
+        agent_identity_id=str(agent_identity_id) if agent_identity_id else None,
+        provider=provider,
+        model=model,
+        body=resp_body,
+        input_tokens=0,
+        db=None,
+        gate="response",  # #1733: inbound model reply
+        risk_tier=agent_risk_tier,
+        ai_tool=ai_tool,
+        tool_names_offered=tool_names_offered,
+        tool_names_generated=tool_names_generated,
+        tool_names_supplied=tool_names_supplied,
+    )
+    return _eval_composed(_ctx)
+
+
+def _evaluate_response_body(resp_body: dict, **kwargs):
+    """Streaming end-of-stream scan: telemetry only, so an engine error just
+    logs and returns ``None``. Never raises."""
+    try:
+        return _evaluate_response_body_or_raise(resp_body, **kwargs)
     except Exception as _e:
-        log.warning("guard.proxy.response_gate_error", err=str(_e))
+        log.warning("guard.proxy.response_gate_error", error_type=type(_e).__name__)
         return None
 
 
@@ -193,15 +197,16 @@ def _apply_response_gate(
     If a response-gate rule fires BLOCK, replace the upstream body with a
     Guard-blocked envelope; otherwise return the original response.
 
-    Never raises — response-gate failures log at WARN and pass the response
-    through, so the response path never breaks on a policy engine hiccup.
+    Never raises. If the check itself fails, the workspace's
+    ``deny_on_error`` setting decides (#2686): block by default, otherwise
+    pass the response through and record the fail-open.
     """
     try:
         import json as _json
         from app.guard.policy_types import PolicyAction as _PA
 
         resp_body = _json.loads(response.body or b"{}")
-        decision = _evaluate_response_body(
+        decision = _evaluate_response_body_or_raise(
             resp_body,
             workspace_id=workspace_id, provider=provider, model=model,
             clerk_user_id=clerk_user_id, agent_identity_id=agent_identity_id,
@@ -230,8 +235,8 @@ def _apply_response_gate(
             },
         )
     except Exception as _e:
-        log.warning("guard.proxy.response_gate_error", err=str(_e))
-        return response
+        from app.modules.guard.response_gate_failure import response_gate_error
+        return response_gate_error(response, workspace_id=workspace_id, error=_e)
 
 
 def _extract_stream_text(collected: bytes) -> str:
