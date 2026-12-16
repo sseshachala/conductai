@@ -1,6 +1,6 @@
 # ConductGuard — Hook & Tool Coverage
 
-ConductGuard intercepts AI tool calls by registering hooks into Claude Code's hook system. This document explains how the hooks work, which events fire, and what each decision type means.
+ConductGuard intercepts AI tool calls by registering native hooks in Claude Code, Codex, Copilot CLI, Cursor and Windsurf. This document explains how the hooks work, which events fire, and what each decision type means. What each surface does on replies, approvals, errors and when Guard is unreachable is listed in [Surface capabilities](enforcement_coverage.generated.md#surface-capabilities).
 
 This page describes the hook mechanism. Rule-by-rule capability claims are not
 maintained here: they are generated from the same machine-readable pack
@@ -18,14 +18,15 @@ Claude Code
     │       │
     │       ├── Exit 0  → tool runs normally
     │       ├── Exit 2  → tool is BLOCKED; message shown to user
-    │       └── Exit other → hook error (tool blocked, error logged)
+    │       └── Exit other → hook error; Claude Code does NOT block on it
     │
     └── PostToolUse hook ─── fires AFTER the tool executes
             │
-            └── Records tokens, cost, session summary to API
+            └── Records tokens, cost, session summary to API;
+                scans tool output (a block hit denies the next call)
 ```
 
-Both hooks call the same script: `~/.conductguard/hook.py`
+Both hooks call the same launcher: `~/.conduct/hook.py`
 
 The hook reads `event_type` from stdin JSON to determine which path to execute.
 
@@ -52,7 +53,7 @@ Contact your security team.
 
 ### 2. Policy rule check
 
-Evaluates the tool call against the cached policy set (`~/.conductguard/config.json`). Rules are matched in order:
+Evaluates the tool call against the cached, signed policy (`~/.conduct/policy.json`). A policy that is missing, unreadable or fails its signature check blocks the call when the workspace fail mode is `fail_closed` (the default). Rules are matched in order:
 
 | Field | Match logic |
 |---|---|
@@ -67,7 +68,7 @@ First matching rule wins. Actions:
 | `block` | 2 | Tool is blocked; message shown to user |
 | `warn` | 0 | Tool runs; warning logged to audit |
 | `audit` | 0 | Tool runs; event logged silently |
-| `approve` | 0 | Tool runs; explicitly approved |
+| `approval` | 2 until approved | Creates an approval request. Claude Code and Codex wait up to 240 s; other tools deny with an approval-pending message, and the retry after approval runs once |
 
 ---
 
@@ -91,16 +92,18 @@ After a tool call completes, the hook sends an audit event to `/guard/events` wi
 
 | Tool | Hook mechanism | Notes |
 |---|---|---|
-| **Claude Code** | Native PreToolUse/PostToolUse | Conditional on hook installation, sync, and supported event fields |
-| **Codex CLI** | Native PreToolUse/PostToolUse | Conditional on compatible hook registration and event fields |
-| **Cursor** | Conduct MCP via `npx mcp-remote` | Agent-invoked checks; see [MCP setup](conductguard_mcp.md) |
-| **Gemini CLI** | Conduct MCP via `npx mcp-remote` | Experimental, agent-invoked checks |
+| **Claude Code** | Native PreToolUse/PostToolUse | Tool output scanned; approvals wait up to 240 s |
+| **Codex CLI** | Native PreToolUse/PostToolUse | Tool output scanned; approvals wait up to 240 s |
+| **Copilot CLI** | Native preToolUse/postToolUse | No output scan; approvals deny until approved |
+| **Cursor** | Native preToolUse/postToolUse (failClosed) | No output scan; approvals deny until approved |
+| **Windsurf** | Native pre/post read_code, write_code, run_command, mcp_tool_use | No output scan; approvals deny until approved |
+| **Gemini CLI** | Conduct MCP via `npx mcp-remote` | Experimental, agent-invoked checks only |
 
 ---
 
 ## Tool Call Types Intercepted
 
-All tool calls that Claude Code makes are intercepted — not just file writes or shell commands. This includes:
+All tool calls that Claude Code sends to its PreToolUse hook are checked — not just file writes or shell commands. This includes:
 
 | Tool name | What it does |
 |---|---|
@@ -144,4 +147,4 @@ message: Force push detected. Make sure you've coordinated with your team.
 
 ## Hook Sync Cadence
 
-Policies are pulled from the server and written to `~/.conductguard/config.json` every 60 seconds by the background sync process. The hook reads from this local cache — no network call is made during the per-tool-call PreToolUse check (except for the spend budget check, which is a fast HTTP call).
+The hook refreshes `~/.conduct/policy.json` from the local daemon when it is running, or from the Guard API at most once a minute. A failed refresh keeps the cached policy. The policy decision itself reads only the local cache; the spend budget check is the one network call, and it fails open.

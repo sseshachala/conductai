@@ -19,9 +19,11 @@ from __future__ import annotations
 
 from app.modules.guard.enforcement import GATES
 
-# The four surfaces documented today in apps/api/app/modules/guard/routers/
-# and packages/conduct-cli/. Lens is a well-behaved caller through MCP + proxy
-# per docs/guard/architecture.md §8 — no separate row.
+# The four enforcement-point types. Concrete installable surfaces (each hook
+# client, the gateway, SDK adapters) and what each does on replies, streams,
+# approvals and errors are declared in surface_capabilities.py (#2686). Lens
+# is a well-behaved caller through MCP + proxy per docs/guard/architecture.md
+# §8 — no separate row.
 Surface = str  # one of PEP_CAPABILITIES.keys()
 
 PEP_CAPABILITIES: dict[Surface, frozenset[str]] = {
