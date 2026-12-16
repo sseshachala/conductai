@@ -260,12 +260,17 @@ def _write_proxy_env_windows(agent_token: str, proxy_url: str, *, copilot=True) 
 
     ps1_file = CONDUCT_DIR / "env.ps1"
     from .copilot import env_lines
+    from .claude_key_helper import ensure_helper
+    helper = ensure_helper()
     _write_private_env(ps1_file, "\n".join([
         SHELL_RC_MARKER,
         "# Edit ~/.conduct/env-override.ps1 to add your own vars — sourced after this file.",
         "",
         f'$env:ANTHROPIC_BASE_URL = "{proxy}/anthropic"',
-        f'$env:ANTHROPIC_API_KEY  = "{token}"',
+        # With the apiKeyHelper installed, Claude Code fetches a fresh token itself;
+        # an env key would outrank it and go stale in long sessions.
+        "Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue" if helper
+        else f'$env:ANTHROPIC_API_KEY  = "{token}"',
         '$env:CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1"',
         "",
         f'$env:OPENAI_BASE_URL = "{proxy}/openai/v1"',
@@ -279,7 +284,9 @@ def _write_proxy_env_windows(agent_token: str, proxy_url: str, *, copilot=True) 
         'if (Test-Path "$HOME/.conduct/env-override.ps1") { . "$HOME/.conduct/env-override.ps1" }',
         "",
     ]))
-    if _approve_claude_api_key(token):
+    if helper:
+        print(f"  {_guard_shared.GREEN}Claude Code: gateway token via apiKeyHelper{_guard_shared.RESET}")
+    elif _approve_claude_api_key(token):
         print(f"  {_guard_shared.GREEN}Claude Code: gateway key approved{_guard_shared.RESET}")
 
     # ponytail: prefer PS7 profile; fall back to WPS5 only if its file already exists
@@ -405,12 +412,16 @@ def _write_proxy_env(agent_token: str, proxy_url: str, *, copilot=True) -> tuple
     proxy = proxy_url.rstrip("/")
 
     from .copilot import env_lines
+    from .claude_key_helper import ensure_helper
+    helper = ensure_helper()
     _write_private_env(PROXY_ENV_FILE, "\n".join([
         SHELL_RC_MARKER,
         "# Edit ~/.conduct/env-override to add your own vars — sourced after this file.",
         "",
         f'export ANTHROPIC_BASE_URL="{proxy}/anthropic"',
-        f'export ANTHROPIC_API_KEY="{token}"',
+        # With the apiKeyHelper installed, Claude Code fetches a fresh token itself;
+        # an env key would outrank it and go stale in long sessions.
+        "unset ANTHROPIC_API_KEY" if helper else f'export ANTHROPIC_API_KEY="{token}"',
         'export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY="1"',
         "",
         f'export OPENAI_BASE_URL="{proxy}/openai/v1"',
@@ -424,7 +435,9 @@ def _write_proxy_env(agent_token: str, proxy_url: str, *, copilot=True) -> tuple
         "[ -f ~/.conduct/env-override ] && . ~/.conduct/env-override",
         "",
     ]))
-    if _approve_claude_api_key(token):
+    if helper:
+        print(f"  {_guard_shared.GREEN}Claude Code: gateway token via apiKeyHelper{_guard_shared.RESET}")
+    elif _approve_claude_api_key(token):
         print(f"  {_guard_shared.GREEN}Claude Code: gateway key approved{_guard_shared.RESET}")
 
     shell = os.environ.get("SHELL", "").lower()

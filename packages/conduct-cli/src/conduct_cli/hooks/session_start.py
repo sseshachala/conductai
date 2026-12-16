@@ -23,6 +23,8 @@ _PROXY_TOKEN_RE = re.compile(
     r"^\s*(?:export\s+)?ANTHROPIC_API_KEY\s*=\s*['\"]?(?:cond_agt_|guard-mt-)[A-Za-z0-9_-]+['\"]?\s*$",
     re.MULTILINE,
 )
+# Written instead of the export when Claude Code's apiKeyHelper supplies the token.
+_HELPER_MODE_RE = re.compile(r"^\s*unset\s+ANTHROPIC_API_KEY\s*$", re.MULTILINE)
 
 
 def _check_proxy_token() -> None:
@@ -50,6 +52,12 @@ def _check_proxy_token() -> None:
             expired = datetime.fromisoformat(exp) < datetime.now(timezone.utc)
     except Exception:
         cfg = {}
+
+    if _HELPER_MODE_RE.search(env_text):
+        # The helper refreshes on demand: only a missing token, or an expired
+        # one with nothing to refresh it, needs the user.
+        has_valid_token = bool(cfg.get("agent_token"))
+        expired = expired and not cfg.get("refresh_token")
 
     if has_valid_token and not expired:
         return

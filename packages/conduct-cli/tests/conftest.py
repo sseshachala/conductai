@@ -72,3 +72,10 @@ def _real_conduct_config_untouched():
     assert _real_config_fingerprint() == before, (
         f"the test session modified {_REAL_CONFIG}; a test wrote outside tmp_path"
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_key_helper(monkeypatch):
+    # The env writer would edit the real ~/.claude/settings.json; tests opt in.
+    from conduct_cli.guard_commands import claude_key_helper
+    monkeypatch.setattr(claude_key_helper, "ensure_helper", lambda: False)
