@@ -50,6 +50,8 @@ class FindingFix:
     automatic: bool = False
     guard_command: str | None = None
     guard_note: str | None = None
+    # Supported Guard setup and verification guide; set only with ``guard_command``.
+    guard_docs_url: str | None = None
 
 
 @dataclass

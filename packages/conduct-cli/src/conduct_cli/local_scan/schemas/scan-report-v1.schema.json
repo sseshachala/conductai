@@ -151,6 +151,11 @@
         },
         "guard_note": {
           "type": ["string", "null"]
+        },
+        "guard_docs_url": {
+          "description": "Supported Guard setup and verification guide; null when guard_command is null. Optional: reports from earlier 0.19+ releases omit it.",
+          "type": ["string", "null"],
+          "pattern": "^https://"
         }
       }
     },
