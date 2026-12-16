@@ -114,6 +114,15 @@ class GuardDecision:
         return cls(verdict="unknown", raw=stripped)
 
 
+def unrecognized_decision(raw: str) -> GuardDecision:
+    """#2686: a guard_check reply this client cannot parse is not an allow."""
+    return GuardDecision(
+        verdict="block",
+        raw=raw or "unrecognized_policy_result",
+        message="Conduct returned a policy result this client does not recognize (fail_closed).",
+    )
+
+
 def _strip_prefix(text: str, prefix: str) -> str:
     remainder = text[len(prefix):].strip()
     return remainder.lstrip(":—- ").strip() or None  # type: ignore[return-value]
@@ -396,6 +405,8 @@ class ConductGuard(CustomGuardrail):
         if self._federation_connection and (not raw or decision.verdict in ("unknown", "advisory")):
             return GuardDecision(verdict="block", raw="unverified_policy_result",
                                  message="Conduct did not return a verified policy decision.")
+        if decision.verdict == "unknown" and self._unreachable_fallback == "fail_closed":
+            return unrecognized_decision(decision.raw)
         return decision
 
     async def close(self) -> None:

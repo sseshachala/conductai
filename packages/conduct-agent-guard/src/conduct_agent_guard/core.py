@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from conduct_litellm_guard import GuardDecision
 from conduct_litellm_guard._client import GuardCheckClient, IdentityRequiredError
-from conduct_litellm_guard.guardrail import _tool_input
+from conduct_litellm_guard.guardrail import _tool_input, unrecognized_decision
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +74,8 @@ class ToolGuard:
                 tool_name=tool_name, tool_input=_tool_input(tool_input), session_id=session_id
             )
             decision = GuardDecision.parse(raw)
+            if decision.verdict == "unknown" and self._fallback == "fail_closed":
+                decision = unrecognized_decision(decision.raw)
         except IdentityRequiredError:
             decision = GuardDecision(verdict="block", raw="identity_required",
                                      message="Conduct identity verification required or denied.")

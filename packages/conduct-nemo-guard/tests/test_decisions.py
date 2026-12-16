@@ -145,3 +145,10 @@ def test_blocked_exception_falls_back_to_raw_when_no_message() -> None:
     d = GuardDecision(verdict="block", raw="raw string, no parse")
     exc = ConductGuardBlocked(d)
     assert "raw string" in str(exc)
+
+
+def test_unrecognized_decision_blocks() -> None:
+    """#2686: actions map an unparseable reply to block, not 'unknown'."""
+    from conduct_nemo_guard._decisions import unrecognized_decision
+    d = unrecognized_decision("SOMETHING NEW")
+    assert d.verdict == "block" and d.raw == "SOMETHING NEW"

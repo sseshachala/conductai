@@ -7,6 +7,13 @@ import pytest
 from conduct_cli.guard_commands import inventory
 
 
+@pytest.fixture(autouse=True)
+def _no_machine_guard_config(tmp_path, monkeypatch):
+    """The Guard config path is fixed at import; never read this machine's config."""
+    from conduct_cli.guard_commands import shared
+    monkeypatch.setattr(shared, "CONFIG_PATH", tmp_path / "guard-config.json")
+
+
 @pytest.fixture
 def local(tmp_path, monkeypatch):
     home = tmp_path / "home"

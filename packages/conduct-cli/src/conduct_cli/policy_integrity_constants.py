@@ -17,3 +17,9 @@ BLOCK_MESSAGE = (
     "keeps happening, the signing key on this machine may be out of date: "
     "ask your admin for the current key."
 )
+
+# Hook input that is not valid JSON (#2686).
+MALFORMED_INPUT_MESSAGE = (
+    "[ConductGuard] Could not read the tool call sent to the hook - tool call "
+    "blocked (fail-closed). Update your AI tool and run `conduct guard sync`."
+)
