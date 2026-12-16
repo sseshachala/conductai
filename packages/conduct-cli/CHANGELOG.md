@@ -8,6 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Changed
+- A local policy that cannot be read, or whose signature does not match the workspace signing key, now follows the workspace fail mode (#2686). With `fail_closed` (the default) the hook blocks the tool call with rule `policy-integrity` and tells you to run `conduct guard sync`. With `fail_open` it allows the call and reports the problem, as before. Workspaces without a signing key are unaffected.
+
 ## [0.20.1] - 2026-12-13
 
 ### Fixed

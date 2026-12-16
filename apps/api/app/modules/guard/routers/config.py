@@ -21,6 +21,7 @@ from app.core.auth import get_workspace_id, get_user_id, require_workspace_role,
 from app.core.database import get_db
 from app.models.workspace import Workspace
 from app.modules.guard.models import GuardConfig, GuardMemberConfig, GuardSpendBudget, WorkspaceSkillPack
+from app.modules.guard import fail_mode_constants as FM
 
 router = APIRouter(prefix="/guard/config", tags=["guard-config"])
 
@@ -124,12 +125,12 @@ def _config_to_out(cfg: GuardConfig) -> ConfigOut:
         alert_channel=cfg.alert_channel,
         alert_slack_integration_id=str(cfg.alert_slack_integration_id) if cfg.alert_slack_integration_id else None,
         enforcement_mode=cfg.enforcement_mode,
-        fail_mode=getattr(cfg, "fail_mode", "fail_open"),
+        fail_mode=getattr(cfg, "fail_mode", FM.DEFAULT_FAIL_MODE),
         notify_on_block=cfg.notify_on_block,
         notify_on_budget=cfg.notify_on_budget,
         automation_security_scan=bool(cfg.automation_security_scan),
         automation_workflow_trigger=bool(cfg.automation_workflow_trigger),
-        deny_on_error=getattr(cfg, "deny_on_error", True),
+        deny_on_error=getattr(cfg, "deny_on_error", FM.DEFAULT_DENY_ON_ERROR),
         advisory_mode=bool(getattr(cfg, "advisory_mode", False)),
         notify_on_fail_open=bool(getattr(cfg, "notify_on_fail_open", True)),
         inbox_auto_close_days=int(getattr(cfg, "inbox_auto_close_days", 30)),

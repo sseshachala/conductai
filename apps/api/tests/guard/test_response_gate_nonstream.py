@@ -5,8 +5,8 @@ Verifies:
   ConductGuard 451 envelope.
 - Response-gate rule that fires WARN passes the original body through.
 - ``flatten_response`` extracts text from Anthropic + OpenAI shapes.
-- The response gate short-circuits on error (fail-open) so a policy hiccup
-  never breaks the response path.
+- When the response gate itself errors, the workspace's deny_on_error
+  setting decides (#2686): block by default, else pass through and record.
 """
 from __future__ import annotations
 
@@ -90,18 +90,53 @@ def test_apply_response_gate_replaces_body_on_block():
     assert payload["error"]["gate"] == "response"
 
 
-def test_apply_response_gate_fails_open_on_error():
-    """A crash inside the response scan must not corrupt the response body."""
-    orig = _resp({"content": [{"type": "text", "text": "hi"}]})
+def _gate_with_engine_error(deny_on_error: bool):
+    orig = _resp({"content": [{"type": "text", "text": "unchecked-reply-7f3a"}]})
+    recorded = []
     with patch(
         "app.guard.policy.evaluate_composed",
         side_effect=RuntimeError("engine down"),
+    ), patch(
+        "app.modules.guard.response_gate_failure.workspace_denies_on_error",
+        return_value=deny_on_error,
+    ), patch(
+        "app.modules.guard.observability.record_fail_open",
+        side_effect=lambda *a, **k: recorded.append(k),
     ):
         out = _apply_response_gate(
             orig, workspace_id="ws-a", provider="anthropic",
             model="claude-3", clerk_user_id="u1", agent_identity_id=None,
         )
+    return orig, out, recorded
+
+
+def test_apply_response_gate_blocks_on_error_when_workspace_denies_on_error():
+    """#2686: a response the gate could not check is not passed through by
+    default; it follows the workspace's deny_on_error setting."""
+    from app.modules.guard import fail_mode_constants as FM
+    orig, out, recorded = _gate_with_engine_error(True)
+    assert out is not orig
+    assert out.status_code == FM.RESPONSE_GATE_ERROR_STATUS
+    payload = json.loads(out.body)
+    assert payload["error"]["type"] == FM.RESPONSE_GATE_ERROR_TYPE
+    assert payload["error"]["gate"] == "response"
+    assert "unchecked-reply-7f3a" not in out.body.decode()
+    assert recorded == []
+
+
+def test_apply_response_gate_passes_through_and_records_when_fail_open():
+    """With deny_on_error off the response is unchanged and the fail-open is
+    recorded so ops can see it."""
+    from app.modules.guard import fail_mode_constants as FM
+    orig, out, recorded = _gate_with_engine_error(False)
     assert out is orig
+    assert recorded and recorded[0]["surface"] == FM.FAIL_OPEN_SURFACE_RESPONSE
+
+
+def test_unknown_deny_on_error_setting_means_deny():
+    from app.modules.guard.response_gate_failure import workspace_denies_on_error
+    with patch("app.core.database.SessionLocal", side_effect=RuntimeError("db down")):
+        assert workspace_denies_on_error("ws-a") is True
 
 
 def test_apply_response_gate_context_labels_response_gate():

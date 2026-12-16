@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.modules.guard import fail_mode_constants as FM
 from app.core.auth import (
     authorize_hook_workspace,
     get_guard_hook_auth,
@@ -178,7 +179,7 @@ def sync_policies(
         workspace_id=workspace_id,
         version=version,
         persona="agent",
-        fail_mode=getattr(gc, "fail_mode", "fail_open") if gc else "fail_open",
+        fail_mode=getattr(gc, "fail_mode", FM.DEFAULT_FAIL_MODE) if gc else FM.DEFAULT_FAIL_MODE,
         advisory_mode=getattr(gc, "advisory_mode", False) if gc else False,
         rules=[
             PolicySyncRule(
