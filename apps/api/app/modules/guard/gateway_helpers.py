@@ -216,19 +216,26 @@ def _apply_response_gate(
             tool_names_generated=tool_names_generated,
             tool_names_supplied=tool_names_supplied,
         )
-        if decision is None or decision.action != _PA.BLOCK:
+        # #2686: an approval verdict withholds the reply too; a reply cannot
+        # wait for a human and a retry produces a different reply.
+        if decision is None or decision.action not in (_PA.BLOCK, _PA.APPROVAL):
             return response
+        from app.modules.guard import fail_mode_constants as _FM
         log.warning(
             "guard.proxy.response_blocked",
             workspace_id=workspace_id, provider=provider, model=model,
-            rule_id=decision.rule_id, reason=decision.reason,
+            rule_id=decision.rule_id, action=str(decision.action),
+        )
+        message = (
+            _FM.RESPONSE_APPROVAL_WITHHELD_MESSAGE if decision.action == _PA.APPROVAL
+            else decision.reason or "Response blocked by ConductGuard response-gate policy."
         )
         return JSONResponse(
             status_code=451,
             content={
                 "error": {
                     "type": "conduct_guard_response_block",
-                    "message": decision.reason or "Response blocked by ConductGuard response-gate policy.",
+                    "message": message,
                     "rule_id": decision.rule_id,
                     "gate": "response",
                 }
@@ -288,8 +295,16 @@ def _wrap_streaming_response(
     agent_risk_tier: str | None = None,
     ai_tool: str | None = None,
     on_close=None,
+    hold: bool = False,
+    operation: str = "anthropic_messages",
 ) -> StreamingResponse:
     """#1733 PR 5 — buffered end-of-stream response gate.
+
+    #2686: with ``hold`` (the workspace has response rules that can block),
+    the reply is held, checked, then released or replaced with one error
+    frame in the stream's protocol (``gateway_stream_hold``). A check that
+    cannot run follows the workspace's deny_on_error. Without ``hold`` the
+    scan below is telemetry only.
 
     Wraps the upstream StreamingResponse: yields each chunk to the client
     unchanged, accumulates the full body in memory, then at end-of-stream
@@ -302,9 +317,52 @@ def _wrap_streaming_response(
     """
     original_iterator = response.body_iterator
 
+    async def _check_held(body: bytes):
+        from starlette.concurrency import run_in_threadpool
+        from app.modules.guard.gateway_stream_hold import withheld_verdict
+        from app.modules.guard import fail_mode_constants as FM
+        from app.modules.guard.response_gate_failure import workspace_denies_on_error
+
+        text_str = _extract_stream_text(body)
+        if not text_str:
+            return None  # tool-only replies: the tool-call gate checks those
+        synthetic = {"content": [{"type": "text", "text": text_str}]}
+        try:
+            decision = await run_in_threadpool(
+                lambda: _evaluate_response_body_or_raise(
+                    synthetic, workspace_id=workspace_id, provider=provider, model=model,
+                    clerk_user_id=clerk_user_id, agent_identity_id=agent_identity_id,
+                    agent_risk_tier=agent_risk_tier, ai_tool=ai_tool,
+                )
+            )
+        except Exception as _e:
+            deny = await run_in_threadpool(workspace_denies_on_error, workspace_id)
+            log.warning("guard.proxy.response_stream_gate_error",
+                        workspace_id=workspace_id, error_type=type(_e).__name__, denied=deny)
+            if deny:
+                return FM.RESPONSE_GATE_ERROR_TYPE, FM.RESPONSE_GATE_ERROR_MESSAGE
+            try:
+                from app.modules.guard.observability import record_fail_open
+                record_fail_open(None, workspace_id=workspace_id,
+                                 surface=FM.FAIL_OPEN_SURFACE_RESPONSE, error=_e)
+            except Exception:  # noqa: BLE001 - observability must not change the decision
+                pass
+            return None
+        verdict = withheld_verdict(decision)
+        if verdict is not None:
+            log.warning("guard.proxy.response_stream_withheld",
+                        workspace_id=workspace_id, provider=provider, model=model,
+                        rule_id=decision.rule_id, action=str(decision.action))
+        return verdict
+
     async def _wrapped():
         collected = bytearray()
         try:
+            if hold:
+                from app.modules.guard.gateway_stream_hold import hold_and_gate
+                async for chunk in hold_and_gate(original_iterator, operation=operation, check=_check_held):
+                    yield chunk
+                return
             async for chunk in original_iterator:
                 if isinstance(chunk, str):
                     chunk_bytes = chunk.encode("utf-8")

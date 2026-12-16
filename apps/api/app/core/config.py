@@ -274,9 +274,10 @@ class Settings(BaseSettings):
     # validator + redactor once assembled, and emitted only if
     # validation passes. On failure, a synthetic SSE error frame
     # replaces the tool_call — no raw unsafe bytes reach the client.
-    # Default OFF so the shim's current 400 rejection stays live in
-    # prod until this is verified end-to-end.
-    guard_gateway_tools_stream_enabled: bool = False
+    # #2686: default ON so streamed tool calls are checked like
+    # non-streamed ones; set GUARD_GATEWAY_TOOLS_STREAM_ENABLED=false to
+    # restore the shim's 400 rejection and pass-through on native routes.
+    guard_gateway_tools_stream_enabled: bool = True
 
     # #2170 PR 3 — brain_block sends stream=true through the canonical
     # /completions shim when this is set (uses SSE reassembly on the

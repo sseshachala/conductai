@@ -49,16 +49,13 @@ _HOOK_FAIL_MODE = (
 )
 _HOOK_ENGINE_ERROR = (
     C.FOLLOWS_FAIL_MODE,
-    "An unreadable or wrongly signed policy follows fail_mode (check_policy).",
+    "An unreadable or wrongly signed policy, unparseable hook input, conduct-cli "
+    "missing for the hook's Python, or an unexpected hook error follows fail_mode "
+    "(check_policy, pretooluse.main, guard_commands/hooks.py launcher).",
 )
 _HOOK_GAPS = (
-    "The hook launcher exits 0 (allow) when conduct-cli cannot be imported "
-    "(guard_commands/hooks.py launcher).",
-    "Malformed hook input exits 0 (pretooluse.main).",
     "A failed background policy sync keeps the stale cached policy without "
     "warning (pretooluse._maybe_sync_policy).",
-    "fail_mode and advisory_mode are copied into the local config by "
-    "`conduct guard setup` only; background sync does not refresh them.",
 )
 _EDITOR_GAPS = (
     "Post-call hooks record the call; they do not scan tool output.",
@@ -83,9 +80,7 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             offline=_HOOK_FAIL_MODE,
             advisory_mode=(C.HONORED, "Matches are recorded as audited and allowed."),
         ),
-        known_gaps=_HOOK_GAPS + (
-            "Any uncaught hook exception exits 1, which Claude Code does not treat as a block.",
-        ),
+        known_gaps=_HOOK_GAPS,
     ),
     SurfaceDeclaration(
         id="codex", label="Codex hook", pep="hook", gates=frozenset({"action"}),
@@ -168,24 +163,26 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             pre_call=(C.ENFORCED, "Prompt gate on every routed request; block returns 403 "
                       "(gateway_phase_policy)."),
             response=(C.ENFORCED, "Non-streaming replies: tool-argument check (502) and response "
-                      "gate (451) before return (gateway_helpers._apply_response_gate)."),
-            streaming=(C.CONDITIONAL, "Streamed tool calls are held and checked only when the "
-                       "request has tools and guard_gateway_tools_stream_enabled is on or a v2 "
-                       "plan applies. Streamed text is scanned after it is sent (log only)."),
+                      "gate (451) before return; an approval verdict withholds the reply "
+                      "(gateway_helpers._apply_response_gate)."),
+            streaming=(C.ENFORCED, "Streamed tool calls are held and checked "
+                       "(guard_gateway_tools_stream_enabled, default on). Streamed text is held "
+                       "and checked when the workspace has response rules that can block; "
+                       "otherwise it streams unchanged (gateway_stream_hold)."),
             approval=(C.DENY_UNTIL_APPROVED, "Returns 428 guard_approval_required; a bound, "
                       "approved retry proceeds once."),
             observation=(C.OBSERVED, "Every request is recorded with usage and decision."),
-            on_error=(C.FOLLOWS_DENY_ON_ERROR, "Policy load and response-gate errors follow "
-                      "deny_on_error (default on); streamed tool-policy errors always deny."),
+            on_error=(C.FOLLOWS_DENY_ON_ERROR, "Policy load, response-gate and held-stream check "
+                      "errors follow deny_on_error (default on); streamed tool-policy errors "
+                      "always deny."),
             offline=(C.NOT_APPLICABLE, "The gateway is part of Guard."),
-            advisory_mode=(C.IGNORED, "Workspace advisory_mode is not read on this path."),
+            advisory_mode=(C.HONORED, "Block and approval rule hits are recorded as warnings "
+                           "(app/guard/policy.evaluate); caps and engine errors still block."),
         ),
         known_gaps=(
-            "Streamed text replies are never blocked; the end-of-stream scan only logs.",
-            "Streamed tool calls are unchecked unless guard_gateway_tools_stream_enabled is on "
-            "(default off) or a v2 plan applies.",
-            "An approval verdict at the response gate passes the reply through.",
-            "Workspace advisory_mode is ignored.",
+            "Setting GUARD_GATEWAY_TOOLS_STREAM_ENABLED=false turns off streamed tool-call "
+            "checks on routes without a v2 plan.",
+            "A held reply is delivered all at once after the check, not token by token.",
         ),
     ),
     SurfaceDeclaration(
@@ -216,13 +213,12 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             approval=(C.PAUSES_RUN, "Block-level approval pauses the run; a per-tool approval "
                       "returns [approval_pending] to the model instead of pausing."),
             observation=(C.OBSERVED, "Run events record each decision."),
-            on_error=(C.FOLLOWS_DENY_ON_ERROR, "Policy load follows deny_on_error."),
+            on_error=(C.FOLLOWS_DENY_ON_ERROR, "Policy load and per-tool check errors follow "
+                      "deny_on_error (blocks/brain_tools.py)."),
             offline=(C.NOT_APPLICABLE, "Runs inside Conduct."),
             advisory_mode=(C.HONORED, "Block-level scan only."),
         ),
         known_gaps=(
-            "A rule-evaluation exception in the per-tool check is logged and the call proceeds "
-            "(blocks/brain_tools.py).",
             "Per-tool checks ignore advisory_mode.",
         ),
     ),
@@ -240,10 +236,9 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             observation=(C.OBSERVED, "Each check is recorded by guard_check."),
             on_error=(C.FOLLOWS_DENY_ON_ERROR, "Server-side errors follow deny_on_error."),
             offline=(C.FAIL_CLOSED, "Unreachable Guard denies by default (unreachable_fallback)."),
-            advisory_mode=(C.HONORED, "Advisory verdicts are allowed."),
+            advisory_mode=(C.HONORED, "Advisory verdicts are allowed; an unrecognized reply "
+                           "blocks under fail_closed."),
         ),
-        known_gaps=("Verdicts 'unknown' and 'advisory', including the MCP fail-open error "
-                    "string, are allowed.",),
     ),
     SurfaceDeclaration(
         id="litellm", label="LiteLLM guardrail (conduct-litellm-guard)",

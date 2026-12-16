@@ -201,14 +201,21 @@ class TestFlagOn:
         assert resp.status_code == 400
         assert "duplicate" in resp.text
 
-    def test_stream_true_with_tools_400(
+    def test_stream_true_with_tools_400_when_stream_gate_is_turned_off(
         self, client: TestClient, captured_handler: _CapturedCall, tools_enabled: None,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        # #2686: the stream tool gate is on by default; this is the opt-out.
+        monkeypatch.setattr(completions_shim.settings, "guard_gateway_tools_stream_enabled", False)
         body = _tools_body(stream=True)
         resp = client.post("/gateway/v1/completions", headers=_AUTH, json=body)
         assert resp.status_code == 400
         assert captured_handler.captured is None
         assert "2155" in resp.text
+
+    def test_stream_gate_is_on_by_default(self) -> None:
+        from app.core.config import Settings
+        assert Settings.model_fields["guard_gateway_tools_stream_enabled"].default is True
 
     def test_tool_role_requires_tool_call_id(
         self, client: TestClient, captured_handler: _CapturedCall, tools_enabled: None,

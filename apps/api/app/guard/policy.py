@@ -635,10 +635,19 @@ def evaluate(
         inject_guidance = bool(winner_full.get("inject_guidance"))
         guidance = (winner_full.get("guidance") or winner_full.get("message") or winner_full.get("description")) if inject_guidance else None
         mapped = {"BLOCK": "BLOCK", "WARN": "WARN", "APPROVAL": "APPROVAL"}.get(w_action, "ALLOW")
+        message = effective_message(winner_full, winner_source)
+        advisory = mapped in ("BLOCK", "APPROVAL") and _workspace_advisory_mode(db, policy_ws_id)
+        if advisory:
+            # #2686: advisory mode records rule hits instead of enforcing them,
+            # as the hooks and MCP already do. Caps and engine errors are not rules.
+            from app.modules.guard.fail_mode_constants import ADVISORY_MESSAGE_PREFIX
+            mapped = "WARN"
+            message = ADVISORY_MESSAGE_PREFIX + (message or w_action.lower())
         return {
             "action": mapped,
+            "advisory": advisory,
             "rule_id": winner_full.get("rule_id") or winner_full.get("id"),
-            "message": effective_message(winner_full, winner_source),
+            "message": message,
             "inject_guidance": inject_guidance,
             "guidance": guidance,
             "rule": winner_full,
@@ -648,6 +657,17 @@ def evaluate(
         }
     finally:
         db.close()
+
+
+def _workspace_advisory_mode(db, workspace_id: str) -> bool:
+    """The workspace's advisory_mode; False (enforce) when it cannot be read."""
+    try:
+        from app.modules.guard.models import GuardConfig as _GuardConfig
+        cfg = db.query(_GuardConfig).filter(_GuardConfig.workspace_id == uuid.UUID(workspace_id)).first()
+        return cfg is not None and cfg.advisory_mode is True
+    except Exception as exc:  # noqa: BLE001 - unknown means enforce
+        log.warning("guard.proxy.advisory_lookup_failed", error_type=type(exc).__name__)
+        return False
 
 
 # ─── Composable engine — #1225 Phase 3 ────────────────────────────────────────

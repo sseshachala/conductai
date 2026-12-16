@@ -68,3 +68,13 @@ MAX_CORRELATION_ID_LEN = 128
 # Streaming health probe (no provider call, no charge).
 HEALTH_PROBE_FRAMES = 3
 HEALTH_PROBE_INTERVAL_SECONDS = 0.2
+
+# #2686: streamed replies held for the response gate. Only workspaces with
+# response rules that can block are held; everyone else streams unchanged.
+STREAM_HOLD_MAX_BYTES = 8 * 1024 * 1024
+STREAM_HOLD_BLOCK_ERROR_TYPE = "conduct_guard_response_block"
+STREAM_HOLD_UNVERIFIED_ERROR_TYPE = "conduct_guard_response_unverified"
+STREAM_HOLD_TOO_LARGE_MESSAGE = "Reply is too large for ConductGuard to check, so it was withheld."
+OPERATION_ANTHROPIC_MESSAGES = "anthropic_messages"
+OPERATION_OPENAI_RESPONSES = "openai_responses"
+OPERATION_OPENAI_CHAT = "openai_chat_completions"
