@@ -8,6 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Changed
+- `conduct guard sync` no longer sets Claude Code's `apiKeyHelper`, and `~/.conduct/env` exports `ANTHROPIC_API_KEY` again, as before 0.21.1. A long Claude Code session needs a restart after the Conduct token rotates. An `apiKeyHelper` that 0.21.1 added is left in place and has no effect, because `ANTHROPIC_API_KEY` takes precedence over it.
+
 ## [0.21.1] - 2026-12-16
 
 ### Fixed

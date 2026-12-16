@@ -112,7 +112,8 @@ def test_skips_when_claude_code_is_absent(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="posix env file")
 @pytest.mark.parametrize("helper", [True, False])
-def test_env_file_drops_the_key_only_when_the_helper_is_installed(tmp_path, monkeypatch, helper):
+def test_env_file_always_exports_the_key(tmp_path, monkeypatch, helper):
+    """Sync no longer installs apiKeyHelper (0.21.2); the env key stays."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("SHELL", "/bin/zsh")
     monkeypatch.setattr(gateway, "CONDUCT_DIR", tmp_path / ".conduct")
@@ -122,8 +123,8 @@ def test_env_file_drops_the_key_only_when_the_helper_is_installed(tmp_path, monk
     gateway._write_proxy_env("cond_agt_tok", "https://gw.example.test")
     env = (tmp_path / ".conduct" / "env").read_text()
     assert 'ANTHROPIC_BASE_URL="https://gw.example.test/anthropic"' in env
-    assert ('export ANTHROPIC_API_KEY=' in env) is not helper
-    assert ("unset ANTHROPIC_API_KEY" in env) is helper
+    assert 'export ANTHROPIC_API_KEY="cond_agt_tok"' in env
+    assert "unset ANTHROPIC_API_KEY" not in env
     assert 'export OPENAI_API_KEY="cond_agt_tok"' in env  # other tools unchanged
 
 
