@@ -31,12 +31,8 @@ def _org_ws_subquery(db: Session, workspace_id: str):
 
 
 def _latest_pack(db: Session, slug: str) -> SkillPack | None:
-    return (
-        db.query(SkillPack)
-        .filter(SkillPack.slug == slug)
-        .order_by(SkillPack.version.desc())
-        .first()
-    )
+    from app.modules.guard.policy_engine import latest_pack
+    return latest_pack(db, slug)
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────

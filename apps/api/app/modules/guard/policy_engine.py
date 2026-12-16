@@ -355,6 +355,23 @@ def _get_pack(db: Session, slug: str, pinned_version: str | None) -> SkillPack |
     return db.get(SkillPack, (slug, max(versions, key=_skill_pack_version_key)))
 
 
+def latest_pack(db: Session, slug: str, pinned_version: str | None = None) -> SkillPack | None:
+    """The pack row enforcement uses: the pinned version, else the numerically
+    highest one ("2.19.1" > "2.9.0"). Display paths must use this too; ordering
+    the version column as text picks 2.9.0 over 2.19.1."""
+    return _get_pack(db, slug, pinned_version)
+
+
+def latest_per_slug(packs: list[SkillPack]) -> list[SkillPack]:
+    """Keep only each slug's numerically highest version, in slug order."""
+    best: dict[str, SkillPack] = {}
+    for pack in packs:
+        current = best.get(pack.slug)
+        if current is None or _skill_pack_version_key(pack.version) > _skill_pack_version_key(current.version):
+            best[pack.slug] = pack
+    return [best[slug] for slug in sorted(best)]
+
+
 def _write_cache(
     db: Session,
     workspace_id: uuid.UUID,

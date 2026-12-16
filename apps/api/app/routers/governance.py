@@ -91,14 +91,8 @@ class NarrativeOut(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _latest_pack(db: Session, slug: str, pinned: str | None) -> SkillPack | None:
-    if pinned:
-        return db.get(SkillPack, (slug, pinned))
-    return (
-        db.query(SkillPack)
-        .filter(SkillPack.slug == slug)
-        .order_by(SkillPack.version.desc())
-        .first()
-    )
+    from app.modules.guard.policy_engine import latest_pack
+    return latest_pack(db, slug, pinned)
 
 
 def _split_framework(token: str) -> tuple[str, str | None]:
