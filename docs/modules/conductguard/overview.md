@@ -48,14 +48,18 @@ SECURITY / TEAM LEAD
 
 ## AI Tools Covered
 
-ConductGuard works by registering a **PreToolUse hook** and **PostToolUse hook** into Claude Code's hook system. The hooks intercept every tool call before it executes.
+ConductGuard registers native pre-tool and post-tool hooks in each supported AI tool. The pre-tool hook checks every tool call against the synced, signed policy before it runs.
 
 | AI Tool | Coverage |
 |---|---|
-| Claude Code | Full — PreToolUse + PostToolUse |
-| Codex CLI | Full — PreToolUse + PostToolUse |
-| Cursor | Via MCP (`npx mcp-remote /mcp`; see [conductguard_mcp.md](conductguard_mcp.md)) |
-| Gemini CLI | Via MCP server |
+| Claude Code | PreToolUse + PostToolUse hooks; tool output scanned; approvals wait up to 240 s |
+| Codex CLI | PreToolUse + PostToolUse hooks; tool output scanned; approvals wait up to 240 s |
+| Copilot CLI | preToolUse + postToolUse hooks; approvals deny until approved |
+| Cursor | preToolUse + postToolUse hooks; approvals deny until approved |
+| Windsurf | pre/post hooks for file reads and writes, commands and MCP tool use |
+| Gemini CLI | Conduct MCP only (agent-invoked `guard_check`) |
+
+What each surface does on replies, streams, approvals, errors and when Guard is unreachable is listed in [Surface capabilities](enforcement_coverage.generated.md#surface-capabilities).
 
 ---
 

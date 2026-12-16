@@ -3,14 +3,213 @@
 
 # ConductGuard Enforcement Coverage
 
-This evidence matrix is generated from the versioned `enforcement` contract in `apps/api/app/modules/guard/skill_packs/*.json`. Surface status meanings:
+This evidence matrix has two parts. Surface capabilities say what each installable surface does before a call, on the reply, on a stream, on approval, on errors and offline. Rule coverage is generated from the versioned `enforcement` contract in `apps/api/app/modules/guard/skill_packs/*.json`.
+
+## Surface capabilities
+
+Generated from `apps/api/app/modules/guard/surface_capabilities.py`. One row per surface a workspace can install. Modes: `enforced` stops the action or reply; `conditional` enforces only under the stated condition; `next_call` records now and denies the next call on a block hit; `advisory` warns or records only; `observed` records without a policy check; `not_supported` means the surface cannot see it. Error modes: `fail_closed`, `follows_fail_mode` (default fail_closed), `follows_deny_on_error` (default on), `fail_open`.
+
+| Surface | Enforcement point | Gates | Pre-call | Response | Streaming | Approval | Observation | Engine error | Guard unreachable | Advisory mode | Live acceptance |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Claude Code hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | pending |
+| Codex hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | pending |
+| Copilot CLI hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `follows_fail_mode` | `honored` | pending |
+| Cursor hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
+| Windsurf hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
+| Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `conditional` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `ignored` | pending |
+| Conduct MCP guard_check | mcp | action | `advisory` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
+| Workflow runtime | runtime | action | `enforced` | `not_supported` | `not_supported` | `pauses_run` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
+| Agent SDK adapters (conduct-agent-guard) | mcp | action | `conditional` | `not_supported` | `not_supported` | `treated_as_deny` | `observed` | `follows_deny_on_error` | `fail_closed` | `honored` | pending |
+| LiteLLM guardrail (conduct-litellm-guard) | proxy | prompt | `conditional` | `not_supported` | `not_supported` | `treated_as_deny` | `observed` | `follows_deny_on_error` | `fail_closed` | `honored` | pending |
+
+### Claude Code hook
+
+Entry point: PreToolUse/PostToolUse hooks (packages/conduct-cli hooks/pretooluse.py, posttooluse.py)
+
+- **Pre-call** (`conditional`): Every tool call (matcher .*) is checked against the cached, signed policy when the hook is installed and synced; block exits 2.
+- **Response** (`next_call`): Tool output is scanned after the call; a block hit denies the next call once (posttooluse._scan_tool_output).
+- **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
+- **Approval** (`waits`): Waits up to 240 s (SURFACE_CLIENT_WAIT_SEC); hook timeout 300 s.
+- **Observation** (`observed`): PostToolUse records status, tokens and cost.
+- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy follows fail_mode (check_policy).
+- **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
+- **Advisory mode** (`honored`): Matches are recorded as audited and allowed.
+
+Known gaps:
+
+- The hook launcher exits 0 (allow) when conduct-cli cannot be imported (guard_commands/hooks.py launcher).
+- Malformed hook input exits 0 (pretooluse.main).
+- A failed background policy sync keeps the stale cached policy without warning (pretooluse._maybe_sync_policy).
+- fail_mode and advisory_mode are copied into the local config by `conduct guard setup` only; background sync does not refresh them.
+- Any uncaught hook exception exits 1, which Claude Code does not treat as a block.
+
+### Codex hook
+
+Entry point: Codex PreToolUse/PostToolUse hooks (same script as Claude Code)
+
+- **Pre-call** (`conditional`): Same policy check as Claude Code for the tool calls Codex sends to hooks.
+- **Response** (`next_call`): Same output scan as Claude Code; the token policy check is skipped.
+- **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
+- **Approval** (`waits`): Waits up to 240 s when the surface is detected as Codex; otherwise denies until approved.
+- **Observation** (`observed`): PostToolUse records status and output events.
+- **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy follows fail_mode (check_policy).
+- **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
+- **Advisory mode** (`honored`): Same as Claude Code.
+
+Known gaps:
+
+- The hook launcher exits 0 (allow) when conduct-cli cannot be imported (guard_commands/hooks.py launcher).
+- Malformed hook input exits 0 (pretooluse.main).
+- A failed background policy sync keeps the stale cached policy without warning (pretooluse._maybe_sync_policy).
+- fail_mode and advisory_mode are copied into the local config by `conduct guard setup` only; background sync does not refresh them.
+- Which Codex tool kinds reach hooks is not verified on a live install.
+
+### Copilot CLI hook
+
+Entry point: preToolUse/postToolUse hooks (hooks/copilot.py)
+
+- **Pre-call** (`conditional`): Runs the shared policy check in a subprocess (20 s); tool names are normalized.
+- **Response** (`not_supported`): Post hooks record an audited event; no output scan.
+- **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
+- **Approval** (`deny_until_approved`): No wait; denies with the approval-pending message.
+- **Observation** (`observed`): postToolUse and failure events are recorded.
+- **Engine error** (`fail_closed`): Subprocess timeout, OS error or a bad payload denies (hooks/copilot.py); policy problems follow fail_mode.
+- **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
+- **Advisory mode** (`honored`): Through the shared policy check.
+
+### Cursor hook
+
+Entry point: preToolUse/postToolUse/postToolUseFailure hooks (hooks/editors.py)
+
+- **Pre-call** (`conditional`): Denies with permission: deny. Shell, Read, Write and Delete are mapped; other tool names are checked as Cursor names them.
+- **Response** (`not_supported`): Post hooks record only.
+- **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
+- **Approval** (`deny_until_approved`): No wait; denies with the reason.
+- **Observation** (`observed`): Post and failure hooks are recorded.
+- **Engine error** (`fail_closed`): Hook installed with failClosed and a 25 s timeout; subprocess errors deny.
+- **Guard unreachable** (`fail_closed`): No workspace or no cached policy denies.
+- **Advisory mode** (`honored`): Through the shared policy check.
+
+Known gaps:
+
+- Post-call hooks record the call; they do not scan tool output.
+- A missing workspace or cached policy denies regardless of fail_mode (hooks/editors.run).
+- No beforeShellExecution, beforeMCPExecution or beforeReadFile hooks are installed.
+
+### Windsurf hook
+
+Entry point: pre_/post_ read_code, write_code, run_command, mcp_tool_use hooks (hooks/editors.py)
+
+- **Pre-call** (`conditional`): File reads and writes, commands and MCP tool use; block exits 2.
+- **Response** (`not_supported`): Post hooks record only.
+- **Streaming** (`not_supported`): Hooks see whole tool calls, not model streams.
+- **Approval** (`deny_until_approved`): No wait; denies.
+- **Observation** (`observed`): Post hooks are recorded.
+- **Engine error** (`fail_closed`): Subprocess errors deny.
+- **Guard unreachable** (`fail_closed`): No workspace or no cached policy denies.
+- **Advisory mode** (`honored`): Through the shared policy check.
+
+Known gaps:
+
+- Post-call hooks record the call; they do not scan tool output.
+- A missing workspace or cached policy denies regardless of fail_mode (hooks/editors.run).
+- No hook timeout is written for Windsurf.
+
+### Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses)
+
+Entry point: /gateway/v1/{anthropic,openai} (modules/guard/gateway_handler.py)
+
+- **Pre-call** (`enforced`): Prompt gate on every routed request; block returns 403 (gateway_phase_policy).
+- **Response** (`enforced`): Non-streaming replies: tool-argument check (502) and response gate (451) before return (gateway_helpers._apply_response_gate).
+- **Streaming** (`conditional`): Streamed tool calls are held and checked only when the request has tools and guard_gateway_tools_stream_enabled is on or a v2 plan applies. Streamed text is scanned after it is sent (log only).
+- **Approval** (`deny_until_approved`): Returns 428 guard_approval_required; a bound, approved retry proceeds once.
+- **Observation** (`observed`): Every request is recorded with usage and decision.
+- **Engine error** (`follows_deny_on_error`): Policy load and response-gate errors follow deny_on_error (default on); streamed tool-policy errors always deny.
+- **Guard unreachable** (`n/a`): The gateway is part of Guard.
+- **Advisory mode** (`ignored`): Workspace advisory_mode is not read on this path.
+
+Known gaps:
+
+- Streamed text replies are never blocked; the end-of-stream scan only logs.
+- Streamed tool calls are unchecked unless guard_gateway_tools_stream_enabled is on (default off) or a v2 plan applies.
+- An approval verdict at the response gate passes the reply through.
+- Workspace advisory_mode is ignored.
+
+### Conduct MCP guard_check
+
+Entry point: MCP tools guard_check / guard_check_prompt (modules/guard/mcp_impls.py)
+
+- **Pre-call** (`advisory`): Returns a verdict string; the agent must call it and obey it.
+- **Response** (`not_supported`): Not applicable to an agent-invoked check.
+- **Streaming** (`not_supported`): Not applicable to an agent-invoked check.
+- **Approval** (`deny_until_approved`): Returns PENDING approval; no wait.
+- **Observation** (`observed`): Each check is recorded.
+- **Engine error** (`follows_deny_on_error`): Rule-load errors return BLOCKED, or an advisory fail-open string when deny_on_error is off; missing config blocks.
+- **Guard unreachable** (`n/a`): The MCP server is part of Guard.
+- **Advisory mode** (`honored`): Matches are returned as advisory.
+
+Known gaps:
+
+- Protection depends entirely on the agent calling guard_check first.
+
+### Workflow runtime
+
+Entry point: Workflow block boundary and brain/agentic tool calls (apps/api/app/runtime)
+
+- **Pre-call** (`enforced`): Workflow state is checked before brain, tool and output blocks; each brain tool call is checked before dispatch (blocks/brain_tools.py).
+- **Response** (`not_supported`): Model replies inside a block are not policy-checked here; LLM calls route through the gateway.
+- **Streaming** (`not_supported`): Not applicable.
+- **Approval** (`pauses_run`): Block-level approval pauses the run; a per-tool approval returns [approval_pending] to the model instead of pausing.
+- **Observation** (`observed`): Run events record each decision.
+- **Engine error** (`follows_deny_on_error`): Policy load follows deny_on_error.
+- **Guard unreachable** (`n/a`): Runs inside Conduct.
+- **Advisory mode** (`honored`): Block-level scan only.
+
+Known gaps:
+
+- A rule-evaluation exception in the per-tool check is logged and the call proceeds (blocks/brain_tools.py).
+- Per-tool checks ignore advisory_mode.
+
+### Agent SDK adapters (conduct-agent-guard)
+
+Entry point: Pre-tool adapters for Claude Agent SDK, OpenAI Agents SDK, LangChain, CrewAI, Google ADK (packages/conduct-agent-guard)
+
+- **Pre-call** (`conditional`): Wrapped tools call guard_check before running; OpenAI Agents SDK covers function tools only.
+- **Response** (`not_supported`): No reply or tool-output check.
+- **Streaming** (`not_supported`): No stream check.
+- **Approval** (`treated_as_deny`): An approval verdict blocks the tool call.
+- **Observation** (`observed`): Each check is recorded by guard_check.
+- **Engine error** (`follows_deny_on_error`): Server-side errors follow deny_on_error.
+- **Guard unreachable** (`fail_closed`): Unreachable Guard denies by default (unreachable_fallback).
+- **Advisory mode** (`honored`): Advisory verdicts are allowed.
+
+Known gaps:
+
+- Verdicts 'unknown' and 'advisory', including the MCP fail-open error string, are allowed.
+
+### LiteLLM guardrail (conduct-litellm-guard)
+
+Entry point: LiteLLM pre_call / pre_mcp_call guardrail (packages/conduct-litellm-guard)
+
+- **Pre-call** (`conditional`): Prompt gate via guard_check_prompt when the guardrail is configured in LiteLLM; block and approval raise.
+- **Response** (`not_supported`): post_call only logs correlation ids.
+- **Streaming** (`not_supported`): No stream check.
+- **Approval** (`treated_as_deny`): PENDING approval is treated as a block.
+- **Observation** (`observed`): Each check is recorded by guard_check_prompt.
+- **Engine error** (`follows_deny_on_error`): Server-side errors follow deny_on_error.
+- **Guard unreachable** (`fail_closed`): Unreachable Guard denies by default.
+- **Advisory mode** (`honored`): Advisory verdicts are allowed.
+
+## Rule coverage by pack
+
+Rule status meanings:
 
 - `hard`: the surface prevents the matching action once traffic reaches that surface.
 - `conditional`: prevention requires the named installation, invocation, or runtime dependency.
 - `advisory`: the surface warns or records evidence but does not prevent the action.
 - `not_supported`: the current enforcer cannot evaluate the required content or semantics.
 
-## Conduct Base (`conduct-base` 2.19.0)
+### Conduct Base (`conduct-base` 2.19.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -65,7 +264,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `workflow-block-secret-in-payload` | not_supported | conditional | conditional | conditional | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting; Conduct workflow runtime Guard is enabled and matching content is present in workflow state. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Runtime evaluates serialized workflow state, not every external tool or model interaction. |
 | `workflow-warn-prod` | not_supported | advisory | advisory | advisory | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting; Conduct workflow runtime Guard is enabled and matching content is present in workflow state. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Runtime evaluates serialized workflow state, not every external tool or model interaction. |
 
-## Conduct Endpoint Attacks (`conduct-endpoint-attacks` 1.1.0)
+### Conduct Endpoint Attacks (`conduct-endpoint-attacks` 1.1.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -80,7 +279,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `endpoint-attack-reverse-shell` | not_supported | conditional | conditional | not_supported | Blocks matching Bash commands and file writes on hook and MCP surfaces when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Pattern-based detection can miss custom stagers not covered here; Proxy surface is not covered because these are tool-invocation patterns, not outbound LLM prompt content; The proxy skips tool-semantic rules and cannot inspect this matcher shape; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `endpoint-attack-secret-read-egress-chain` | not_supported | conditional | conditional | not_supported | Blocks matching Bash commands and file writes on hook and MCP surfaces when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Pattern-based chain detection is stateless — split into read then egress across separate calls will not match; Proxy surface is not covered because these are tool-invocation patterns, not outbound LLM prompt content; The proxy skips tool-semantic rules and cannot inspect this matcher shape; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct EU AI Act (`conduct-eu-ai-act` 1.0.0)
+### Conduct EU AI Act (`conduct-eu-ai-act` 1.0.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -95,7 +294,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `eu-ai-pii-training-block` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `eu-ai-transparency-disclosure` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: The proxy skips tool-semantic rules and cannot inspect this matcher shape; Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct Financial Services (`conduct-financial-services` 1.0.0)
+### Conduct Financial Services (`conduct-financial-services` 1.0.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -108,7 +307,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `fs_regulated_decisions_require_hitl` | not_supported | conditional | conditional | not_supported | Blocks agent decisions on regulated determinations without human attestation event. Requires: Regulated tool categories tagged in tool descriptions or MCP metadata. Limitations: New tool categories may need to be added to the match pattern. |
 | `fs_tier3_requires_human_oversight` | not_supported | conditional | conditional | not_supported | Blocks the tier-3 agent action when human oversight evidence is missing from the run context. Requires: agent_identity has risk_tier field set; Human review events are recorded in the hash-chained audit. Limitations: Depends on agent_identity risk_tier being set correctly at agent registration. |
 
-## Conduct HIPAA (`conduct-hipaa` 1.4.0)
+### Conduct HIPAA (`conduct-hipaa` 1.4.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -117,7 +316,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `hipaa_phi_field` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `hipaa_ssn_pattern` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct IRS 1075 (`conduct-irs-1075` 1.2.0)
+### Conduct IRS 1075 (`conduct-irs-1075` 1.2.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -130,7 +329,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `irs1075-no-tax-return-data` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: The proxy skips tool-semantic rules and cannot inspect this matcher shape; Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `irs1075-third-party-fti-processor` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct ISO 42001 (`conduct-iso-42001` 1.0.0)
+### Conduct ISO 42001 (`conduct-iso-42001` 1.0.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -145,7 +344,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `iso42001-responsible-use` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: The proxy skips tool-semantic rules and cannot inspect this matcher shape; Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `iso42001-supplier-ai-control` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct Life Sciences (`conduct-life-sciences` 1.0.0)
+### Conduct Life Sciences (`conduct-life-sciences` 1.0.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -159,7 +358,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `ls_phi_scope_check_required` | not_supported | conditional | conditional | not_supported | Blocks agent actions on PHI-classified data when scope check evidence is missing. Requires: Tool inputs or context carry data classification tags. Limitations: PHI classification depends on upstream tagging discipline. |
 | `ls_regulated_system_write_requires_two_person` | not_supported | conditional | conditional | not_supported | Blocks agent-initiated writes to matching GxP tools without integrity-check event in context. Requires: GxP tools use identifiable names or MCP servers. Limitations: Custom GxP tool names must be added per deployment. |
 
-## Conduct — Network Operations Governance (`conduct-network-ops` 0.2.1)
+### Conduct — Network Operations Governance (`conduct-network-ops` 0.2.1)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -168,7 +367,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `no-network-policy-modify` | not_supported | conditional | conditional | conditional | Blocks the matching action only on hook and MCP surfaces when their listed dependencies are satisfied. Does NOT inspect LLM prompt or response text. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting; Conduct workflow runtime Guard is enabled and matching content is present in workflow state. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Runtime evaluates serialized workflow state, not every external tool or model interaction. |
 | `no-radius-policy-modify` | not_supported | conditional | conditional | conditional | Blocks the matching action only on hook, MCP, and runtime surfaces when their listed dependencies are satisfied. Does NOT inspect LLM prompt or response text. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting; Conduct workflow runtime Guard is enabled and matching content is present in workflow state. Limitations: Regex is verb-based; new ClearPass API paths or vendor CLI dialects require pattern updates; Does not intercept identity changes made via GUI sessions the agent does not shell out. |
 
-## Conduct NIST AI RMF (`conduct-nist-ai-rmf` 1.0.1)
+### Conduct NIST AI RMF (`conduct-nist-ai-rmf` 1.0.1)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -183,7 +382,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `nist-measure-audit-disable` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `nist-measure-error-swallow` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct OWASP (`conduct-owasp` 2.2.9)
+### Conduct OWASP (`conduct-owasp` 2.2.9)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -213,7 +412,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `owasp_weak_session_guard` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `owasp_xss_guard` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct PCI-DSS (`conduct-pci-dss` 1.1.0)
+### Conduct PCI-DSS (`conduct-pci-dss` 1.1.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -221,7 +420,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `pci_pan_guard` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `pci_weak_tls` | not_supported | conditional | conditional | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct Prompt Injection Defense (`conduct-prompt-injection` 1.1.0)
+### Conduct Prompt Injection Defense (`conduct-prompt-injection` 1.1.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -259,7 +458,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `prompt-inject-unicode-tag-smuggle` | not_supported | conditional | conditional | not_supported | Blocks or audits the matching input only on hook and MCP surfaces when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Pattern-based detection can be evaded by novel obfuscation not covered by the encoded canaries; Proxy surface is not covered because these rules inspect tool_input, not outbound LLM prompt content; Workflow runtime skips rules restricted to non-workflow tool families; The proxy skips tool-semantic rules and cannot inspect this matcher shape. |
 | `prompt-inject-zero-width-flood` | not_supported | conditional | conditional | not_supported | Blocks or audits the matching input only on hook and MCP surfaces when their listed dependencies are satisfied. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Pattern-based detection can be evaded by novel obfuscation not covered by the encoded canaries; Proxy surface is not covered because these rules inspect tool_input, not outbound LLM prompt content; Workflow runtime skips rules restricted to non-workflow tool families; The proxy skips tool-semantic rules and cannot inspect this matcher shape. |
 
-## Conduct SOC 2 (`conduct-soc2` 1.3.0)
+### Conduct SOC 2 (`conduct-soc2` 1.3.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -268,7 +467,7 @@ This evidence matrix is generated from the versioned `enforcement` contract in `
 | `soc2_log_pii` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 | `soc2_unencrypted_storage` | not_supported | advisory | advisory | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Workflow runtime skips rules restricted to non-workflow tool families. |
 
-## Conduct — Support Operations Governance (`conduct-support-ops` 0.1.0)
+### Conduct — Support Operations Governance (`conduct-support-ops` 0.1.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|

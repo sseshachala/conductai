@@ -158,7 +158,8 @@ def cmd_guard_install(args):
     from .editor_setup import install as install_editor_hooks
     install_editor_hooks()
 
-    # Register MCP in all found AI tools — Cursor/Windsurf (advisory)
+    # Register MCP in all found AI tools (agent-invoked guard_check; Cursor and
+    # Windsurf are enforced by the hooks installed above).
     _guard_mcp._register_mcp(workspace_id, agent_token or "", server)
 
     _cd = next((t for t in _guard_discovery._detect_ai_tools() if t["name"] == "claude-desktop" and not t.get("proxy_routed")), None)
