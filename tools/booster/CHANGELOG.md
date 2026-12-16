@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 — 2026-12-15
+
+- **Hooks no longer block Claude Code outside git repositories.** Hook commands located their scripts with `git rev-parse --show-toplevel`. In a folder that isn't a git repository the path became `/.claude/hooks/...`, python exited 2, and Claude Code treats exit 2 from a prompt hook as "block", so every prompt was refused. Hooks now use `$CLAUDE_PROJECT_DIR` (falling back to the working directory) and exit 0 if their script is missing.
+- **Existing installs are migrated.** Re-running `booster init` replaces the old commands in place with no duplicates; `booster remove` recognises both forms. Other hooks in `.claude/settings.json` are left alone.
+- `cli.py` split: hook scripts and commands moved to `booster/hook_scripts.py`, install and remove helpers to `booster/install_files.py`. No CLI behaviour change.
+
 ## 0.8.1 — 2026-10-11
 
 - **Daemon starts offline.** The embedding model loads from the local cache first (`local_files_only`) and only contacts the Hugging Face Hub when it isn't cached. Before, an unreachable Hub meant retry backoff that outlasted `booster start`.
