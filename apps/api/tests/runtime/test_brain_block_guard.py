@@ -6,6 +6,11 @@ worker.
 """
 from __future__ import annotations
 
+from unittest.mock import patch
+
+import pytest
+
+from app.modules.guard import fail_mode_constants as FM
 from tests.runtime.brain_block_harness import (
     RUN_ID,
     WORKFLOW_ID,
@@ -169,3 +174,35 @@ def test_mcp_unscoped_rule_applies_to_every_server():
     h, _ = _mcp_run("slack__delete_repo", [rule])
     assert h.mcp_calls == []
     assert [r.rule_id for r in h.audit_rows()] == ["no-gh-delete"]
+
+
+# ── Check errors follow deny_on_error (#2686) ────────────────────────
+
+
+def _broken_matcher(*_a, **_k):
+    raise RuntimeError("rule engine down")
+
+
+@pytest.mark.parametrize("deny", [True, False])
+def test_builtin_tool_check_error_follows_deny_on_error(deny):
+    script = [tool_response(("t1", "run_shell", {"command": "ls"})), text_response("done")]
+    with patch("app.runtime.blocks.brain_tools.match_builtin_rule", _broken_matcher), \
+         patch("app.runtime.blocks.brain_tools._guard_check_error_denies", return_value=deny):
+        h, _ = _run(script, [NO_RM])
+    if deny:
+        assert h.session.dispatched == []
+        assert _tool_result(h) == f"[guard_blocked] {FM.RUNTIME_TOOL_CHECK_ERROR_MESSAGE}"
+    else:
+        assert [n for n, _ in h.session.dispatched] == ["run_shell"]
+
+
+@pytest.mark.parametrize("deny", [True, False])
+def test_mcp_tool_check_error_follows_deny_on_error(deny):
+    with patch("app.runtime.blocks.brain_tools.match_mcp_rule", _broken_matcher), \
+         patch("app.runtime.blocks.brain_tools._guard_check_error_denies", return_value=deny):
+        h, _ = _mcp_run("github__list_repos", [NO_GH_DELETE])
+    if deny:
+        assert h.mcp_calls == []
+        assert _tool_result(h) == f"[guard_blocked] {FM.RUNTIME_TOOL_CHECK_ERROR_MESSAGE}"
+    else:
+        assert h.mcp_calls == [("https://gh.mcp.test", "list_repos", {"repo": "acme/api"})]

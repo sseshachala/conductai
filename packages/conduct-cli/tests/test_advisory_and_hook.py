@@ -535,16 +535,23 @@ class TestVerifyCommand:
 # ── invalid stdin ─────────────────────────────────────────────────────────────
 
 class TestInvalidStdin:
-    def test_malformed_json_exits_0(self, monkeypatch):
+    """#2686: input the hook cannot parse follows the fail mode."""
+
+    @pytest.mark.parametrize("payload", ["not json {{{", ""])
+    def test_unparseable_input_blocks_when_fail_closed(self, monkeypatch, capsys, payload):
         import conduct_cli.hooks.pretooluse as pt
-        monkeypatch.setattr(sys, "stdin", StringIO("not json {{{"))
+        monkeypatch.setattr(pt, "_get_fail_mode", lambda: "fail_closed")
+        monkeypatch.setattr(sys, "stdin", StringIO(payload))
         with pytest.raises(SystemExit) as exc:
             pt.main()
-        assert exc.value.code == 0
+        assert exc.value.code == 2
+        assert "fail-closed" in capsys.readouterr().err
 
-    def test_empty_stdin_exits_0(self, monkeypatch):
+    @pytest.mark.parametrize("payload", ["not json {{{", ""])
+    def test_unparseable_input_allows_when_fail_open(self, monkeypatch, payload):
         import conduct_cli.hooks.pretooluse as pt
-        monkeypatch.setattr(sys, "stdin", StringIO(""))
+        monkeypatch.setattr(pt, "_get_fail_mode", lambda: "fail_open")
+        monkeypatch.setattr(sys, "stdin", StringIO(payload))
         with pytest.raises(SystemExit) as exc:
             pt.main()
         assert exc.value.code == 0

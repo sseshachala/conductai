@@ -32,3 +32,9 @@ RESPONSE_APPROVAL_WITHHELD_MESSAGE = (
 )
 # Prefix for rule hits allowed because the workspace runs in advisory mode.
 ADVISORY_MESSAGE_PREFIX = "[advisory] "
+
+# Workflow brain/agentic tool call whose Guard check could not run (#2686).
+RUNTIME_TOOL_CHECK_ERROR_MESSAGE = (
+    "ConductGuard could not check this tool call, and this workspace blocks "
+    "tool calls when a policy check fails."
+)

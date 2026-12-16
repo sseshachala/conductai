@@ -225,13 +225,39 @@ def test_hook_launcher_warns_on_older_runtime(home, installed, warned):
     assert (message in result.stderr) is warned
 
 
-def test_hook_launcher_without_conduct_cli_says_so(home):
+@pytest.mark.parametrize("fail_mode,code", [(None, 2), ("fail_closed", 2), ("fail_open", 0)])
+def test_hook_launcher_without_conduct_cli_follows_fail_mode(home, fail_mode, code):
+    """#2686: a launcher that cannot import conduct-cli used to allow every call."""
     hook = home / ".conduct" / "hook.py"
     guard_hooks._write_hook(hook)
+    if fail_mode:
+        (home / ".conduct" / "config.json").write_text(json.dumps({"fail_mode": fail_mode}))
     empty = home / "empty"
     empty.mkdir()
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     result = subprocess.run([sys.executable, "-S", str(hook)], input="{}", capture_output=True, text=True,
                             env={**env, "HOME": str(home), "USERPROFILE": str(home)}, cwd=str(empty), timeout=60)
-    assert result.returncode == 0
+    assert result.returncode == code
     assert "conduct-cli is not installed for" in result.stderr and C.FIX_COMMAND in result.stderr
+    assert ("blocked (fail-closed)" in result.stderr) is (code == 2)
+
+
+def test_hook_launcher_post_and_drain_still_exit_0_without_conduct_cli(home):
+    hook = home / ".conduct" / "hook.py"
+    guard_hooks._write_hook(hook)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    result = subprocess.run([sys.executable, "-S", str(hook), "post"], input="{}", capture_output=True, text=True,
+                            env={**env, "HOME": str(home), "USERPROFILE": str(home)}, timeout=60)
+    assert result.returncode == 0
+
+
+def test_hook_launcher_blocks_on_unexpected_hook_error(home):
+    """#2686: an exception escaping the hook exits 1, which Claude Code does not
+    treat as a block. The launcher turns it into the fail-mode decision."""
+    hook = home / ".conduct" / "hook.py"
+    guard_hooks._write_hook(hook)
+    site = fake_package(home / "site", CURRENT)
+    (site / "conduct_cli" / "hooks" / "pretooluse.py").write_text("def main():\n    raise KeyError('x')\n")
+    result = run_hook(hook, home, site)
+    assert result.returncode == 2
+    assert "hook error (KeyError)" in result.stderr

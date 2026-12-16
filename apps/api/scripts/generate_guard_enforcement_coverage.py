@@ -14,11 +14,51 @@ OUTPUT_PATH = REPO_ROOT / "docs/modules/conductguard/enforcement_coverage.genera
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+from app.modules.guard import surface_capabilities as SC
+from app.modules.guard import surface_capability_constants as SCC
 from app.modules.guard.enforcement import SURFACES, validate_pack
 
 
 def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
+
+
+def _surface_section() -> list[str]:
+    """Per-surface capability declarations (#2686)."""
+    SC.validate()
+    fields = SCC.CAPABILITY_FIELDS
+    lines = [
+        "## Surface capabilities",
+        "",
+        "Generated from `apps/api/app/modules/guard/surface_capabilities.py`. One row per surface "
+        "a workspace can install. Modes: `enforced` stops the action or reply; `conditional` "
+        "enforces only under the stated condition; `next_call` records now and denies the next "
+        "call on a block hit; `advisory` warns or records only; `observed` records without a "
+        "policy check; `not_supported` means the surface cannot see it. Error modes: "
+        "`fail_closed`, `follows_fail_mode` (default fail_closed), `follows_deny_on_error` "
+        "(default on), `fail_open`.",
+        "",
+        "| Surface | Enforcement point | Gates | " + " | ".join(SCC.FIELD_LABELS[f] for f in fields)
+        + " | Live acceptance |",
+        "|---|---|---|" + "---|" * len(fields) + "---|",
+    ]
+    for decl in SC.SURFACES:
+        lines.append(
+            f"| {_cell(decl.label)} | {decl.pep} | {', '.join(sorted(decl.gates))} | "
+            + " | ".join(f"`{decl.capabilities[f].mode}`" for f in fields)
+            + f" | {decl.acceptance} |"
+        )
+    lines.append("")
+    for decl in SC.SURFACES:
+        lines.extend([f"### {_cell(decl.label)}", "", f"Entry point: {decl.entry_point}", ""])
+        for f in fields:
+            cap = decl.capabilities[f]
+            lines.append(f"- **{SCC.FIELD_LABELS[f]}** (`{cap.mode}`): {cap.evidence}")
+        if decl.known_gaps:
+            lines.extend(["", "Known gaps:", ""])
+            lines.extend(f"- {gap}" for gap in decl.known_gaps)
+        lines.append("")
+    return lines
 
 
 def render_document() -> str:
@@ -28,20 +68,29 @@ def render_document() -> str:
         "",
         "# ConductGuard Enforcement Coverage",
         "",
-        "This evidence matrix is generated from the versioned `enforcement` contract in "
-        "`apps/api/app/modules/guard/skill_packs/*.json`. Surface status meanings:",
+        "This evidence matrix has two parts. Surface capabilities say what each installable "
+        "surface does before a call, on the reply, on a stream, on approval, on errors and "
+        "offline. Rule coverage is generated from the versioned `enforcement` contract in "
+        "`apps/api/app/modules/guard/skill_packs/*.json`.",
+        "",
+    ]
+    lines.extend(_surface_section())
+    lines.extend([
+        "## Rule coverage by pack",
+        "",
+        "Rule status meanings:",
         "",
         "- `hard`: the surface prevents the matching action once traffic reaches that surface.",
         "- `conditional`: prevention requires the named installation, invocation, or runtime dependency.",
         "- `advisory`: the surface warns or records evidence but does not prevent the action.",
         "- `not_supported`: the current enforcer cannot evaluate the required content or semantics.",
         "",
-    ]
+    ])
     for path in sorted(PACK_DIR.glob("*.json")):
         pack = json.loads(path.read_text())
         validate_pack(pack, source=str(path))
         lines.extend([
-            f"## {_cell(pack['name'])} (`{pack['slug']}` {pack['version']})",
+            f"### {_cell(pack['name'])} (`{pack['slug']}` {pack['version']})",
             "",
             "| Rule | Proxy | Hook | MCP | Runtime | Guarantee |",
             "|---|---|---|---|---|---|",

@@ -150,6 +150,27 @@ class TestFailModes:
         decision = await g.check(data={}, call_type="completion")
         assert decision.verdict == "allow"
 
+    async def test_unrecognized_reply_blocks_when_fail_closed(self) -> None:
+        """#2686: a reply the client cannot parse used to be allowed."""
+        g = ConductGuard(unreachable_fallback="fail_closed")
+        g._client.guard_check = AsyncMock(return_value="SOMETHING NEW from a future server")
+        decision = await g.check(data={}, call_type="completion")
+        assert decision.verdict == "block"
+        assert "does not recognize" in (decision.message or "")
+
+    async def test_unrecognized_reply_allowed_when_fail_open(self) -> None:
+        g = ConductGuard(unreachable_fallback="fail_open")
+        g._client.guard_check = AsyncMock(return_value="SOMETHING NEW from a future server")
+        decision = await g.check(data={}, call_type="completion")
+        assert decision.verdict == "unknown"
+
+    async def test_workspace_fail_open_advisory_is_still_allowed(self) -> None:
+        """deny_on_error off is the workspace's choice; the client honors it."""
+        g = ConductGuard(unreachable_fallback="fail_closed")
+        g._client.guard_check = AsyncMock(return_value="advisory: policy eval error (fail-open): boom")
+        decision = await g.check(data={}, call_type="completion")
+        assert decision.verdict == "advisory"
+
     async def test_missing_token_raises_at_construction(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
