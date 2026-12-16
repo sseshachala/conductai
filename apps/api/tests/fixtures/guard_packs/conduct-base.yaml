@@ -30,6 +30,38 @@ cases:
     expected: block
 
   - rule_id: proxy-no-credential-leak
+    scenario: database URL with a password in an env assignment blocked
+    prompt_text: "DATABASE_URL=postgresql://svc:s3cretvalue@db.internal:5432/app"
+    expected: block
+
+  - rule_id: proxy-no-credential-leak
+    scenario: password assignment blocked
+    prompt_text: "DB_PASSWORD='hunter2hunter2'"
+    expected: block
+
+  # False positives that locked whole sessions (2026-12-16): text ABOUT
+  # credentials stays in history and was resent, and blocked, on every turn.
+  - rule_id: proxy-no-credential-leak
+    scenario: placeholder connection strings in prose allowed
+    prompt_text: "The rule matches postgres://… and mysql://… style URLs"
+    expected: allow
+
+  - rule_id: proxy-no-credential-leak
+    scenario: database URL without a password allowed
+    prompt_text: "Connect to postgres://localhost:5432/app"
+    expected: allow
+
+  - rule_id: proxy-no-credential-leak
+    scenario: env var name at end of line does not swallow the next line
+    prompt_text: "Names checked: DB_PASSWORD= and AWS_SECRET_ACCESS_KEY=\n       Something else here"
+    expected: allow
+
+  - rule_id: proxy-no-credential-leak
+    scenario: placeholder values allowed
+    prompt_text: "Set DATABASE_URL=<your-db-url> and DB_PASSWORD=${DB_PASSWORD}"
+    expected: allow
+
+  - rule_id: proxy-no-credential-leak
     scenario: Stripe live secret key blocked
     prompt_text: "The key is <<CRED:STRIPE_LIVE>>"
     expected: block

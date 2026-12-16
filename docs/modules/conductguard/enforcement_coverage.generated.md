@@ -195,7 +195,7 @@ Rule status meanings:
 - `advisory`: the surface warns or records evidence but does not prevent the action.
 - `not_supported`: the current enforcer cannot evaluate the required content or semantics.
 
-### Conduct Base (`conduct-base` 2.19.0)
+### Conduct Base (`conduct-base` 2.19.1)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
