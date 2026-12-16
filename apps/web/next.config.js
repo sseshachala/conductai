@@ -16,6 +16,8 @@ const nextConfig = {
         permanent: true,
       },
       { source: "/guard-landing", destination: "/guard", permanent: true },
+      // No /products index page exists; send trimmed product URLs to the Guard overview.
+      { source: "/products", destination: "/guard", permanent: false },
       { source: "/playbooks",   destination: "/registry", permanent: true },
       { source: "/templates",   destination: "/registry", permanent: true },
       { source: "/marketplace", destination: "/registry", permanent: true },
