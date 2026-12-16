@@ -234,3 +234,16 @@ def _ctx(*cms):
         for cm in cms:
             stack.enter_context(cm)
         yield
+
+
+def test_mode_mirror_writes_the_config_load_config_read(tmp_path):
+    """Regression: the mirror wrote through pretooluse.CONFIG_PATH while
+    load_config read base.CONFIG_PATH, so a patched test leaked into $HOME."""
+    import json
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"api_url": "https://api.test", "fail_mode": "fail_open"}))
+    other = tmp_path / "elsewhere.json"
+    with patch.object(base, "CONFIG_PATH", config_path), patch.object(pre, "CONFIG_PATH", other):
+        pre._mirror_policy_modes({"fail_mode": "fail_closed"})
+    assert json.loads(config_path.read_text())["fail_mode"] == "fail_closed"
+    assert not other.exists()
