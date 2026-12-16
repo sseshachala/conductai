@@ -182,14 +182,58 @@ def test_token_count_requests_do_not_reserve_generation_allowance(operation):
     assert limiter.reserved_profile_tokens(body, operation) == expected
 
 
+@pytest.mark.parametrize("operation", ["anthropic_messages", "openai_chat_completions", "openai_responses"])
+def test_output_reservation_is_capped_and_settled_to_actual(redis, operation):
+    from app.modules.guard.gateway_profile_rate_limit_constants import OUTPUT_RESERVE_MAX_TOKENS
+    from app.runtime.accounting.estimator import estimate_tokens
+    body = {"messages": [{"role": "user", "content": "Say hello"}], "max_tokens": 128_000}
+    reserved = limiter.reserved_profile_tokens(body, operation)
+    assert reserved == estimate_tokens(body).input_tokens + OUTPUT_RESERVE_MAX_TOKENS
+
+
+def _history(turns):
+    return [{"role": "user" if i % 2 == 0 else "assistant", "content": [{"type": "text", "text": "x" * 4000}]}
+            for i in range(turns)]
+
+
+def test_cached_anthropic_history_is_not_reserved_again():
+    messages = _history(40)
+    messages[-2]["content"][-1]["cache_control"] = {"type": "ephemeral"}
+    body = {"messages": messages, "max_tokens": 64_000,
+            "system": [{"type": "text", "text": "rules", "cache_control": {"type": "ephemeral"}}]}
+    reserved = limiter.reserved_profile_tokens(body, "anthropic_messages")
+    # Only the turn after the breakpoint (about 1,000 tokens) plus the capped output allowance.
+    assert reserved < 1_100 + 8192
+    uncached = limiter.reserved_profile_tokens({**body, "messages": _history(40)}, "anthropic_messages")
+    assert uncached > 40_000
+
+
+@pytest.mark.parametrize("field", ["system", "tools"])
+def test_cache_breakpoint_in_system_or_tools_excludes_only_that_prefix(field):
+    block = {"type": "text", "text": "y" * 40_000, "cache_control": {"type": "ephemeral"}}
+    if field == "tools":
+        block = {"name": "big", "description": "y" * 40_000, "input_schema": {"type": "object"},
+                 "cache_control": {"type": "ephemeral"}}
+    body = {field: [block], "messages": _history(4), "max_tokens": 100}
+    reserved = limiter.reserved_profile_tokens(body, "anthropic_messages")
+    assert 4_000 <= reserved < 4_200 + 100
+
+
+def test_cache_breakpoints_do_not_change_openai_reservations():
+    messages = _history(10)
+    messages[-1]["content"][-1]["cache_control"] = {"type": "ephemeral"}
+    body = {"messages": messages, "max_tokens": 100}
+    assert limiter.reserved_profile_tokens(body, "openai_chat_completions") > 9_000
+
+
 @pytest.mark.parametrize("operation,payload,expected", [
     ("openai_chat_completions", {"usage": {"prompt_tokens": 10, "completion_tokens": 3}}, 13),
     ("openai_responses", {"usage": {"input_tokens": 10, "output_tokens": 4}}, 14),
     ("anthropic_messages", {"usage": {"input_tokens": 10, "output_tokens": 5,
-        "cache_read_input_tokens": 7, "cache_creation_input_tokens": 8}}, 30),
+        "cache_read_input_tokens": 7, "cache_creation_input_tokens": 8}}, 23),
     ("anthropic_count_tokens", {"input_tokens": 12}, 12),
 ])
-def test_all_operations_settle_actual_input_output_and_cache_tokens(redis, operation, payload, expected):
+def test_all_operations_settle_actual_usage_without_anthropic_cache_reads(redis, operation, payload, expected):
     identity = str(uuid4())
     admitted = check([cap(tpm=1000), cap(tpm=1000, agent=identity)], agent=identity, tokens=100).admission
     limiter.settle_profile_rate_limit(admitted, plan(payload, operation))
