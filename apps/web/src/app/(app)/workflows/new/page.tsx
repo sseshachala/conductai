@@ -158,10 +158,11 @@ function NewWorkflowForm({ getToken }: { getToken: (() => Promise<string | null>
         setReposLoading(true)
         await Promise.all([
           pbPromise,
-          // Only hit /github/repos when a git credential exists (it 404s otherwise).
+          // Only hit /github/repos when a git credential with a token exists
+          // (it 404s without stored credentials and 400s without a token).
           authFetch(`${API}/credentials`).then(async res => {
-            const creds: { service: string }[] = res.ok ? await res.json() : []
-            if (!creds.some(c => c.service === "git" || c.service === "github")) return
+            const creds: { service: string; fields?: string[] }[] = res.ok ? await res.json() : []
+            if (!creds.some(c => (c.service === "git" || c.service === "github") && c.fields?.includes("token"))) return
             const rr = await authFetch(`${API}/credentials/github/repos`)
             if (rr.ok) {
               const data: Repo[] = await rr.json()
