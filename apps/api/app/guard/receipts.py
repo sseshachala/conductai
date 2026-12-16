@@ -33,7 +33,6 @@ DEFAULT_LOCAL_WEB_URL = "http://localhost:3000"
 # Hosted fallback: a production service with no web URL configured must not
 # hand users localhost links (gateway receipts did, 2026-12-16).
 DEFAULT_HOSTED_WEB_URL = "https://app.conductai.ai"
-_LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
 
 
 def web_base_url() -> str:
@@ -75,9 +74,16 @@ def _is_local_environment() -> bool:
 
 
 def _points_at_localhost(url: str) -> bool:
+    import ipaddress
     from urllib.parse import urlsplit
     host = (urlsplit(url).hostname or "").lower()
-    return host in {h.strip("[]") for h in _LOCAL_HOSTS}
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
 
 
 # Backwards-compat alias — earlier PRs referenced the private name.

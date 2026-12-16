@@ -253,8 +253,9 @@ def test_hosted_receipt_url_never_points_at_localhost(monkeypatch):
     monkeypatch.setenv("APP_URL", "https://console.example.com/")
     assert build_receipt_url("abc") == "https://console.example.com/theguard/blocks/abc"
 
-    monkeypatch.setenv("APP_URL", "http://127.0.0.1:3000")
-    assert build_receipt_url("abc").startswith(DEFAULT_HOSTED_WEB_URL)
+    for local_url in ("http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost"):
+        monkeypatch.setenv("APP_URL", local_url)
+        assert build_receipt_url("abc").startswith(DEFAULT_HOSTED_WEB_URL), local_url
 
 
 def test_local_environment_keeps_localhost_values(monkeypatch):
