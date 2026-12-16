@@ -109,7 +109,10 @@ echo "" | run_and_tee
 
 # ── Step 2: Install all agents ────────────────────────────────────────────────
 echo "── Step 2: Install all agents ──" | run_and_tee
-timeout 300 conduct install-all --project "$PROJECT" --repo "$REPO" 2>&1 | run_and_tee
+# Brain blocks need a published Gateway profile (#2170). SMOKE_GATEWAY_PROFILE
+# names one; "auto" uses the workspace's only published profile.
+timeout 300 conduct install-all --project "$PROJECT" --repo "$REPO" \
+  --gateway-profile "${SMOKE_GATEWAY_PROFILE:-auto}" 2>&1 | run_and_tee
 echo "" | run_and_tee
 
 # ── Step 2b: Confirm what actually landed in the workspace ───────────────────

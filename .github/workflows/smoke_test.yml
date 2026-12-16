@@ -27,6 +27,8 @@ jobs:
       REPO:     ${{ github.event.inputs.repo    || 'sseshachala/conductai' }}
       PR:       ${{ github.event.inputs.pr      || '' }}
       TIER3:    ${{ github.event.inputs.tier3   || 'false' }}
+      # Published Gateway profile pinned on installed agents (#2170); 'auto' = the only one.
+      SMOKE_GATEWAY_PROFILE: ${{ vars.SMOKE_GATEWAY_PROFILE || 'auto' }}
       # conduct's output is piped through tee; unbuffered so a hang still shows progress.
       PYTHONUNBUFFERED: "1"
 

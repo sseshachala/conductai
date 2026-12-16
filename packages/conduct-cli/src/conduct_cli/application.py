@@ -246,6 +246,9 @@ def main():
     install_p.add_argument("--repo",           help="GitHub repo (owner/repo) for webhook-based playbooks")
     install_p.add_argument("--input", action="append", metavar="key=value",
                            help="Playbook input value (repeatable, e.g. --input github_token=xxx)")
+    install_p.add_argument("--gateway-profile", dest="gateway_profile", metavar="ID|COND_CODE|NAME|auto",
+                           help="Pin a published Gateway profile (required for model steps); "
+                                "'auto' uses the workspace's only published profile")
 
     # conduct delete [environment|project|credential] <name>
     delete_p = sub.add_parser("delete", help="Delete a project, environment, or credential")
@@ -267,6 +270,8 @@ def main():
     ia_p.add_argument("--repo",     help="GitHub repo (owner/repo)")
     ia_p.add_argument("--input",    action="append", metavar="key=value",
                       help="Input value applied to all playbooks (repeatable)")
+    ia_p.add_argument("--gateway-profile", dest="gateway_profile", metavar="ID|COND_CODE|NAME|auto",
+                      help="Pin a published Gateway profile on every agent")
 
     # conduct run (existing)
     run_p = sub.add_parser("run", help="Run an installed agent by name")

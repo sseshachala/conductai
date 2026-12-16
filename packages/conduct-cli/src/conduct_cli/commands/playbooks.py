@@ -14,6 +14,7 @@ from conduct_cli.commands.shared import (
     YELLOW,
     _require_auth,
 )
+from conduct_cli.commands import gateway_profile_pin
 from conduct_cli.commands.workspace import _resolve_project
 
 
@@ -112,6 +113,11 @@ def cmd_install(args):
         print(f"  Use: conduct install {slug} --input key=value ...")
         sys.exit(1)
 
+    # Resolve the Gateway profile before creating anything (#2170).
+    profile = None
+    if getattr(args, "gateway_profile", None):
+        profile = gateway_profile_pin.resolve(server, workspace_id, hdrs, args.gateway_profile)
+
     # Resolve project
     project_id = None
     if args.project:
@@ -150,6 +156,9 @@ def cmd_install(args):
 
     wf_id = result.get("id", "")
     print(f"{GREEN}✓ Agent installed:{RESET} {result['name']}  {GRAY}({wf_id}){RESET}")
+    if profile:
+        gateway_profile_pin.pin(server, hdrs, wf_id, profile["id"])
+        print(f"{GREEN}✓ Gateway profile:{RESET} {profile.get('name')}  {GRAY}({profile.get('cond_code')}){RESET}")
 
     webhook_error = result.get("webhook_error")
     if webhook_error:
@@ -233,6 +242,11 @@ def cmd_install_all(args):
     server, workspace_id, token = _require_auth(args)
 
     slugs = _ALL_SLUGS
+    # Resolve once, so "auto" cannot pick different profiles per agent.
+    profile_id = None
+    if getattr(args, "gateway_profile", None):
+        hdrs = api.headers(workspace_id, token, "application/json")
+        profile_id = gateway_profile_pin.resolve(server, workspace_id, hdrs, args.gateway_profile)["id"]
 
     print(f"\n{BOLD}▶ conduct install-all — {len(slugs)} playbooks → project '{args.project}'{RESET}")
     if args.repo:
@@ -252,6 +266,7 @@ def cmd_install_all(args):
         a.repo     = args.repo
         a.name     = None
         a.input    = args.input or []
+        a.gateway_profile = profile_id
 
         # Patch server/workspace/auth into the namespace so _require_auth works
         a.server    = server
