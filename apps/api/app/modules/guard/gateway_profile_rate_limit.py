@@ -9,6 +9,7 @@ from uuid import UUID
 
 import structlog
 from app.models.gateway_profile import GatewayProfile, GatewayProfileRateLimit
+from app.modules.guard import gateway_profile_rate_limit_constants as RL
 from app.modules.guard.models import GuardRateLimit
 from app.modules.guard.rate_limit import _redis_client
 from app.runtime.accounting.contracts import UsageCompleteness
@@ -62,10 +63,49 @@ class ProfileRateDecision:
     admission: ProfileRateAdmission | None = None
 
 
+def _cached_prefix(body: dict) -> dict | None:
+    """The part of an Anthropic request up to its last cache breakpoint.
+
+    Anthropic caches tools, then system, then messages, up to the last block
+    marked ``cache_control``. That prefix is normally a cache read, which
+    Anthropic leaves out of input rate limits. A cache miss is still charged
+    at settlement, as a cache write.
+    """
+    def marked(block) -> bool:
+        return isinstance(block, dict) and bool(block.get("cache_control"))
+
+    tools = body.get("tools") if isinstance(body.get("tools"), list) else []
+    system = body.get("system") if isinstance(body.get("system"), list) else []
+    messages = body.get("messages") if isinstance(body.get("messages"), list) else []
+    for i in range(len(messages) - 1, -1, -1):
+        message = messages[i]
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for j in range(len(content) - 1, -1, -1):
+            if marked(content[j]):
+                return {**body, "messages": [*messages[:i], {**message, "content": content[:j + 1]}]}
+    for j in range(len(system) - 1, -1, -1):
+        if marked(system[j]):
+            return {"tools": tools, "system": system[:j + 1], "messages": []}
+    for k in range(len(tools) - 1, -1, -1):
+        if marked(tools[k]):
+            return {"tools": tools[:k + 1], "messages": []}
+    return None
+
+
 def reserved_profile_tokens(body: dict, operation: str) -> int:
+    """Tokens to hold against TPM caps until the call's real usage settles."""
     from app.runtime.accounting.estimator import estimate_tokens
     estimate = estimate_tokens(body)
-    return estimate.input_tokens + (0 if operation == "anthropic_count_tokens" else estimate.output_tokens_allowance)
+    input_tokens = estimate.input_tokens
+    if operation in RL.CACHE_READ_EXEMPT_OPERATIONS and isinstance(body, dict):
+        prefix = _cached_prefix(body)
+        if prefix is not None:
+            input_tokens = max(0, input_tokens - estimate_tokens(prefix).input_tokens)
+    if operation == "anthropic_count_tokens":
+        return input_tokens
+    return input_tokens + min(estimate.output_tokens_allowance, RL.OUTPUT_RESERVE_MAX_TOKENS)
 
 
 def check_profile_rate_limit(db, *, workspace_id: str, profile_id: UUID | None,
@@ -152,7 +192,11 @@ def _tokens(payload: bytes, operation: str) -> tuple[int, bool]:
     for candidate in dict.fromkeys([family, *ProviderFamily]):
         usage = normalize_sse(candidate, payload) if b"data:" in payload else normalize_json(candidate, payload)
         tokens = usage.tokens
-        count = max(0, tokens.total_input_tokens or 0) + max(0, tokens.total_output_tokens or 0)
+        input_tokens = max(0, tokens.total_input_tokens or 0)
+        if candidate == ProviderFamily.ANTHROPIC_MESSAGES:
+            # Anthropic input rate limits leave out cache reads; match them.
+            input_tokens = max(0, input_tokens - max(0, tokens.cache_read_tokens or 0))
+        count = input_tokens + max(0, tokens.total_output_tokens or 0)
         if usage.completeness == UsageCompleteness.COMPLETE:
             return count, True
         best = max(best, count)
