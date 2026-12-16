@@ -38,6 +38,13 @@ from app.modules.guard.routers.policies_helpers import (
     _ws_uuid,
 )
 
+from app.modules.guard.enforcement import GATES
+
+# The gateway evaluates custom rules under the "proxy" persona; "gateway" is
+# the current name for the same surface (renamed 2026-09-22).
+GATEWAY_EVAL_PERSONA = "proxy"
+GATEWAY_PERSONAS = frozenset({"proxy", "gateway"})
+
 router = APIRouter(prefix="/guard/policies", tags=["guard-policies"])
 
 
@@ -56,6 +63,8 @@ def create_policy(
             status_code=422,
             detail=f"Invalid action '{body.action}'. Must be one of: {sorted(_VALID_ACTIONS)}",
         )
+
+    gates, persona, affinity = _resolve_gates(body)
 
     if body.workspace_id is not None and body.workspace_id != workspace_id:
         raise HTTPException(status_code=403, detail="Policy workspace does not match authorized workspace")
@@ -76,7 +85,8 @@ def create_policy(
         "message": body.message,
         # ``proxy`` renamed to ``gateway`` (2026-09-22) — both names still
         # accepted on read, but new writes default to the current name.
-        "persona_affinity": body.persona_affinity or ["agent", "gateway"],
+        "persona_affinity": affinity,
+        "gates": gates,
         "recommendation": body.recommendation,
         "frameworks": body.frameworks or [],
         "severity": body.severity or "medium",
@@ -87,7 +97,7 @@ def create_policy(
     row = WorkspaceCustomRule(
         workspace_id=ws_uuid,
         rule_id=body.rule_id,
-        persona=body.persona,
+        persona=persona,
         body=rule_body,
         enabled=True,
     )
@@ -101,6 +111,40 @@ def create_policy(
     )
     background_tasks.add_task(_bg_project_rule, resolved_ws, body.rule_id)
     return _custom_to_out(row)
+
+
+def _resolve_gates(body: PolicyCreate) -> tuple[list[str] | None, str, list[str]]:
+    """Validate ``gates`` and place prompt/response rules where the gateway reads them.
+
+    The gateway evaluates the ``proxy`` persona, and a custom rule reaches it only
+    when both its row persona and ``persona_affinity`` name ``proxy``.
+    """
+    affinity = body.persona_affinity or ["agent", "gateway"]
+    if body.gates is None:
+        return None, body.persona, affinity
+    unknown = sorted(set(body.gates) - set(GATES))
+    if not body.gates or unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"gates must be a non-empty subset of {list(GATES)}; unknown: {unknown}",
+        )
+    gates = [g for g in GATES if g in body.gates]
+    gateway_gates = {"prompt", "response"} & set(gates)
+    if not gateway_gates:
+        return gates, body.persona, affinity
+    if "action" in gates:
+        raise HTTPException(
+            status_code=422,
+            detail="Combine action with prompt/response gates in separate rules: "
+                   "action rules run in agent hooks, prompt/response rules in the gateway.",
+        )
+    if body.persona not in GATEWAY_PERSONAS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{sorted(gateway_gates)} gates are enforced by the gateway; "
+                   f"set persona to one of {sorted(GATEWAY_PERSONAS)}.",
+        )
+    return gates, GATEWAY_EVAL_PERSONA, sorted(set(affinity) | GATEWAY_PERSONAS)
 
 
 @router.patch("/{rule_id}", response_model=PolicyOut)

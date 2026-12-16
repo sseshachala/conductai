@@ -67,6 +67,9 @@ class PolicyCreate(BaseModel):
     severity: Optional[str] = None
     iso_control: Optional[str] = None
     workspace_id: Optional[str] = None
+    # Enforcement gates (action | prompt | response). Omitted: derived from
+    # persona, as before. prompt/response rules are evaluated by the gateway.
+    gates: Optional[list[str]] = None
 
 
 class PolicyPatch(BaseModel):
