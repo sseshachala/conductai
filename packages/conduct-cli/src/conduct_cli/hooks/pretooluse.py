@@ -205,10 +205,13 @@ def _mirror_policy_modes(policy: dict) -> None:
     if not cfg or all(cfg.get(k) == v for k, v in changes.items()):
         return
     cfg.update(changes)
-    tmp = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.{os.getpid()}.tmp")
+    # Resolve at call time from base, the same path load_config() just read.
+    from conduct_cli.hooks import base as _base
+    path = _base.CONFIG_PATH
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(cfg, indent=2))
     restrict_to_owner(tmp)
-    os.replace(tmp, CONFIG_PATH)
+    os.replace(tmp, path)
 
 
 # ── Fail mode ─────────────────────────────────────────────────────────────────

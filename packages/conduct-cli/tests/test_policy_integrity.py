@@ -115,6 +115,8 @@ def sync(tmp_path, monkeypatch):
     config_path.write_text(json.dumps({"workspace_id": "ws", "agent_token": "t", "fail_mode": "fail_closed"}))
     monkeypatch.setattr(pt, "active_policy_path", lambda: policy_path)
     monkeypatch.setattr(pt, "CONFIG_PATH", config_path)
+    from conduct_cli.hooks import base as _base
+    monkeypatch.setattr(_base, "CONFIG_PATH", config_path)  # the mirror writes here
     monkeypatch.setattr(pt, "load_config", lambda: json.loads(config_path.read_text()))
     monkeypatch.setattr(pt, "VERSION_CACHE_PATH", tmp_path / "version_cache.json")
     events = []
