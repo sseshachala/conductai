@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-16
+
 ### Fixed
 - Long Claude Code sessions through the Conduct gateway no longer fail with `401 Conduct session expired` when the session token rotates. `conduct guard sync` now sets Claude Code's `apiKeyHelper` to `python -m conduct_cli.hooks.api_key_helper`. Claude Code runs it every five minutes and after a 401/403, and it prints the current token, refreshing it first when it expires within five minutes. Because `ANTHROPIC_API_KEY` outranks `apiKeyHelper`, `~/.conduct/env` now has `unset ANTHROPIC_API_KEY` in place of the export when the helper is installed. An `apiKeyHelper` you set yourself is never replaced; in that case the export stays as before. Other provider variables (`OPENAI_API_KEY`, `CONDUCT_GATEWAY_TOKEN`) are unchanged. Scripts that read `ANTHROPIC_API_KEY` for the gateway token should use `CONDUCT_GATEWAY_TOKEN`. Existing shells keep the old exported value until you open a new shell.
 
