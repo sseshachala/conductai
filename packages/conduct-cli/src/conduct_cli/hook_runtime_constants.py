@@ -41,3 +41,10 @@ LAUNCHER_FAIL_CLOSED_MESSAGE = (
     "[ConductGuard] %s - tool call blocked (fail-closed). Run: " + FIX_COMMAND + "\n"
 )
 LAUNCHER_FAIL_OPEN_MESSAGE = "[ConductGuard] %s - tool call allowed (fail-open). Run: " + FIX_COMMAND + "\n"
+
+# Claude Code apiKeyHelper: Claude Code re-runs it every 5 minutes and after a
+# 401/403, so a long session picks up a refreshed Conduct token (#2686 follow-up).
+API_KEY_HELPER_MODULE = "conduct_cli.hooks.api_key_helper"
+API_KEY_HELPER_SETTING = "apiKeyHelper"
+API_KEY_REFRESH_WINDOW_SECONDS = 300
+API_KEY_HELPER_NO_TOKEN_MESSAGE = "[Conduct] No Conduct session on this machine. Run: conduct login\n"
