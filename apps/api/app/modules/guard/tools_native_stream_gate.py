@@ -6,8 +6,10 @@ the existing incremental gate. Accounting captures bytes before either gate.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 
+from app.modules.guard import gateway_stream_constants as SC
 from app.modules.guard.tools_stream_gate import StreamGateStatus
 from app.modules.guard.tools_validator import scan_response_tool_calls, generate_tool_call_correlation_ids
 from app.runtime.accounting.normalizers.sse import SSEParser
@@ -17,7 +19,39 @@ def _encode(event: str, data: dict) -> bytes:
     return (f"event: {event}\ndata: {json.dumps(data)}\n\n").encode()
 
 
-async def wrap_native_tool_stream(upstream, *, operation, outcome, policy_check=None):
+async def _chunks_with_keepalive(upstream, interval):
+    """Yield upstream chunks, or None after ``interval`` seconds without one.
+
+    The pending read is never cancelled by a tick, so no upstream bytes are
+    lost; it is cancelled only when the consumer stops early.
+    """
+    iterator = upstream.__aiter__()
+    pending = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(iterator.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield None
+                continue
+            task, pending = pending, None
+            try:
+                chunk = task.result()
+            except StopAsyncIteration:
+                return
+            yield chunk
+    finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            try:
+                await pending
+            except BaseException:  # noqa: BLE001 - drained only so the upstream can close
+                pass
+
+
+async def wrap_native_tool_stream(upstream, *, operation, outcome, policy_check=None,
+                                  keepalive_seconds=SC.TOOL_STREAM_KEEPALIVE_SECONDS):
     parser = SSEParser()
     events = []
     blocks = {}
@@ -35,8 +69,16 @@ async def wrap_native_tool_stream(upstream, *, operation, outcome, policy_check=
             "message": "Tool response refused by Conduct.",
         }})
 
+    # Anthropic clients understand ping events; Responses clients ignore SSE
+    # comments. Either keeps the client and the stream watchdog from timing
+    # out while the whole reply is held for validation.
+    keepalive = SC.ANTHROPIC_PING_FRAME if anthropic else SC.SSE_COMMENT_KEEPALIVE
+    chunks = _chunks_with_keepalive(upstream, keepalive_seconds)
     try:
-        async for chunk in upstream:
+        async for chunk in chunks:
+            if chunk is None:
+                yield keepalive
+                continue
             chunk = chunk.encode() if isinstance(chunk, str) else chunk
             size += len(chunk)
             if size > 8 * 1024 * 1024:
@@ -153,6 +195,7 @@ async def wrap_native_tool_stream(upstream, *, operation, outcome, policy_check=
     except Exception:
         yield error("native tool stream validation failed")
     finally:
+        await chunks.aclose()
         close = getattr(upstream, "aclose", None)
         if close:
             await close()

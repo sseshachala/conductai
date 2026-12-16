@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 
 from app.modules.guard.gateway_attempt_outcome import served_model as _served_model
 from app.modules.guard.gateway_request_state import GatewayCall
+from app.modules.guard.gateway_stream_guard import stream_total_seconds
 from app.modules.guard.gateway_v2_execute import _derive_v2_finalize_args
 from app.modules.guard.gateway_v2_stream import (
     _wrap_v2_stream_finalize,
@@ -100,7 +101,7 @@ async def finalize_v2(
                 # arrival; the stream body has no timeout of its
                 # own. Pull the profile's ``timeout_seconds`` as
                 # the total-request budget.
-                stream_deadline_seconds=(
+                stream_deadline_seconds=stream_total_seconds(
                     _v2_plan.resolved.profile.timeout_seconds
                     if _v2_plan and _v2_plan.resolved else None
                 ),
@@ -175,7 +176,7 @@ async def finalize_v2(
                 # Z2 — deadline enforcement independent of audit
                 # flag. Same profile timeout the durable-on
                 # wrapper uses (Y3).
-                stream_deadline_seconds=(
+                stream_deadline_seconds=stream_total_seconds(
                     _v2_plan.resolved.profile.timeout_seconds
                     if _v2_plan and _v2_plan.resolved else None
                 ),
