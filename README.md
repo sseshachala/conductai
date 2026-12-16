@@ -36,6 +36,8 @@ conduct login
 conduct sync
 ```
 
+Want to look before connecting anything? `conduct scan` checks your AI tool and MCP configuration offline, with no account. See the [five-minute quickstart](./docs/quickstart.md).
+
 Every Claude Code, Cursor, Copilot, and Codex session on that machine is now governed. Blocks, warnings, and a hash-chained audit trail show up at [conductai.ai](https://conductai.ai).
 
 ### Self-host
@@ -170,6 +172,11 @@ Full docs live under [`docs/`](./docs/README.md) — organized by goal (Start ·
 
 Quick paths:
 
+- **Five-minute quickstart** (install, offline scan, optional Guard) → [Quickstart](./docs/quickstart.md)
+- **Connect Claude Code, Codex, Cursor or another MCP client** → [Integrations](./docs/integrations/README.md)
+- **Supported versions, upgrade and removal** → [Install, upgrade and remove](./docs/install.md)
+- **Something not working** → [Troubleshooting](./docs/troubleshooting.md)
+- **Local scan rules and report format** → [Local scan reference](./docs/reference/local-scan.md)
 - **New to Conduct** → [Start](./docs/start.md)
 - **See what's possible** → [Examples: 20 playbooks](./docs/examples.md)
 - **Write a playbook** → [Block reference](./docs/reference/blocks.md)
