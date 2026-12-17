@@ -66,13 +66,29 @@ def test_mcp_guard_check_is_advisory_pre_call():
     assert SC.surface("mcp").capabilities["pre_call"].mode == C.ADVISORY
 
 
-def test_no_surface_claims_live_acceptance_yet():
-    # Flip a surface to verified only with evidence from a real install.
-    assert {s.acceptance for s in SC.SURFACES} == {C.ACCEPTANCE_PENDING}
 
 
 def _replace(surface_id: str, **changes):
     return tuple(dataclasses.replace(s, **changes) if s.id == surface_id else s for s in SC.SURFACES)
+
+
+def test_live_acceptance_matches_recorded_real_install_evidence():
+    # Flip a surface only with evidence from a real install (#2686 PR D).
+    accepted = {s.id: s.acceptance for s in SC.SURFACES if s.acceptance != C.ACCEPTANCE_PENDING}
+    assert accepted == {"claude-code": C.ACCEPTANCE_VERIFIED, "gateway": C.ACCEPTANCE_PARTIAL}
+    assert "OpenAI Chat and Responses are not" in SC.surface("gateway").acceptance_evidence
+
+
+def test_validate_requires_evidence_for_accepted_surfaces():
+    with pytest.raises(ValueError, match="needs acceptance_evidence"):
+        SC.validate(_replace("codex", acceptance=C.ACCEPTANCE_VERIFIED))
+    with pytest.raises(ValueError, match="needs acceptance_evidence"):
+        SC.validate(_replace("claude-code", acceptance_evidence="  "))
+
+
+def test_validate_rejects_evidence_on_pending_surfaces():
+    with pytest.raises(ValueError, match="must not carry"):
+        SC.validate(_replace("codex", acceptance_evidence="looked fine"))
 
 
 def test_validate_rejects_unknown_mode():

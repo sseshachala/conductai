@@ -11,12 +11,12 @@ Generated from `apps/api/app/modules/guard/surface_capabilities.py`. One row per
 
 | Surface | Enforcement point | Gates | Pre-call | Response | Streaming | Approval | Observation | Engine error | Guard unreachable | Advisory mode | Live acceptance |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Claude Code hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | pending |
+| Claude Code hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | verified |
 | Codex hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | pending |
 | Copilot CLI hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `follows_fail_mode` | `honored` | pending |
 | Cursor hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
 | Windsurf hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
-| Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `enforced` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
+| Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `enforced` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | partial |
 | Conduct MCP guard_check | mcp | action | `advisory` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
 | Workflow runtime | runtime | action | `enforced` | `not_supported` | `not_supported` | `pauses_run` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | pending |
 | Agent SDK adapters (conduct-agent-guard) | mcp | action | `conditional` | `not_supported` | `not_supported` | `treated_as_deny` | `observed` | `follows_deny_on_error` | `fail_closed` | `honored` | pending |
@@ -34,6 +34,8 @@ Entry point: PreToolUse/PostToolUse hooks (packages/conduct-cli hooks/pretooluse
 - **Engine error** (`follows_fail_mode`): An unreadable or wrongly signed policy, unparseable hook input, conduct-cli missing for the hook's Python, or an unexpected hook error follows fail_mode (check_policy, pretooluse.main, guard_commands/hooks.py launcher).
 - **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
 - **Advisory mode** (`honored`): Matches are recorded as audited and allowed.
+
+Live acceptance (`verified`): Claude Code 2.1.351 with conduct-cli 0.21.x hooks on macOS, 2026-12-10 to 2026-12-17 (production audit log): pre-call blocks on Bash, Write and Agent tool calls (no-rm-rf, no-env-read, no_model_extract, no_privilege_escalat and others) each returned a receipt, and approve-prod-deploy held a Bash call as pending until an admin approved it in the console, after which the retried call ran.
 
 Known gaps:
 
@@ -120,6 +122,8 @@ Entry point: /gateway/v1/{anthropic,openai} (modules/guard/gateway_handler.py)
 - **Engine error** (`follows_deny_on_error`): Policy load, response-gate and held-stream check errors follow deny_on_error (default on); streamed tool-policy errors always deny.
 - **Guard unreachable** (`n/a`): The gateway is part of Guard.
 - **Advisory mode** (`honored`): Block and approval rule hits are recorded as warnings (app/guard/policy.evaluate); caps and engine errors still block.
+
+Live acceptance (`partial`): Anthropic Messages accepted 2026-12-16 with Claude Code 2.1.351 (`claude -p`, streaming) through gateway.conductai.ai: the prompt gate blocked a credential (proxy-no-credential-leak, 403 with receipt) and a temporary response-gate rule withheld a streamed reply (451 with the rule message; an ordinary reply was delivered). Evidence: #2686 live-check comment. OpenAI Chat and Responses are not accepted yet: the upstream OpenAI key returns 429 (quota).
 
 Known gaps:
 
