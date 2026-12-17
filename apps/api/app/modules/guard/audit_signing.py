@@ -247,6 +247,10 @@ def latest_checkpoint(db, workspace_id, *, until: datetime | None = None) -> dic
     """Newest checkpoint for the workspace (taken at or before ``until`` if given)."""
     from app.modules.guard.models import GuardAuditCheckpoint as C
 
+    # guard_audit_checkpoints has FORCE RLS. Request paths may have committed (which drops
+    # SET LOCAL) or never set the workspace; without this every row is hidden and callers
+    # report "no signed checkpoint exists" although one does.
+    set_workspace_rls(db, workspace_id)
     q = db.query(C).filter(C.workspace_id == UUID(str(workspace_id)))
     if until is not None:
         q = q.filter(C.ts <= until)
