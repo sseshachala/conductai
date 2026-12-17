@@ -38,6 +38,31 @@ Besides `valid`, read `evidence`: `none` (nothing to verify), `partial` (`unchai
 chain fields) or `chained`. `valid: true` with `none` or `partial` is not full coverage.
 `in_flight_rows` are accepted gateway rows not yet sealed.
 
+### Every break, classified (#2839)
+
+Verification walks the whole retained chain and does not stop at the first break. `valid` is
+`false` while any break exists. The response adds:
+
+- `breaks` (up to 200; `breaks_total` and `breaks_omitted` stay exact) with `id`, `ts`, `position`, and
+  `kind`: `entry_hash_mismatch`, `link_mismatch` (previous_hash cleared mid-chain), `gap`
+  (previous_hash names a row that is not retained: a deleted or missing row), `reorder` (previous_hash
+  names a row that is not the immediate predecessor) or `unverifiable`.
+- `classification` on each break: `known_post_seal_mutation` with `fields`, or `unexplained`. A hash
+  mismatch is explained when blanking `session_id`, and/or any subset of `duration_ms`,
+  `tokens_before`/`after`/`saved`, `cost_usd_before`/`after`, `result_summary`, `execution_status`,
+  `blast_radius`, reproduces the stored hash (v2/v3 rows only; bounded work per row and per run, and
+  rows past the bound stay `unexplained`). Every other break is `unexplained`.
+- `explained_breaks` and `unexplained_breaks`. Zero unexplained means no tampering was detected,
+  with N known historical defects. It does not mean the chain is intact: an explained break cannot tell a
+  legitimate backfill from an edit of those same fields.
+- `segments` (`from`, `to`, `rows`, `from_id`, `to_id`; newest 100) of rows whose hash and link both
+  verify, `verified_rows`, and `verified_continuously_since` (start of the segment that reaches the
+  newest row, or null).
+- `?from_checkpoint=true` starts after the latest valid signed checkpoint head so an older break cannot
+  mask later rows; `checkpoint_anchor` reports whether it was used and why not.
+
+Stored rows are never repaired or rewritten; the evidence stays as recorded.
+
 ### Verify an export
 
 ```sh
@@ -47,6 +72,10 @@ conduct audit verify export.ndjson --keys https://<api-host>/.well-known/conduct
 Detects a modified row, a deleted row, a reordered row and a broken `previous_hash`. An empty export
 or one with no chained rows fails. Without a signed checkpoint, removal of the chain tail cannot be
 seen; use `--require-checkpoint`.
+
+The command reports every break with its kind and classification, the verified segments and
+"verified continuously since". It exits 1 on any break. With `--allow-known-defects` it exits 0 when
+every break is a known post-seal mutation and prints that clearly; an unexplained break still exits 1.
 
 ### Retention, archive and legal hold
 

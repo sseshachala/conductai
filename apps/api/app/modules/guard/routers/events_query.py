@@ -432,11 +432,13 @@ def ingest_batch(
 def verify_audit_chain(
     db: Session = Depends(get_db),
     workspace_id: str = Depends(get_workspace_id),
+    from_checkpoint: bool = Query(default=False, description="Start after the latest valid signed checkpoint"),
     _: str = Depends(require_permission("platform.audit_log.view")),
 ):
-    """Authenticate archived boundaries, then verify the retained chain."""
+    """Authenticate archived boundaries, then verify the retained chain and report every break."""
+    from app.modules.guard.audit_chain_report import report_view
     from app.modules.guard.audit_retention import verify_audit_history
-    result = verify_audit_history(db, workspace_id)
+    result = verify_audit_history(db, workspace_id, from_checkpoint=from_checkpoint)
     from app.modules.guard.audit_usage_verify import verify_usage_chain
     usage = verify_usage_chain(db, workspace_id)  # #2837: reported separately, never changes `valid`
     return {
@@ -448,6 +450,7 @@ def verify_audit_chain(
         "evidence": result.get("evidence", "unknown"),
         "unchained_rows": result.get("unchained_rows"),
         "in_flight_rows": result.get("in_flight_rows"),
+        **report_view(result),
     }
 
 
