@@ -12,12 +12,13 @@ from __future__ import annotations
 from dataclasses import asdict
 from uuid import UUID
 
+from app.modules.guard.usage_fold import fold_value
 from app.runtime.accounting.request_evidence import read_request_evidence
 
 
 def _row_state(event) -> str:
     """pending | known | partial | unavailable | no_upstream | legacy."""
-    status = getattr(event, "usage_status", None)
+    status = fold_value(event, "usage_status")
     if status is None:
         return "legacy"
     return "known" if status == "complete" else status
@@ -25,12 +26,12 @@ def _row_state(event) -> str:
 
 def event_usage(db, event) -> dict:
     row = {
-        "input_tokens": event.tokens_before,
-        "output_tokens": event.tokens_after,
-        "source": getattr(event, "usage_source", None),
-        "status": getattr(event, "usage_status", None),
+        "input_tokens": fold_value(event, "tokens_before"),
+        "output_tokens": fold_value(event, "tokens_after"),
+        "source": fold_value(event, "usage_source"),
+        "status": fold_value(event, "usage_status"),
         "state": _row_state(event),
-        "cost_usd": event.cost_usd_after,
+        "cost_usd": fold_value(event, "cost_usd_after"),
     }
     out = {"event_id": str(event.id), "request_id": None, "row": row,
            "attempts": [], "totals": None, "coverage": None}

@@ -12,7 +12,7 @@ from app.modules.guard.models.config import (  # noqa: F401 — re-exports
 )
 from app.modules.guard.models.audit import (  # noqa: F401 — re-exports
     GuardAuditArchiveSegment, GuardAuditCheckpoint, GuardAuditEvent, GuardAuditRetentionHold,
-    GuardAuditSigningKey,
+    GuardAuditSigningKey, GuardEventUsage,
 )
 from app.modules.guard.models.spend import (  # noqa: F401 — re-exports
     BudgetReservation, GuardDeveloperTools, GuardRateLimit, GuardSavings, GuardSpendBudget,

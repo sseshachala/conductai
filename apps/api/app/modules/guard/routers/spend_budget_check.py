@@ -13,7 +13,8 @@ from app.core.auth import get_workspace_id, resolve_agent_token
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.guard.observability.metrics import BUDGET_CHECK_UNAUTHENTICATED
-from app.modules.guard.models import BudgetReservation, GuardAuditEvent, GuardConfig, GuardSpendBudget
+from app.modules.guard.models import BudgetReservation, GuardConfig, GuardSpendBudget
+from app.modules.guard.usage_fold import FoldedEvent, folded_budget_eligible
 from app.modules.guard.routers.spend_common import (
     BudgetCheckOut,
     ReservationScopeOut,
@@ -144,17 +145,17 @@ def budget_check(
         scoped_tool: str | None = None,
         scoped_source: str | None = None,
     ) -> float:
-        q = db.query(func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0)).filter(
-            GuardAuditEvent.workspace_id == ws_uuid,
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.budget_eligible(),
+        q = db.query(func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0)).filter(
+            FoldedEvent.workspace_id == ws_uuid,
+            FoldedEvent.ts >= period_start,
+            folded_budget_eligible(),
         )
         if scoped_clerk is not None:
-            q = q.filter(GuardAuditEvent.clerk_user_id == scoped_clerk)
+            q = q.filter(FoldedEvent.clerk_user_id == scoped_clerk)
         if scoped_tool is not None:
-            q = q.filter(GuardAuditEvent.ai_tool == scoped_tool)
+            q = q.filter(FoldedEvent.ai_tool == scoped_tool)
         if scoped_source is not None:
-            q = q.filter(GuardAuditEvent.source == scoped_source)
+            q = q.filter(FoldedEvent.source == scoped_source)
         return float(q.scalar() or 0.0)
 
     tool_budget = None

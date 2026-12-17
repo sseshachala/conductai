@@ -95,6 +95,8 @@ Spend is tracked per session and per audit event. The dashboard shows:
 
 Cost data comes from the `total_cost_usd` field on `guard_sessions` and `cost_usd_after` on `guard_audit_events`, populated by the PostToolUse hook from Claude Code's token usage data.
 
+Hook usage is append-only (#2837): the PostToolUse report is stored in `guard_event_usage`, not written onto the sealed `guard_audit_events` row, so hook events have a NULL `cost_usd_after` on the row itself. Spend summaries, budget checks, the budget reconciler and the dashboard cost fallback read cost through `FoldedEvent` / `FOLDED_EVENTS_SQL` (`apps/api/app/modules/guard/usage_fold.py`), which joins each event to its single usage row, so totals are the same as before and nothing is counted twice. New spend queries over `guard_audit_events` must use the folded form. See `docs/reference/data-protection-and-audit-evidence.md`.
+
 ---
 
 ## Database Schema

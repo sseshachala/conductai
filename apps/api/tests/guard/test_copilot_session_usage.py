@@ -100,8 +100,10 @@ def test_unsupported_usage_client_rejected():
         report(ai_tool="gateway")
 
 
-def test_metadata_only_backfill_does_not_invent_zero_usage():
+def test_metadata_only_backfill_does_not_invent_zero_usage(monkeypatch):
     from app.modules.guard.routers import events_ingest as events
+    recorded = {}
+    monkeypatch.setattr(events, "record_usage", lambda _db, _event, values: recorded.update(values) or True)
     body = events.UsageUpdate(workspace_id=str(uuid4()), hook_session_id="session", tool_use_id="call-id", execution_status="success")
     event = SimpleNamespace(decision="warned")
     db = MagicMock()
@@ -109,13 +111,16 @@ def test_metadata_only_backfill_does_not_invent_zero_usage():
     q.filter.return_value = q
     db.query.return_value.filter.return_value.order_by.return_value.first.return_value = event
     assert events.update_usage(body, db, (body.workspace_id, "user")).updated
-    assert event.tokens_before is None and event.tokens_after is None
-    assert event.cost_usd_before is None and event.cost_usd_after is None
-    assert event.execution_status == "success"
+    assert recorded["tokens_before"] is None and recorded["tokens_after"] is None
+    assert recorded["cost_usd_before"] is None and recorded["cost_usd_after"] is None
+    assert recorded["execution_status"] == "success"
+    assert not hasattr(event, "execution_status")  # the sealed event row is never written (#2837)
 
 
-def test_legacy_backfill_still_accepts_reported_tokens():
+def test_legacy_backfill_still_accepts_reported_tokens(monkeypatch):
     from app.modules.guard.routers import events_ingest as events
+    recorded = {}
+    monkeypatch.setattr(events, "record_usage", lambda _db, _event, values: recorded.update(values) or True)
     body = events.UsageUpdate(workspace_id=str(uuid4()), hook_session_id="session", tokens_input=100, tokens_output=20)
     event = SimpleNamespace(decision="allowed")
     db = MagicMock()
@@ -123,4 +128,5 @@ def test_legacy_backfill_still_accepts_reported_tokens():
     q.filter.return_value = q
     db.query.return_value.filter.return_value.order_by.return_value.first.return_value = event
     events.update_usage(body, db, (body.workspace_id, "user"))
-    assert (event.tokens_before, event.tokens_after) == (100, 20)
+    assert (recorded["tokens_before"], recorded["tokens_after"]) == (100, 20)
+    assert not hasattr(event, "tokens_before")

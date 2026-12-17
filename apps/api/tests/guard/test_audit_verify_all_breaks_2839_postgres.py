@@ -152,7 +152,7 @@ def test_endpoints_return_breaks_with_permission_and_tenant_isolation(api, db_fa
         assert (body["explained_breaks"], body["unexplained_breaks"]) == (1, 1)
         assert [b["classification"] for b in body["breaks"]] == ["known_post_seal_mutation", "unexplained"]
         assert body["segments"] and body["verified_continuously_since"] is None
-        assert "b1" not in str(body) and body["breaks_omitted"] == 0
+        assert "'b1'" not in str(body) and body["breaks_omitted"] == 0
     state["ws"] = ws_b  # a member of A has no access to B's rows or break details
     assert client.get("/guard/verify/chain").status_code == 403
     state["user"], state["ws"] = roles["viewer"], ws_a

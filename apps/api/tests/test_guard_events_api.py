@@ -170,7 +170,8 @@ def test_list_events_empty(mock_rls):
     db, _, _ = _db_for_list([])
     client = _make_client(db)
     try:
-        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=[]):
+        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=[]), \
+                patch("app.modules.guard.routers.events_query.attach_usage"):
             resp = client.get("/guard/events")
         assert resp.status_code == 200
         assert resp.json() == []
@@ -184,7 +185,8 @@ def test_list_events_returns_events(mock_rls):
     db, _, dicts = _db_for_list([d])
     client = _make_client(db)
     try:
-        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=dicts):
+        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=dicts), \
+                patch("app.modules.guard.routers.events_query.attach_usage"):
             resp = client.get("/guard/events")
         assert resp.status_code == 200
         body = resp.json()
@@ -213,7 +215,8 @@ def test_list_events_filter_by_decision(mock_rls):
 
     client = _make_client(db)
     try:
-        with patch("app.modules.guard.routers.events_query._event_to_dict", return_value=d):
+        with patch("app.modules.guard.routers.events_query._event_to_dict", return_value=d), \
+                patch("app.modules.guard.routers.events_query.attach_usage"):
             resp = client.get("/guard/events?decision=blocked")
         assert resp.status_code == 200
         data = resp.json()
@@ -228,7 +231,8 @@ def test_list_events_pagination_defaults(mock_rls):
     db, _, _ = _db_for_list([])
     client = _make_client(db)
     try:
-        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=[]):
+        with patch("app.modules.guard.routers.events_query._event_to_dict", side_effect=[]), \
+                patch("app.modules.guard.routers.events_query.attach_usage"):
             resp = client.get("/guard/events?limit=50&offset=0")
         assert resp.status_code == 200
     finally:

@@ -10,7 +10,8 @@ from app.core.auth import get_workspace_id
 from app.core.database import get_db
 from app.core.keyset import before_clause
 from app.core.ttl_cache import TTLCache
-from app.modules.guard.models import GuardAuditEvent, GuardDeveloperTools, GuardSession
+from app.modules.guard.models import GuardDeveloperTools, GuardSession
+from app.modules.guard.usage_fold import FoldedEvent
 import structlog as _structlog
 from app.modules.guard.routers.spend_common import (
     DeveloperSpend,
@@ -83,15 +84,15 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     # Aggregate totals
     totals = (
         db.query(
-            func.coalesce(func.sum(GuardAuditEvent.tokens_before), 0).label("tokens_before"),
-            func.coalesce(func.sum(GuardAuditEvent.tokens_after), 0).label("tokens_after"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_before), 0.0).label("cost_before"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost_after"),
+            func.coalesce(func.sum(FoldedEvent.tokens_before), 0).label("tokens_before"),
+            func.coalesce(func.sum(FoldedEvent.tokens_after), 0).label("tokens_after"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_before), 0.0).label("cost_before"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost_after"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.ts < period_end,
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.ts < period_end,
         )
         .one()
     )
@@ -109,19 +110,19 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     # By developer
     dev_rows = (
         db.query(
-            GuardAuditEvent.user_email,
-            func.coalesce(func.sum(GuardAuditEvent.tokens_after), 0).label("tokens_after"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost_usd"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_before) - func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("saved_usd"),
+            FoldedEvent.user_email,
+            func.coalesce(func.sum(FoldedEvent.tokens_after), 0).label("tokens_after"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_before) - func.sum(FoldedEvent.cost_usd_after), 0.0).label("saved_usd"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.ts < period_end,
-            GuardAuditEvent.user_email.isnot(None),
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.ts < period_end,
+            FoldedEvent.user_email.isnot(None),
         )
-        .group_by(GuardAuditEvent.user_email)
-        .order_by(func.sum(GuardAuditEvent.cost_usd_after).desc())
+        .group_by(FoldedEvent.user_email)
+        .order_by(func.sum(FoldedEvent.cost_usd_after).desc())
         .all()
     )
 
@@ -174,19 +175,19 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     # value on blocked events without inflating the "used" column.
     tool_rows = (
         db.query(
-            GuardAuditEvent.ai_tool,
-            func.coalesce(func.sum(GuardAuditEvent.tokens_after), 0).label("tokens_after"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost_usd"),
-            func.coalesce(func.sum(func.coalesce(GuardAuditEvent.tokens_before, 0) - func.coalesce(GuardAuditEvent.tokens_after, 0)), 0).label("tokens_saved"),
-            func.coalesce(func.sum(func.coalesce(GuardAuditEvent.cost_usd_before, 0.0) - func.coalesce(GuardAuditEvent.cost_usd_after, 0.0)), 0.0).label("cost_saved"),
+            FoldedEvent.ai_tool,
+            func.coalesce(func.sum(FoldedEvent.tokens_after), 0).label("tokens_after"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(func.coalesce(FoldedEvent.tokens_before, 0) - func.coalesce(FoldedEvent.tokens_after, 0)), 0).label("tokens_saved"),
+            func.coalesce(func.sum(func.coalesce(FoldedEvent.cost_usd_before, 0.0) - func.coalesce(FoldedEvent.cost_usd_after, 0.0)), 0.0).label("cost_saved"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.ts < period_end,
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.ts < period_end,
         )
-        .group_by(GuardAuditEvent.ai_tool)
-        .order_by(func.sum(GuardAuditEvent.cost_usd_after).desc())
+        .group_by(FoldedEvent.ai_tool)
+        .order_by(func.sum(FoldedEvent.cost_usd_after).desc())
         .all()
     )
 
@@ -206,20 +207,20 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     # by model" view stays honest and comparable across workspaces.
     model_rows = (
         db.query(
-            GuardAuditEvent.provider.label("provider"),
-            GuardAuditEvent.model.label("model"),
-            func.coalesce(func.sum(func.coalesce(GuardAuditEvent.tokens_after, 0)), 0).label("tokens_after"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost_usd"),
+            FoldedEvent.provider.label("provider"),
+            FoldedEvent.model.label("model"),
+            func.coalesce(func.sum(func.coalesce(FoldedEvent.tokens_after, 0)), 0).label("tokens_after"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost_usd"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.ts < period_end,
-            GuardAuditEvent.model.isnot(None),
-            GuardAuditEvent.provider.isnot(None),
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.ts < period_end,
+            FoldedEvent.model.isnot(None),
+            FoldedEvent.provider.isnot(None),
         )
-        .group_by(GuardAuditEvent.provider, GuardAuditEvent.model)
-        .order_by(func.sum(GuardAuditEvent.cost_usd_after).desc())
+        .group_by(FoldedEvent.provider, FoldedEvent.model)
+        .order_by(func.sum(FoldedEvent.cost_usd_after).desc())
         .all()
     )
     by_model = [
@@ -234,18 +235,18 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
 
     provider_rows = (
         db.query(
-            GuardAuditEvent.provider.label("provider"),
-            func.coalesce(func.sum(func.coalesce(GuardAuditEvent.tokens_after, 0)), 0).label("tokens_after"),
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost_usd"),
+            FoldedEvent.provider.label("provider"),
+            func.coalesce(func.sum(func.coalesce(FoldedEvent.tokens_after, 0)), 0).label("tokens_after"),
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost_usd"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.ts < period_end,
-            GuardAuditEvent.provider.isnot(None),
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.ts < period_end,
+            FoldedEvent.provider.isnot(None),
         )
-        .group_by(GuardAuditEvent.provider)
-        .order_by(func.sum(GuardAuditEvent.cost_usd_after).desc())
+        .group_by(FoldedEvent.provider)
+        .order_by(func.sum(FoldedEvent.cost_usd_after).desc())
         .all()
     )
     by_provider = [
@@ -263,34 +264,34 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     today_start = now - timedelta(hours=24) if is_current_month else period_start
     today_end = now if is_current_month else period_end
     events_today = int(
-        db.query(func.count(GuardAuditEvent.id))
+        db.query(func.count(FoldedEvent.id))
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= today_start,
-            GuardAuditEvent.ts < today_end,
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= today_start,
+            FoldedEvent.ts < today_end,
         )
         .scalar() or 0
     )
     blocked_today = int(
-        db.query(func.count(GuardAuditEvent.id))
+        db.query(func.count(FoldedEvent.id))
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= today_start,
-            GuardAuditEvent.ts < today_end,
-            GuardAuditEvent.decision == "blocked",
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= today_start,
+            FoldedEvent.ts < today_end,
+            FoldedEvent.decision == "blocked",
         )
         .scalar() or 0
     )
     tokens_saved_today = int(
         db.query(func.coalesce(
-            func.sum(GuardAuditEvent.tokens_before - GuardAuditEvent.tokens_after), 0
+            func.sum(FoldedEvent.tokens_before - FoldedEvent.tokens_after), 0
         ))
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= today_start,
-            GuardAuditEvent.ts < today_end,
-            GuardAuditEvent.tokens_before.isnot(None),
-            GuardAuditEvent.tokens_after.isnot(None),
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= today_start,
+            FoldedEvent.ts < today_end,
+            FoldedEvent.tokens_before.isnot(None),
+            FoldedEvent.tokens_after.isnot(None),
         )
         .scalar() or 0
     )
@@ -328,12 +329,12 @@ def _get_spend_summary_inner(db: Session, workspace_id: str, month: str | None) 
     # Can't use session_id.is_(None) — the events router now auto-creates a
     # GuardSession for hook events, so session_id is always non-NULL.
     hook_sessions_count = int(
-        db.query(func.count(func.distinct(GuardAuditEvent.hook_session_id)))
+        db.query(func.count(func.distinct(FoldedEvent.hook_session_id)))
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.hook_session_id.isnot(None),
-            GuardAuditEvent.ts >= today_start,
-            GuardAuditEvent.ts <  today_end,
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.hook_session_id.isnot(None),
+            FoldedEvent.ts >= today_start,
+            FoldedEvent.ts <  today_end,
         )
         .scalar() or 0
     )

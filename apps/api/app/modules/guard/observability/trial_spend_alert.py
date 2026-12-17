@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL
 
 from app.modules.guard.observability.platform_slack import post_platform_alert
 from app.modules.guard.trial_seed import TRIAL_IDENTITY_NAME
@@ -86,11 +87,11 @@ def _get_spend_snapshot(db: Session) -> tuple[float, int, dict | None]:
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
 
     agg = db.execute(
-        text("""
+        text(f"""
             SELECT
                 COUNT(DISTINCT ae.workspace_id) AS active,
                 COALESCE(SUM(ae.cost_usd_after), 0) AS spend
-            FROM guard_audit_events ae
+            FROM {FOLDED_EVENTS_SQL} ae
             JOIN agent_identities ai ON ai.id = ae.agent_identity_id
             WHERE ai.name = :name AND ae.ts >= :cutoff
         """),
@@ -98,12 +99,12 @@ def _get_spend_snapshot(db: Session) -> tuple[float, int, dict | None]:
     ).fetchone()
 
     top = db.execute(
-        text("""
+        text(f"""
             SELECT
                 w.name AS workspace_name,
                 COALESCE(SUM(ae.cost_usd_after), 0) AS spend,
                 COUNT(*) AS cap_used
-            FROM guard_audit_events ae
+            FROM {FOLDED_EVENTS_SQL} ae
             JOIN agent_identities ai ON ai.id = ae.agent_identity_id
             JOIN workspaces w ON w.id = ae.workspace_id
             WHERE ai.name = :name AND ae.ts >= :cutoff

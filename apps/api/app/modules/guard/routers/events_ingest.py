@@ -2,6 +2,7 @@
 
 import base64
 import structlog
+import sqlalchemy as sa
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from app.modules.guard.session_coverage import apply_session_cost
 from sqlalchemy.orm import Session
@@ -12,8 +13,9 @@ from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.workspace_context import set_workspace_rls
 from app.modules.guard.audit_redaction import scrub_json, scrub_text
+from app.modules.guard.usage_fold import record_usage
 from app.modules.guard.models import (
-    GuardAuditEvent, GuardConfig, GuardSession, _chain_tail, chain_begin, chain_seal, get_policy_hash,
+    GuardAuditEvent, GuardConfig, GuardEventUsage, GuardSession, chain_begin, chain_seal, get_policy_hash,
 )
 from app.modules.guard.routers.events_common import (
     EventOut,
@@ -557,6 +559,7 @@ def update_usage(
         ):
             db.commit()
 
+    set_workspace_rls(db, ws_uuid)  # SET LOCAL: re-assert after the commit above
     try:
         q = (
             db.query(GuardAuditEvent)
@@ -566,6 +569,9 @@ def update_usage(
                 GuardAuditEvent.tokens_before.is_(None),
             )
         )
+        # An event that already has its usage record is done: a retry must not attach to it
+        # again (idempotent), and a repeat of the same tool name moves on to the next event.
+        q = q.filter(~sa.exists().where(GuardEventUsage.event_id == GuardAuditEvent.id))
         if body.tool_name:
             q = q.filter(GuardAuditEvent.tool_call == body.tool_name)
         if body.tool_use_id:
@@ -592,39 +598,23 @@ def update_usage(
     tokens_saved = body.tokens_input if event.decision == "blocked" else (0 if cost_before is not None else None)
 
     # tokens/cost/duration/outcome/blast_radius/result_summary are hashed columns of an
-    # already-sealed row. Take the chain lock and only rewrite the row when it is still
-    # the chain tail, then re-seal it so the stored record keeps matching entry_hash.
-    # A later row links to this row's entry_hash, so a non-tail row cannot be re-sealed
-    # without rewriting history; that case is logged (chain will report it) not hidden.
-    sealed = bool(getattr(event, "entry_hash", None))
-    resealable = False
-    if sealed:
-        chain_begin(db, ws_uuid)
-        tail = _chain_tail(db, ws_uuid)
-        resealable = tail is not None and tail.entry_hash == getattr(event, "entry_hash", None)
-        if not resealable:
-            log.warning("guard.events.usage_backfill_on_sealed_row", event_id=str(event.id),
-                        workspace_id=str(ws_uuid), chain_verifiable=False)
-
-    event.tokens_before   = body.tokens_input
-    event.tokens_after    = body.tokens_output
+    # already-sealed row, so they are never written onto it (#2837). The usage is appended
+    # as its own record bound to the sealed entry_hash; readers fold it onto the event.
+    usage = {
+        "tokens_before": body.tokens_input,
+        "tokens_after": body.tokens_output,
+        "tokens_saved": tokens_saved,
+        "cost_usd_before": cost_before,
+        "cost_usd_after": cost_after,
+        "duration_ms": body.duration_ms,
+        "blast_radius": scrub_json(body.blast_radius) if body.blast_radius is not None else None,
+        "execution_status": body.execution_status,
+        "result_summary": scrub_text(body.result_summary) if body.result_summary is not None else None,
+    }
     # #2069 — hook/CLI reports are client-reported, never provider-verified.
     # A missing side stays NULL (unknown) and the row is marked partial.
-    event.usage_source, event.usage_status = client_usage_provenance(body.tokens_input, body.tokens_output)
-    event.tokens_saved    = tokens_saved
-    event.cost_usd_before = cost_before
-    event.cost_usd_after  = cost_after
-    if body.duration_ms is not None:
-        event.duration_ms = body.duration_ms
-    if body.blast_radius is not None:
-        event.blast_radius = scrub_json(body.blast_radius)
-    if body.execution_status is not None:
-        event.execution_status = body.execution_status
-    if body.result_summary is not None:
-        event.result_summary = scrub_text(body.result_summary)
-    if resealable:
-        chain_seal(event)
-
+    usage["usage_source"], usage["usage_status"] = client_usage_provenance(body.tokens_input, body.tokens_output)
+    recorded = record_usage(db, event, usage)
     db.commit()
 
-    return UsageOut(updated=True)
+    return UsageOut(updated=recorded)

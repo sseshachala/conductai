@@ -24,8 +24,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.core.workspace_context import set_workspace_rls
-from app.modules.guard.models import GuardAuditEvent
+from app.modules.guard.models import GuardAuditEvent, GuardEventUsage
 from app.modules.guard.projection_policy import normalize_decision
+from app.modules.guard.usage_fold import USAGE_FIELDS
 
 AUDIT_EXPORT_MAX_ROWS = 100_000
 AUDIT_EXPORT_MAX_DAYS = 366
@@ -50,7 +51,11 @@ SCALAR_FIELDS = (
 )
 JSON_FIELDS = ("blast_radius", "evaluated_rules", "routing_meta")
 HASH_FIELDS = ("previous_hash", "entry_hash")
-EXPORT_FIELDS = SCALAR_FIELDS + JSON_FIELDS + HASH_FIELDS
+# Append-only usage record for the event (#2837), not part of the hash: the hashed
+# usage columns above stay exactly as sealed so the row verifies offline, and the
+# usage that arrived afterwards is carried here (null when none has been recorded).
+APPENDED_FIELDS = ("usage",)
+EXPORT_FIELDS = SCALAR_FIELDS + JSON_FIELDS + HASH_FIELDS + APPENDED_FIELDS
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _CSV_TEXT_FIELDS = ("input_summary", "result_summary", "rule_message", "user_email", "goal_name")
 
@@ -135,9 +140,20 @@ def _iso(value):
     return value.isoformat() if value is not None else None
 
 
-def serialize_event(e: GuardAuditEvent, chain_position: int | None = None) -> dict:
+def serialize_usage(usage) -> dict | None:
+    """Export form of a ``guard_event_usage`` row (None when no usage was appended)."""
+    if usage is None:
+        return None
+    out = {name: getattr(usage, name) for name in USAGE_FIELDS}
+    out.update(recorded_at=_iso(usage.recorded_at), usage_hash=usage.usage_hash,
+               previous_usage_hash=usage.previous_usage_hash, event_entry_hash=usage.event_entry_hash)
+    return out
+
+
+def serialize_event(e: GuardAuditEvent, chain_position: int | None = None, usage=None) -> dict:
     """One export record. Single serializer for NDJSON and CSV."""
-    out = {name: getattr(e, name, None) for name in EXPORT_FIELDS}
+    out = {name: getattr(e, name, None) for name in EXPORT_FIELDS if name not in APPENDED_FIELDS}
+    out["usage"] = serialize_usage(usage)
     for name in ("id", "workspace_id", "session_id", "request_id", "archive_segment_id"):
         out[name] = str(out[name]) if out[name] is not None else None
     for name in ("ts", "accepted_at", "finalized_at", "lease_expires_at"):
@@ -153,7 +169,7 @@ def ndjson_line(rec: dict) -> str:
 def _csv_cell(name: str, value):
     if value is None:
         return ""
-    if name in JSON_FIELDS:
+    if name in JSON_FIELDS or name in APPENDED_FIELDS:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
     if name in _CSV_TEXT_FIELDS and isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
         return "'" + value  # neutralise spreadsheet formula injection
@@ -174,7 +190,8 @@ def stream_export(workspace_id: UUID, since, until, decisions, tool, fmt: str,
         set_workspace_rls(db, workspace_id)
         # chain_position is only meaningful for an unfiltered (contiguous) slice.
         position = None if (decisions or tool) else _chain_base(db, workspace_id, since)
-        rows = (_filtered(db.query(GuardAuditEvent), workspace_id, since, until, decisions, tool)
+        rows = (_filtered(db.query(GuardAuditEvent, GuardEventUsage), workspace_id, since, until, decisions, tool)
+                .outerjoin(GuardEventUsage, GuardEventUsage.event_id == GuardAuditEvent.id)
                 .order_by(GuardAuditEvent.ts.asc(), GuardAuditEvent.id.asc())
                 .limit(cap).yield_per(500))
         buf = io.StringIO()
@@ -182,13 +199,13 @@ def stream_export(workspace_id: UUID, since, until, decisions, tool, fmt: str,
         if writer:
             writer.writerow(EXPORT_FIELDS)
         emitted = 0
-        for e in rows:
+        for e, usage in rows:
             emitted += 1
             pos = None
             if position is not None and e.entry_hash:
                 position += 1
                 pos = position
-            rec = serialize_event(e, pos)
+            rec = serialize_event(e, pos, usage)
             if writer:
                 writer.writerow([_csv_cell(n, rec[n]) for n in EXPORT_FIELDS])
             else:
@@ -261,7 +278,8 @@ def feed_page(db: Session, workspace_id: UUID, *, cursor: str | None = None,
         after_ts = _utc(since) if since else now - FEED_DEFAULT_LOOKBACK
         after_id = _CURSOR_FLOOR_ID
     horizon = now - FEED_LAG
-    rows = (db.query(GuardAuditEvent)
+    rows = (db.query(GuardAuditEvent, GuardEventUsage)
+            .outerjoin(GuardEventUsage, GuardEventUsage.event_id == GuardAuditEvent.id)
             .filter(GuardAuditEvent.workspace_id == workspace_id,
                     GuardAuditEvent.ts <= horizon,
                     or_(GuardAuditEvent.ts > after_ts,
@@ -271,9 +289,9 @@ def feed_page(db: Session, workspace_id: UUID, *, cursor: str | None = None,
             .all())
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = encode_cursor(rows[-1].ts, rows[-1].id) if rows else encode_cursor(after_ts, after_id)
+    next_cursor = encode_cursor(rows[-1][0].ts, rows[-1][0].id) if rows else encode_cursor(after_ts, after_id)
     page = {
-        "events": [serialize_event(e) for e in rows],
+        "events": [serialize_event(e, usage=u) for e, u in rows],
         "next_cursor": next_cursor,
         "has_more": has_more,
         "lag_seconds": int(FEED_LAG.total_seconds()),

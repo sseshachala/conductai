@@ -24,6 +24,7 @@ from app.core.auth import get_workspace_id, require_permission, require_platform
 from app.core.config import settings
 from app.core.crypto import decrypt
 from app.core.database import get_db
+from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL
 from app.modules.guard.trial_seed import TRIAL_IDENTITY_NAME, seed_trial
 from app.modules.guard.trial_upstream import TRIAL_DAILY_CAP, get_trial_cap_used
 from app.modules.guard.trial_configuration import setup_reason
@@ -361,9 +362,9 @@ def get_trial_ops(
     ).scalar() or 0
 
     spend_today = db.execute(
-        text("""
+        text(f"""
             SELECT COALESCE(SUM(ae.cost_usd_after), 0)
-            FROM guard_audit_events ae
+            FROM {FOLDED_EVENTS_SQL} ae
             JOIN agent_identities ai ON ai.id = ae.agent_identity_id
             WHERE ai.name = :name AND ae.ts >= :cutoff
         """),
@@ -371,13 +372,13 @@ def get_trial_ops(
     ).scalar() or 0.0
 
     top_rows = db.execute(
-        text("""
+        text(f"""
             SELECT
                 ae.workspace_id,
                 w.name AS workspace_name,
                 COALESCE(SUM(ae.cost_usd_after), 0) AS spend,
                 COUNT(*) AS cap_used
-            FROM guard_audit_events ae
+            FROM {FOLDED_EVENTS_SQL} ae
             JOIN agent_identities ai ON ai.id = ae.agent_identity_id
             JOIN workspaces w ON w.id = ae.workspace_id
             WHERE ai.name = :name AND ae.ts >= :cutoff

@@ -82,7 +82,8 @@ class _LedgerReconcileMixin:
 
         # 1) Committed from receipts (authoritative post-cutover source).
         from app.models.llm_attempt_receipt import LlmAttemptReceipt
-        from app.modules.guard.models import BudgetReservation, GuardAuditEvent
+        from app.modules.guard.models import BudgetReservation
+        from app.modules.guard.usage_fold import FoldedEvent, folded_budget_eligible
         try:
             ws_uuid = uuid.UUID(workspace_id) if _looks_like_uuid(workspace_id) else workspace_id
         except (ValueError, AttributeError):
@@ -137,28 +138,28 @@ class _LedgerReconcileMixin:
         # until the reconciler backfills a definitive one.
         legacy_q = db.query(
             func.coalesce(
-                func.sum(GuardAuditEvent.cost_usd_after), 0.0
+                func.sum(FoldedEvent.cost_usd_after), 0.0
             )
         ).filter(
-            GuardAuditEvent.workspace_id == ws_uuid,
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.cost_usd_after.isnot(None), GuardAuditEvent.budget_eligible(),
+            FoldedEvent.workspace_id == ws_uuid,
+            FoldedEvent.ts >= period_start,
+            FoldedEvent.cost_usd_after.isnot(None), folded_budget_eligible(),
             ~db.query(LlmAttemptReceipt.request_id)
             .filter(
-                LlmAttemptReceipt.request_id == GuardAuditEvent.request_id,
+                LlmAttemptReceipt.request_id == FoldedEvent.request_id,
             )
             .exists(),
         )
         if ai_tool is not None:
             if _is_transport(ai_tool):
-                legacy_q = legacy_q.filter(GuardAuditEvent.source == ai_tool)
+                legacy_q = legacy_q.filter(FoldedEvent.source == ai_tool)
             else:
-                legacy_q = legacy_q.filter(GuardAuditEvent.ai_tool == ai_tool)
+                legacy_q = legacy_q.filter(FoldedEvent.ai_tool == ai_tool)
         if clerk_user_id is not None:
-            legacy_q = legacy_q.filter(GuardAuditEvent.clerk_user_id == clerk_user_id)
+            legacy_q = legacy_q.filter(FoldedEvent.clerk_user_id == clerk_user_id)
         if agent_identity_id is not None:
             legacy_q = legacy_q.filter(
-                GuardAuditEvent.agent_identity_id == agent_identity_id
+                FoldedEvent.agent_identity_id == agent_identity_id
             )
         legacy_usd = float(legacy_q.scalar() or 0.0)
         committed_micros += int(round(legacy_usd * 1_000_000))

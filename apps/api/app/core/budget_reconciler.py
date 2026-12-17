@@ -103,19 +103,19 @@ def _enumerate_committed_scopes(db) -> Iterable[tuple[str, str | None, str | Non
     key set so subsequent ``reserve()`` calls do not return NOT_READY.
     """
     from app.core.budget_ledger import _period_start, monthly_period_key
-    from app.modules.guard.models import GuardAuditEvent
+    from app.modules.guard.usage_fold import FoldedEvent, folded_budget_eligible
 
     period = monthly_period_key()
     period_start = _period_start(period)
     rows = (
         db.query(
-            GuardAuditEvent.workspace_id,
-            GuardAuditEvent.clerk_user_id,
-            GuardAuditEvent.agent_identity_id,
-            GuardAuditEvent.ai_tool,
+            FoldedEvent.workspace_id,
+            FoldedEvent.clerk_user_id,
+            FoldedEvent.agent_identity_id,
+            FoldedEvent.ai_tool,
         )
-        .filter(GuardAuditEvent.ts >= period_start)
-        .filter(GuardAuditEvent.cost_usd_after.isnot(None), GuardAuditEvent.budget_eligible())
+        .filter(FoldedEvent.ts >= period_start)
+        .filter(FoldedEvent.cost_usd_after.isnot(None), folded_budget_eligible())
         .distinct()
         .all()
     )

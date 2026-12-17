@@ -19,6 +19,7 @@ from app.core.stream_auth import stream_credentials
 from app.core.database import SessionLocal, get_db
 from app.core.pii import redact_secrets
 from app.modules.guard.models import GuardAuditEvent, GuardSession
+from app.modules.guard.usage_fold import FoldedEvent, attach_usage
 from app.modules.guard.routers.events_common import (
     BatchEventIn,
     EventOut,
@@ -101,6 +102,7 @@ def event_usage_detail(
                                  event_id).first()
     if event is None:
         raise HTTPException(status_code=404, detail="Event not found")
+    attach_usage(db, [event])
     return event_usage(db, event)
 
 
@@ -155,6 +157,7 @@ def list_events(
         .limit(limit)
         .all()
     )
+    attach_usage(db, rows)
     return [EventOut(**_event_to_dict(e)) for e in rows]
 
 
@@ -243,21 +246,21 @@ def cost_trend(
     from sqlalchemy import literal_column
     shifted = func.date_trunc(
         trunc,
-        GuardAuditEvent.ts + literal_column(f"interval '{-tz_offset} minutes'"),
+        FoldedEvent.ts + literal_column(f"interval '{-tz_offset} minutes'"),
     )
 
     rows = (
         db.query(
             shifted.label("bucket"),
-            GuardAuditEvent.ai_tool,
-            func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0).label("cost"),
+            FoldedEvent.ai_tool,
+            func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0).label("cost"),
         )
         .filter(
-            GuardAuditEvent.workspace_id.in_(org_ws),
-            GuardAuditEvent.ts >= since,
-            GuardAuditEvent.cost_usd_after.isnot(None),
+            FoldedEvent.workspace_id.in_(org_ws),
+            FoldedEvent.ts >= since,
+            FoldedEvent.cost_usd_after.isnot(None),
         )
-        .group_by("bucket", GuardAuditEvent.ai_tool)
+        .group_by("bucket", FoldedEvent.ai_tool)
         .order_by("bucket")
         .all()
     )
@@ -336,6 +339,7 @@ def _fetch_new_events(
         def _key(r):
             return max(r.ts, r.finalized_at or r.ts)
         newest_row = max(rows, key=lambda r: (_key(r), str(r.id)))
+        attach_usage(db, rows)
         return (
             [_event_to_dict(e) for e in rows],
             (_key(newest_row), str(newest_row.id)),
@@ -435,7 +439,10 @@ def verify_audit_chain(
     from app.modules.guard.audit_chain_report import report_view
     from app.modules.guard.audit_retention import verify_audit_history
     result = verify_audit_history(db, workspace_id, from_checkpoint=from_checkpoint)
+    from app.modules.guard.audit_usage_verify import verify_usage_chain
+    usage = verify_usage_chain(db, workspace_id)  # #2837: reported separately, never changes `valid`
     return {
+        "usage": usage,
         **{key: result[key] for key in ("valid", "total", "verified_from", "broken_at")},
         "known_append_races": result.get("known_append_races", 0),
         "known_append_race_details": result.get("known_append_race_details", []),
