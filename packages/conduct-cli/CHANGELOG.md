@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
-## [Unreleased]
+## [0.21.3] - 2026-12-16
 
 ### Added
 - `conduct scan` findings with a Guard command now carry `fix.guard_docs_url`, a link to the supported Guard setup and verification guide (#2695). The text and Markdown reports print it next to the command. The field is additive and optional in `scan-report-v1.schema.json`; `schema_version` stays 1.
@@ -19,6 +19,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 - `conduct guard tool remove` (and `disable`) leaves the client's configuration as it was before setup. When Conduct's entry was the only MCP server, the `mcpServers` key is dropped instead of being left as `{}`, and an emptied `hooks` map is dropped the same way. Other servers, hooks and keys are untouched. Configuration edits no longer leave `*.refresh.lock` files beside the client's config files, and a remove deletes the ones earlier versions left behind for the files it edits.
 - `conduct mcp harden` without a sign-in prints `conduct mcp harden needs a Conduct sign-in ... Run: conduct login` and exits 1, like other commands that need a sign-in. It used to exit 2 with only `migration_unavailable`.
 - `conduct mcp install` help no longer names the retired `conduct-mcp` command. For Claude Code it now writes the user-scope `~/.claude.json`, the file `conduct guard tool setup --tool claude-code` writes and Claude Code reads, instead of `~/.claude/settings.json`, and only when `~/.claude` exists. An entry an earlier version wrote to `settings.json` is removed by `conduct guard tool remove --tool claude-code`.
+- On Windows, a console that can't show a symbol (the default cp1252 code page) now prints `?` in its place. Before, `conduct mcp install` crashed with `UnicodeEncodeError` when `npx` was missing.
+- On Windows, configuration edits delete their lock file after closing it, because an open file can't be deleted there.
 - The 0.20.0 and 0.20.1 entries named a `guard setup` command, which does not exist. They now name `conduct guard install`, the command that does that work.
 
 ### Tests
