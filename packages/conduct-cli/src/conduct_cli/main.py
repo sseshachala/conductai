@@ -18,7 +18,17 @@ def _scan_arguments(arguments: list[str]) -> list[str] | None:
     return None
 
 
+def _tolerate_unencodable_output() -> None:
+    """A console that can't show a symbol (Windows cp1252 and the like) gets '?' instead of a crash."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main() -> None:
+    _tolerate_unencodable_output()
     if sys.argv[1:3] == ["mcp", "harden"]:
         from conduct_cli.mcp_hardening import main as harden_main
 

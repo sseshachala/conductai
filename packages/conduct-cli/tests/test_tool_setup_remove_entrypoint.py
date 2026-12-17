@@ -137,3 +137,17 @@ def test_discarded_lock_still_serializes_a_waiter(tmp_path):
         order.append("holder")
     thread.join(5)
     assert order == ["holder", "waiter"]
+
+
+def test_console_that_cannot_show_a_symbol_does_not_crash(monkeypatch):
+    """Windows consoles default to cp1252; the CLI's warning symbols must not crash it."""
+    import io
+    from conduct_cli import main as entry
+
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", console)
+    entry._tolerate_unencodable_output()
+    print("⚠ npx not on PATH")
+    console.flush()
+    assert buffer.getvalue() == b"? npx not on PATH" + os.linesep.encode()

@@ -69,11 +69,16 @@ def credential_lock(config_path, timeout=12, discard=False):
         yield
     finally:
         try:
-            if discard:
-                try:
-                    path.unlink()  # still held: a waiter sees the inode change and retries
-                except OSError:
-                    pass  # Windows keeps open files; the lock file is harmless
+            if discard and os.name != "nt":
+                path.unlink(missing_ok=True)  # still held: a waiter sees the inode change and retries
             _unlock(handle)
         finally:
             handle.close()
+            if discard and os.name == "nt":
+                # Windows can't delete an open file, so delete after closing. If a
+                # waiter already has it open the delete fails and the file stays:
+                # harmless, the next discarding holder removes it.
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
