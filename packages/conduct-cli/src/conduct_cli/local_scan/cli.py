@@ -262,7 +262,8 @@ def _render(report: ScanReport, output_format: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = ScanParser(
         prog="conduct scan",
-        description="Inspect supported local AI/MCP configuration without an account or network access.",
+        description="Inspect supported local AI/MCP configuration without an account or network access. "
+        "Dashboard sync is a separate opt-in: conduct scan sync --help.",
     )
     parser.add_argument(
         "--format",

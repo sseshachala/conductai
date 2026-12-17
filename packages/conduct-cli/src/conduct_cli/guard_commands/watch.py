@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 import os
 
-from . import shared as _guard_shared
 
 
 _WATCH_PID  = Path.home() / ".conduct" / "watch.pid"
@@ -30,28 +29,26 @@ def _is_watch_running():
 
 
 def _watch_loop():
-    """Background loop — runs discover+push every 15 min. Invoked as subprocess."""
+    """Background loop: consented sync every 15 min. Invoked as subprocess.
+
+    Each iteration re-reads login config and consent, so a workspace switch or
+    a withdrawal stops uploads without restarting the daemon.
+    """
     import time
-    from .inventory import collect, device_id
-    # resolve config at each iteration so workspace switches are picked up
-    def _cfg():
-        return _guard_shared._load_guard_config()
+    from conduct_cli.scan_sync.constants import TRIGGER_WATCH
+    from conduct_cli.scan_sync.service import sync_once
+    from conduct_cli.scan_sync.transport import SyncError
 
     while True:
         try:
-            c       = _cfg()
-            api_url = _guard_shared._api_url(c)
-            token   = c.get("agent_token", "")
-            try:
-                report = collect()
-            except Exception:
-                report = {"schema_version": 2, "device_id": device_id(), "agents": [],
-                          "status": "failed", "errors": ["scan_failed"]}
-            report["triggered_by"] = "watch"
-            _guard_shared._req("POST", f"{api_url}/guard/discover/scan",
-                 body=report, token=token)
-        except (Exception, SystemExit):
-            print("Discovery scan upload failed; previous inventory retained.", flush=True)
+            result = sync_once(TRIGGER_WATCH)
+            drift = result["drift"]
+            print(f"Synced {result['installations']} installations ({result['status']}); "
+                  f"drift: {'baseline' if drift is None else drift}", flush=True)
+        except SyncError as error:
+            print(f"Sync skipped: {error.code}; previous inventory retained.", flush=True)
+        except Exception:  # noqa: BLE001 — the daemon must survive; never log internals
+            print("Sync skipped: unexpected_error; previous inventory retained.", flush=True)
         time.sleep(_WATCH_INTERVAL)
 
 
@@ -89,6 +86,12 @@ def cmd_guard_watch(args):
         print(f"  Guard watch daemon already running (pid {pid}). Stop with: conduct guard watch --stop")
         return
 
+    from conduct_cli.scan_sync.service import consented_to_current_workspace
+    if not consented_to_current_workspace():
+        print("  Background sync needs your consent for the selected workspace.")
+        print("  Review the exact fields and start it with: conduct scan sync --monitor")
+        return
+
     _WATCH_PID.parent.mkdir(parents=True, exist_ok=True)
     log_file = open(_WATCH_LOG, "a")
     import subprocess, sys as _sys
@@ -101,5 +104,5 @@ def cmd_guard_watch(args):
     )
     _WATCH_PID.write_text(str(proc.pid))
     print(f"  Guard watch daemon started (pid {proc.pid}).")
-    print(f"  Scans every 15 min — results visible at conductai.ai/guard/discovery")
-    print(f"  Stop with: conduct guard watch --stop")
+    print("  Syncs every 15 min to the Discovery page. Configuration observed is not proof of enforcement.")
+    print("  Stop with: conduct scan sync --stop (or conduct guard watch --stop)")

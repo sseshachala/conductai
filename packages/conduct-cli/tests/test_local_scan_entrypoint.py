@@ -49,7 +49,7 @@ except SystemExit as exc:
 if violations:
     sys.stderr.write("Forbidden side effect: " + ",".join(violations))
     code = 97
-if "conduct_cli.application" in sys.modules or "conduct_cli.log_util" in sys.modules:
+if any(name in sys.modules for name in ("conduct_cli.application", "conduct_cli.log_util", "conduct_cli.scan_sync")):
     sys.stderr.write("Loaded authenticated startup or telemetry")
     code = 98
 raise SystemExit(code)
@@ -275,3 +275,15 @@ def test_mcp_inventory_is_passive_through_real_entrypoint(tmp_path):
         assert server["tools_status"] == server["runtime_status"] == "not_assessed"
         assert server["tool_permissions"]["status"] == "not_assessed"
     assert "MCP_TOKEN" not in result.stdout
+
+
+def test_default_scan_stays_offline_after_opting_in_to_sync(tmp_path):
+    """Consent for `conduct scan sync` never turns plain `conduct scan` into an upload (#2697)."""
+    home = tmp_path / "home"
+    (home / ".conduct").mkdir(parents=True)
+    (home / ".conduct" / "scan-sync.json").write_text(
+        json.dumps({"version": 1, "consent": {"workspace_id": CANARY, "fields_version": 1}})
+    )
+    for args in (["scan"], ["scan", "--format", "json"]):
+        result = run_scan(tmp_path, args)
+        assert result.returncode == 0, result.stderr  # 98 if the sync module were even imported

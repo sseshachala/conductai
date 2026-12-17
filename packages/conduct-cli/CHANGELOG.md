@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
+## [Unreleased]
+
+### Added
+- `conduct scan sync` (#2697): opt-in upload of sanitized configuration metadata to the selected workspace's Discovery page. It lists the exact fields before the first upload (`--preview` prints the payload and sends nothing), records agreement per workspace, retries at most 3 times with backoff, reports drift since the last successful sync, and records failed attempts so the next sync catches up. `--monitor` starts background sync, `--status` shows freshness, `--stop` withdraws consent, and `--forget` also deletes this machine's data from the workspace. Plain `conduct scan` is unchanged and stays offline.
+
+### Changed
+- `conduct guard watch` only uploads after agreement recorded by `conduct scan sync` for the current workspace, and it now sends the same sanitized fields. Starting it without agreement prints how to opt in. A running daemon stops uploading after `conduct scan sync --stop` or a workspace switch.
+
 ## [0.21.3] - 2026-12-16
 
 ### Added

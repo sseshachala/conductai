@@ -3,12 +3,15 @@ from datetime import datetime, timedelta, timezone
 import uuid
 import re
 
-from sqlalchemy import and_, func, not_
+import structlog
+from sqlalchemy import and_, exists, func, not_, or_
 from sqlalchemy.dialects.postgresql import insert
 
-from app.modules.guard.models import DiscoveredAgent
+from app.modules.guard.discovery_constants import INVENTORY_RETENTION, STATUS_DELETED, TRIGGER_FORGET
+from app.modules.guard.models import DiscoveredAgent, DiscoveryScan
 from app.core.tool_catalog import CATALOG, TOOLS as TOOL_CATALOG
 
+log = structlog.get_logger(__name__)
 FRESH_FOR = timedelta(hours=24)
 SIGNALS = {"tool_installation", "running_executable", "dependency_manifest"}
 TOOLS = set(TOOL_CATALOG)
@@ -158,3 +161,45 @@ def observe_hook(db, workspace_id, device_id, installation_id, framework, event_
         constraint="uq_discovered_agents_installation",
         set_={"hook_observed_at": now, "hook_event_id": event_id},
     ))
+
+
+def _unreferenced_scans():
+    return ~exists().where(DiscoveredAgent.scan_id == DiscoveryScan.id)
+
+
+def prune_expired(db, workspace_id, now):
+    """Retention: device-linked rows with no scan or hook evidence inside the window, then orphan scans."""
+    ws = uuid.UUID(str(workspace_id))
+    cutoff = now - INVENTORY_RETENTION
+    D = DiscoveredAgent
+    agents = db.query(D).filter(
+        D.workspace_id == ws, D.device_id.isnot(None), D.last_seen_at < cutoff,
+        or_(D.hook_observed_at.is_(None), D.hook_observed_at < cutoff),
+    ).delete(synchronize_session=False)
+    scans = db.query(DiscoveryScan).filter(
+        DiscoveryScan.workspace_id == ws, DiscoveryScan.started_at < cutoff, _unreferenced_scans(),
+    ).delete(synchronize_session=False)
+    if agents or scans:
+        log.info("discovery.retention_pruned", workspace_id=str(ws), findings=agents, scans=scans)
+    return agents, scans
+
+
+def delete_device(db, workspace_id, device_id, now):
+    """Consent withdrawal: remove one device's findings and scans; keep a content-free tombstone."""
+    ws = uuid.UUID(str(workspace_id))
+    findings = db.query(DiscoveredAgent).filter(
+        DiscoveredAgent.workspace_id == ws, DiscoveredAgent.device_id == device_id,
+    ).delete(synchronize_session=False)
+    scans = db.query(DiscoveryScan).filter(
+        DiscoveryScan.workspace_id == ws,
+        DiscoveryScan.scan_config["device_id"].astext == str(device_id),
+        DiscoveryScan.triggered_by != TRIGGER_FORGET,
+        _unreferenced_scans(),
+    ).delete(synchronize_session=False)
+    db.add(DiscoveryScan(
+        workspace_id=ws, triggered_by=TRIGGER_FORGET, status=STATUS_DELETED, agents_found=0,
+        started_at=now, completed_at=now,
+        scan_config={"device_id": str(device_id), "deleted_findings": findings, "deleted_scans": scans},
+    ))
+    log.info("discovery.device_deleted", workspace_id=str(ws), findings=findings, scans=scans)
+    return findings, scans

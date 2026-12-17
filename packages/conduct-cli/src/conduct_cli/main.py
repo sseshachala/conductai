@@ -34,6 +34,11 @@ def main() -> None:
 
         raise SystemExit(harden_main(sys.argv[3:]))
     arguments = _scan_arguments(sys.argv[1:])
+    if arguments is not None and arguments[:1] == ["sync"]:
+        # Only the explicit `scan sync` subcommand may use an account or the network.
+        from conduct_cli.scan_sync.cli import main as sync_main
+
+        raise SystemExit(sync_main(arguments[1:]))
     if arguments is not None:
         from conduct_cli.local_scan.cli import main as scan_main
 

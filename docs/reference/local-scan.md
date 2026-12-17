@@ -225,6 +225,21 @@ The next account-sync slice must:
 5. Preserve opt-out, revocation, retention/deletion and cross-tenant denial. A declined login or unavailable cloud must leave local scanning usable.
 6. Add the real UI/CLI-to-service acceptance journey before advertising saved cloud history or verified protection.
 
+### Opt-in inventory sync (`conduct scan sync`, #2697)
+
+`conduct scan sync` is a separate command; plain `conduct scan` never imports it (the offline entry-point test fails if it does). It does not upload the scan report. It sends the existing discovery inventory (`guard_commands/inventory.collect`) after a client-side allowlist (`scan_sync/payload.py`), and the server applies its own allowlist (`discovery_inventory.clean_evidence`).
+
+| Requirement above | Status |
+|---|---|
+| 1. Authenticated, selected workspace | Implemented: needs `conduct login` credentials and a selected workspace; ingest uses the existing hook/CLI auth; deletion uses `require_permission("guard.activity.view_own")`. |
+| 2. Disclosure and separate consent | Implemented: field list printed before the first upload, `--preview` prints the payload, agreement recorded per workspace and per field-list version in `~/.conduct/scan-sync.json`. |
+| 3. Random installation identifier | Partial: reuses the random `discovery-device-id` and hashed installation IDs. The server does not yet link a device to the uploading user. |
+| 4. Allowlist, idempotency, freshness | Implemented: upsert keyed by workspace, device and installation; client `sync_id` makes a retried upload return the stored scan; drift counts stored with each scan; stale after 24 hours. Client findings stay reported evidence. |
+| 5. Opt-out, retention, deletion, tenant denial | Implemented: `--stop` withdraws locally, `--forget` deletes the device's findings and scans in the workspace (a content-free tombstone remains in scan history), and device-linked rows with no update for 90 days are pruned on the workspace's next ingest. Workspaces that never ingest again keep data until a scheduled sweep exists (not yet built). |
+| 6. Real acceptance journey | Remaining: needs a run against a deployed API with a real account on each supported client. |
+
+Continuous monitoring reuses `conduct guard watch`; the daemon re-reads login and consent on every cycle, so a workspace switch or `--stop` halts uploads without restarting it.
+
 See the [FY27 initiative](https://github.com/sseshachala/conductai/issues/2668) for the complete journey/backlog and the existing [contribution guide](../../CONTRIBUTING.md) and [agent guidance](../../AGENTS.md) for implementation conventions.
 
 ## Release operation
