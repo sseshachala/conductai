@@ -31,6 +31,7 @@ from sqlalchemy import text
 
 from app.core.database import SessionLocal
 from app.core.workspace_context import set_workspace_rls
+from app.modules.guard.audit_redaction import scrub_json, scrub_text
 
 log = structlog.get_logger(__name__)
 
@@ -250,6 +251,10 @@ def record(
             GUARD_AUDIT_MISSING_AGENT_ID.labels(writer="record").inc()
         except Exception:  # noqa: BLE001 — never let the counter break audit
             pass
+    # Persist only redacted text: prompt/result summaries are derived from raw bodies (#2688).
+    prompt_summary = scrub_text(prompt_summary) or ""
+    result_summary = scrub_text(result_summary)
+    evaluated_rules = scrub_json(evaluated_rules)
     db = SessionLocal()
     try:
         set_workspace_rls(db, workspace_id)
@@ -459,6 +464,8 @@ def insert_accepted(
     from app.core.config import settings
     import uuid as _uuid
 
+    prompt_summary = scrub_text(prompt_summary) or ""
+    blast_radius = scrub_json(blast_radius)
     lease = lease_seconds if lease_seconds is not None else settings.guard_durable_audit_lease_seconds
     now = datetime.now(timezone.utc)
     row_id = receipt_id or str(_uuid.uuid4())
@@ -602,6 +609,9 @@ def finalize(
     the reconciler doesn't treat the row as orphaned; downstream analytics
     read tokens as NULL for those rows.
     """
+    result_summary = scrub_text(result_summary)
+    rule_message = scrub_text(rule_message)
+    evaluated_rules = scrub_json(evaluated_rules)
     usage = _audit_usage(
         provider=provider,
         model=model,

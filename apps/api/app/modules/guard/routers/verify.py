@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_workspace_id
+from app.core.auth import get_workspace_id, require_permission
 from app.core.database import get_db
 from app.models.rbac import Role
 from app.models.workspace import Workspace
@@ -236,12 +236,18 @@ class ChainVerifyOut(BaseModel):
     known_append_race_details: list[dict] = []
     # Rows from this instant on are fully chained; earlier gateway rows predate chaining (#2518).
     chain_complete_from: Optional[str] = None
+    # none | partial | chained | unknown. valid=True with evidence="none" or "partial"
+    # means nothing failed, not that everything is covered (#2688).
+    evidence: str = "unknown"
+    unchained_rows: Optional[int] = None
+    in_flight_rows: Optional[int] = None
 
 
 @router.get("/chain", response_model=ChainVerifyOut)
 def verify_chain(
     db: Session = Depends(get_db),
     workspace_id: str = Depends(get_workspace_id),
+    _: str = Depends(require_permission("platform.audit_log.view")),
 ):
     """Walk every audit event in insertion order and recompute the SHA-256 chain.
     Returns valid=True only when every entry_hash matches its recomputed value."""
@@ -257,6 +263,9 @@ def verify_chain(
         known_append_races=result.get("known_append_races", 0),
         known_append_race_details=result.get("known_append_race_details", []),
         chain_complete_from=result.get("chain_complete_from"),
+        evidence=result.get("evidence", "unknown"),
+        unchained_rows=result.get("unchained_rows"),
+        in_flight_rows=result.get("in_flight_rows"),
     )
 
 

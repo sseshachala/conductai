@@ -191,3 +191,22 @@ def test_fork_with_edited_row_is_broken_and_deleted_parent_is_broken():
     assert verify_lines(lines)["broken"]["line"] == 3
     # row removed so its child links to a hash never seen
     assert not verify_lines(_fork("2026-10-01")[:1] + _fork("2026-10-01")[3:])["ok"]
+
+
+def test_reordered_rows_are_detected():
+    lines = _lines()
+    swapped = lines[:1] + [lines[2], lines[1]] + lines[3:]
+    res = verify_lines(swapped)
+    assert not res["ok"] and "previous_hash" in res["broken"]["reason"]
+
+
+def test_empty_or_unchained_export_is_missing_evidence_not_a_pass(tmp_path, capsys):
+    assert not verify_lines([])["ok"]
+    legacy = json.dumps({"id": "x", "ts": "t", "decision": "allowed", "entry_hash": None})
+    res = verify_lines([legacy, legacy])
+    assert not res["ok"] and "nothing was verified" in res["broken"]["reason"]
+    empty = tmp_path / "empty.ndjson"
+    empty.write_text("")
+    with pytest.raises(SystemExit) as exc:
+        cmd_audit(_args(empty))
+    assert exc.value.code == 1 and "nothing was verified" in capsys.readouterr().err

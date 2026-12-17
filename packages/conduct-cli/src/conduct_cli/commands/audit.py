@@ -213,6 +213,14 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
             last_pos = position
         previous = rec["entry_hash"]
         chained += 1
+    if chained == 0:
+        # Missing evidence is not a pass: an empty export, or one whose rows carry no chain
+        # fields, verified nothing. (A signed checkpoint cannot rescue it: it has no rows to reach.)
+        return {"ok": False, "rows": rows, "chained": 0, "anchor": None, "versions": versions,
+                "linkage_only": linkage_only, "known_append_races": races,
+                "broken": {"line": 0, "id": None, "expected": None, "actual": None,
+                           "reason": "no chained audit rows in the export: nothing was verified "
+                                     "(empty export, or only rows written before chaining)"}}
     result = {"ok": True, "rows": rows, "chained": chained, "anchor": anchor, "versions": versions,
               "linkage_only": linkage_only, "known_append_races": races, "broken": None,
               "checkpoint": {"status": "none", "reason": None, "trusted_keys": False}}

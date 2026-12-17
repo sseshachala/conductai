@@ -9,7 +9,8 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import text as _sql
-from app.core.pii import redact_secrets
+from app.core.pii import redact_secrets  # noqa: F401 - re-exported for callers
+from app.modules.guard.audit_redaction import scrub_text
 from app.modules.guard.models import GuardAuditEvent, chain_begin, chain_seal, get_policy_hash
 from app.modules.guard.policy_engine import compute_policy
 from app.modules.guard.tool_groups import tool_matches
@@ -315,9 +316,12 @@ def _record_event(
     _chain_ts, prev_hash = chain_begin(db, ws_uuid)
     policy_hash = get_policy_hash(db, ws_uuid)
 
-    raw_summary = redact_secrets(json.dumps(tool_input)[:500])[0][:200]
+    # Redact the whole value first, then bound it: truncating first can cut a
+    # credential in half so the pattern no longer matches and a prefix survives.
+    raw_summary = scrub_text(json.dumps(tool_input, default=str))[:200]
     if prompt:
-        raw_summary = f"[prompt: {prompt[:100]}] {raw_summary}"
+        raw_summary = f"[prompt: {scrub_text(prompt)[:100]}] {raw_summary}"
+    rule_message = scrub_text(rule_message)
 
     actor = db.info.get("mcp_actor") or {}
     event = GuardAuditEvent(

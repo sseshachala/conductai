@@ -6,6 +6,7 @@ bare `pip install conduct-cli` with no shell rc sourced.
 from __future__ import annotations
 
 from conduct_cli.deployment import api_url as deployment_api_url
+from conduct_cli.hooks.summary_redaction import redact_text
 import base64
 import hashlib
 import json
@@ -433,7 +434,8 @@ _WAF_CHARS = str.maketrans("", "", "|;&$`<>")
 
 def _safe_summary(tool_input: dict) -> str:
     """Summarise tool input, stripping shell metacharacters that trigger WAF rules."""
-    raw = json.dumps(tool_input)[:300]
+    # Redact the whole value, then bound it: cutting first can split a credential so a prefix survives.
+    raw = redact_text(json.dumps(tool_input))[:300]
     return raw.translate(_WAF_CHARS)[:200]
 
 
