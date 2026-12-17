@@ -20,6 +20,8 @@ PERMISSION = "platform.audit_log.view"
 VERIFY_PATHS = ("/guard/verify/chain", "/guard/events/audit/verify")
 EXPORT_PATH = "/guard/events/export"
 SECRET_TOOL = "tenant-b-only-tool"
+# /guard/verify/chain reports ``events_checked``; /guard/events/audit/verify reports ``total``.
+COUNT_FIELD = {"/guard/verify/chain": "events_checked", "/guard/events/audit/verify": "total"}
 
 
 def _seed_events(factory, ws: str, tool: str, count: int) -> None:
@@ -101,7 +103,7 @@ def test_audit_log_roles_can_verify_and_export(api, db_factory, role):  # noqa: 
     _seed_events(db_factory, ws_a, "own-tool", 2)
     for path in VERIFY_PATHS:
         body = client.get(path).json()
-        assert body["valid"] is True and body["total"] == 2
+        assert body["valid"] is True and body[COUNT_FIELD[path]] == 2
     chain = client.get(VERIFY_PATHS[0]).json()
     assert chain["evidence"] == "chained" and chain["unchained_rows"] == 0
     assert _export(client).status_code == 200
@@ -111,7 +113,7 @@ def test_empty_workspace_reports_no_evidence_not_a_clean_pass(api):
     client, state, roles, *_ = api
     state["user"] = roles["security"]
     body = client.get(VERIFY_PATHS[0]).json()
-    assert body["total"] == 0 and body["evidence"] == "none"
+    assert body["events_checked"] == 0 and body["evidence"] == "none"
 
 
 def test_cross_tenant_read_is_denied_and_never_leaks_rows(api, db_factory):  # noqa: F811
@@ -124,6 +126,6 @@ def test_cross_tenant_read_is_denied_and_never_leaks_rows(api, db_factory):  # n
     assert _export(client).status_code == 403
     # In their own workspace they see only their own (empty) history.
     state["ws"] = ws_a
-    assert client.get(VERIFY_PATHS[0]).json()["total"] == 0
+    assert client.get(VERIFY_PATHS[0]).json()["events_checked"] == 0
     exported = _export(client)
     assert exported.status_code == 200 and SECRET_TOOL not in exported.text
