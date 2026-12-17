@@ -169,6 +169,7 @@ def guard_check_impl(ctx: GuardCtx, **arguments) -> str:
     rule = _match_policy(
         inner_tool, inner_input, rules, gate=_gate, agent_risk_tier=ctx.agent_risk_tier,
         pep="mcp" if _source == "mcp" else None,
+        ai_tool=ai_tool or "",
     )
 
     # Record-only argument anomaly observation. Advisory audit events only —
@@ -352,7 +353,8 @@ def guard_test_impl(ctx: GuardCtx, **arguments) -> str:
 
     raw = _build_rules(db, ws_uuid, "agent", restrict_to_pack=pack)
     rules = [_project_rule(r) for r in raw]
-    match = _match_policy(tool_name, tool_input, rules)
+    # Optional client to simulate; omitted = surface-agnostic dry-run (#2830).
+    match = _match_policy(tool_name, tool_input, rules, ai_tool=arguments.get("ai_tool") or None)
     if match is None:
         return f"OK — no rule fired in pack '{pack}'."
 

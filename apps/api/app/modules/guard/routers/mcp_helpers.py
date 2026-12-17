@@ -102,6 +102,25 @@ def _detect_surface(client_info: dict) -> str:
 _ACTION_PRIORITY = {"block": 0, "approval": 1, "warn": 2, "audit": 3}
 
 
+def ai_tool_matches(match_ai_tool: object, ai_tool: str) -> bool:
+    """Surface match identical to the CLI hook (``hooks/pretooluse.py``).
+
+    ``match_ai_tool`` is a comma-separated list of surface names; the rule
+    applies when any name is a case-insensitive substring of ``ai_tool``.
+    A missing/empty ``ai_tool`` therefore matches no surface-scoped rule, and
+    the literal ``"unknown"`` matches only rules that name ``unknown``.
+    """
+    if isinstance(match_ai_tool, (list, tuple)):
+        raw = ",".join(str(x) for x in match_ai_tool)
+    else:
+        raw = str(match_ai_tool)
+    # MCP surface detection emits underscores (claude_desktop); rules and the
+    # CLI use hyphens. Fold both so server-detected names keep matching.
+    surfaces = [s.strip().lower().replace("_", "-") for s in raw.split(",") if s.strip()]
+    current = (ai_tool or "").lower().replace("_", "-")
+    return any(s in current for s in surfaces)
+
+
 def _match_policy(
     tool_name: str,
     tool_input: dict,
@@ -109,6 +128,7 @@ def _match_policy(
     gate: str | None = "action",
     agent_risk_tier: str | None = None,
     pep: str | None = None,
+    ai_tool: str | None = None,
 ) -> dict | None:
     """Return the most restrictive matching rule (block > approval > warn > audit).
 
@@ -126,6 +146,13 @@ def _match_policy(
     skipped: they depend on matchers the PEP cannot evaluate (``match_ai_tool``,
     ``match_mcp_server``), so applying them would fire surface-scoped rules
     for every caller.
+
+    ``ai_tool`` is the calling client/surface (#2830). When supplied, rules
+    with ``match_ai_tool`` apply only to matching clients, using the same
+    substring semantics as the CLI hook (``ai_tool_matches``). ``None`` means
+    the caller has no client identity (surface-agnostic dry-run): surface
+    rules are then evaluated for every caller, as before, so a rule never
+    silently stops applying. Real-traffic callers must pass ``ai_tool``.
     """
     from app.modules.guard.enforcement import rule_matches_gate
 
@@ -149,6 +176,10 @@ def _match_policy(
             continue
         if pep is not None and (rule.get("enforcement") or {}).get(pep) == "not_supported":
             continue
+        if ai_tool is not None:
+            _surfaces = rule.get("match_ai_tool")
+            if _surfaces and not ai_tool_matches(_surfaces, ai_tool):
+                continue
         required_tier = rule.get("match_agent_risk_tier")
         if required_tier is not None and required_tier != agent_risk_tier:
             continue
