@@ -25,7 +25,7 @@ from app.core.auth import get_user_id, get_workspace_id
 from app.core.database import get_db
 from app.main import app
 from app.modules.guard import audit_export as ax
-from app.modules.guard.models import GuardAuditEvent
+from app.modules.guard.models import GuardAuditEvent, GuardEventUsage
 
 FIXTURE = (Path(__file__).resolve().parents[3] / "packages" / "conduct-cli" / "tests"
            / "fixtures" / "audit_export_chain.ndjson")
@@ -106,7 +106,8 @@ def sqlite_table():
     """PG UUID columns don't round-trip on SQLite; swap to the generic Uuid type for the test only."""
     import sqlalchemy as sa
     from sqlalchemy.dialects.postgresql import UUID as PGUUID
-    swapped = [(c, c.type) for c in GuardAuditEvent.__table__.columns if isinstance(c.type, PGUUID)]
+    swapped = [(c, c.type) for t in (GuardAuditEvent.__table__, GuardEventUsage.__table__)
+               for c in t.columns if isinstance(c.type, PGUUID)]
     for c, _ in swapped:
         c.type = sa.Uuid(as_uuid=True)
     yield
@@ -118,6 +119,7 @@ def sqlite_table():
 def env(sqlite_table):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     GuardAuditEvent.__table__.create(engine)
+    GuardEventUsage.__table__.create(engine)
     Session = sessionmaker(bind=engine)
     seed = Session()
     seed.add_all(_chain_rows(WS, [("Bash", "allowed")] * 3 + [("Write", "blocked"), ("Bash", "warned")]))

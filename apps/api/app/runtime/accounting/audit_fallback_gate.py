@@ -62,9 +62,11 @@ def count_audit_only_requests(
     return proves the fallback would contribute nothing for this
     workspace / window.
     """
+    from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL  # usage folded onto events (#2837)
+
     sql = text(
-        """
-        SELECT COUNT(*) FROM guard_audit_events a
+        f"""
+        SELECT COUNT(*) FROM {FOLDED_EVENTS_SQL} a
         WHERE a.workspace_id = CAST(:ws AS uuid)
           AND a.ts >= :since
           AND a.cost_usd_after IS NOT NULL AND a.tool_call IS DISTINCT FROM 'session_usage'
@@ -102,12 +104,14 @@ def audit_only_by_workspace(
         params["ws_ids"] = ids
         where.append("a.workspace_id::text = ANY(:ws_ids)")
 
+    from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL  # usage folded onto events (#2837)
+
     sql = text(
         f"""
         SELECT a.workspace_id::text AS workspace_id, COUNT(*) AS n,
                COUNT(*) FILTER (WHERE a.cost_usd_after > 0) AS positive_cost_rows,
                COUNT(*) FILTER (WHERE a.request_id IS NOT NULL) AS request_linked_rows
-        FROM guard_audit_events a
+        FROM {FOLDED_EVENTS_SQL} a
         WHERE {' AND '.join(where)}
           AND NOT EXISTS (
             SELECT 1 FROM llm_attempt_receipts r

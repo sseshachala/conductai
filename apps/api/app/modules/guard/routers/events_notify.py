@@ -2,7 +2,8 @@
 
 import structlog
 from sqlalchemy.orm import Session
-from app.modules.guard.models import GuardAuditEvent, GuardConfig, GuardSpendBudget
+from app.modules.guard.models import GuardConfig, GuardSpendBudget
+from app.modules.guard.usage_fold import FoldedEvent, folded_budget_eligible
 from app.modules.guard.routers.events_common import (
     _now,
 )
@@ -254,11 +255,11 @@ def _check_spend_budget(db: Session, workspace_id: str, config: GuardConfig | No
         return
 
     monthly_cost = (
-        db.query(func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0))
+        db.query(func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0))
         .filter(
-            GuardAuditEvent.workspace_id == ws_uuid,
-            GuardAuditEvent.ts >= period_start,
-            GuardAuditEvent.budget_eligible(),
+            FoldedEvent.workspace_id == ws_uuid,
+            FoldedEvent.ts >= period_start,
+            folded_budget_eligible(),
         )
         .scalar()
     ) or 0.0

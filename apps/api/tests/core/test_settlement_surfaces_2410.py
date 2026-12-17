@@ -197,11 +197,11 @@ def _sqlite_copy(table: sa.Table, md: sa.MetaData) -> sa.Table:
 @pytest.fixture
 def sqlite_db():
     from app.models.llm_attempt_receipt import LlmAttemptReceipt
-    from app.modules.guard.models import BudgetReservation, GuardAuditEvent
+    from app.modules.guard.models import BudgetReservation, GuardAuditEvent, GuardEventUsage
 
     engine = sa.create_engine("sqlite://")
     md = sa.MetaData()
-    for model in (LlmAttemptReceipt, BudgetReservation, GuardAuditEvent):
+    for model in (LlmAttemptReceipt, BudgetReservation, GuardAuditEvent, GuardEventUsage):
         _sqlite_copy(model.__table__, md)
     md.create_all(engine)
     with Session(engine) as db:

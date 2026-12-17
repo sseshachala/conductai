@@ -19,6 +19,7 @@ from app.core.auth import require_permission, get_workspace_id, get_user_id, get
 from app.core.database import get_db
 from app.core.keyset import before_clause
 from app.models.workspace import Workspace
+from app.modules.guard.usage_fold import attach_usage, fold_value
 from app.modules.guard.models import (
     GuardAuditEvent,
     GuardPolicyCache,
@@ -422,6 +423,7 @@ def get_recent_events(
         q = q.filter(GuardAuditEvent.ts < to_dt)
 
     rows = q.limit(limit).all()
+    attach_usage(db, rows)
     return [
         RecentEventOut(
             id=str(r.id),
@@ -433,7 +435,7 @@ def get_recent_events(
             user_email=r.user_email,
             input_summary=(r.input_summary or "")[:200] if r.input_summary else None,
             conductai_run_id=r.conductai_run_id,
-            blast_radius=r.blast_radius,
+            blast_radius=fold_value(r, "blast_radius"),
         )
         for r in rows
     ]

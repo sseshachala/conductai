@@ -234,3 +234,40 @@ class GuardAuditSigningKey(Base):
     public_key = Column(Text, nullable=False)  # base64 SubjectPublicKeyInfo DER
     backend = Column(String(16), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class GuardEventUsage(Base):
+    """Append-only usage record for a sealed ``guard_audit_events`` row (#2837).
+
+    Hook usage (tokens, cost, duration, outcome) arrives after the event row is
+    sealed into the hash chain. Rewriting those hashed columns breaks the chain
+    for every non-tail row, so usage is inserted here instead and the sealed row
+    is never touched. Readers fold this row onto the event (see ``usage_fold``).
+
+    ``usage_hash`` = sha256(canonical usage record + event_entry_hash): it binds
+    the usage to the exact sealed row it describes. One row per event (unique
+    ``event_id``) makes retries idempotent. Rows are inserted, never updated.
+    """
+    __tablename__ = "guard_event_usage"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE", name="fk_guard_event_usage_workspace_id"), nullable=False)
+    event_id = Column(UUID(as_uuid=True), ForeignKey("guard_audit_events.id", ondelete="CASCADE", name="fk_guard_event_usage_event_id"), nullable=False)
+    event_entry_hash = Column(Text, nullable=True)
+    recorded_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    tokens_before = Column(Integer, nullable=True)
+    tokens_after = Column(Integer, nullable=True)
+    tokens_saved = Column(Integer, nullable=True)
+    cost_usd_before = Column(Float, nullable=True)
+    cost_usd_after = Column(Float, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    execution_status = Column(String(20), nullable=True)
+    result_summary = Column(Text, nullable=True)
+    blast_radius = Column(JSONB, nullable=True)
+    usage_source = Column(String(20), nullable=True)
+    usage_status = Column(String(20), nullable=True)
+    usage_hash = Column(String(64), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("event_id", name="uq_guard_event_usage_event_id"),
+        Index("ix_guard_event_usage_ws_recorded", "workspace_id", "recorded_at"),
+    )

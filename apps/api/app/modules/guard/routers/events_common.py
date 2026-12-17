@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models.workspace import Workspace
 from app.modules.guard.audit_redaction import scrub_json, scrub_text
 from app.modules.guard.models import GuardAuditEvent
+from app.modules.guard.usage_fold import fold_value
 
 log = structlog.get_logger("app.modules.guard.routers.events")
 
@@ -264,18 +265,18 @@ def _event_to_dict(e: GuardAuditEvent) -> dict:
         "decision": e.decision,
         "rule_id": e.rule_id,
         "rule_message": scrub_text(e.rule_message),
-        "tokens_before": e.tokens_before,
-        "tokens_after": e.tokens_after,
-        "tokens_saved": e.tokens_saved,
-        "cost_usd_before": e.cost_usd_before,
-        "cost_usd_after": e.cost_usd_after,
+        "tokens_before": fold_value(e, "tokens_before"),
+        "tokens_after": fold_value(e, "tokens_after"),
+        "tokens_saved": fold_value(e, "tokens_saved"),
+        "cost_usd_before": fold_value(e, "cost_usd_before"),
+        "cost_usd_after": fold_value(e, "cost_usd_after"),
         "conductai_run_id": e.conductai_run_id,
         "conductai_workflow": e.conductai_workflow,
         "conductai_workflow_id": e.conductai_workflow_id,
-        "duration_ms": e.duration_ms,
-        "execution_status": e.execution_status,
-        "result_summary": scrub_text(e.result_summary),
-        "blast_radius": scrub_json(e.blast_radius),
+        "duration_ms": fold_value(e, "duration_ms"),
+        "execution_status": fold_value(e, "execution_status"),
+        "result_summary": scrub_text(fold_value(e, "result_summary")),
+        "blast_radius": scrub_json(fold_value(e, "blast_radius")),
         "ts": e.ts.isoformat(),
         "entry_hash": e.entry_hash,
         "evaluated_rules": e.evaluated_rules,
@@ -288,8 +289,8 @@ def _event_to_dict(e: GuardAuditEvent) -> dict:
         "finalized_at": getattr(e, "finalized_at", None) and getattr(e, "finalized_at").isoformat(),
         "lease_expires_at": getattr(e, "lease_expires_at", None) and getattr(e, "lease_expires_at").isoformat(),
         "request_id": getattr(e, "request_id", None) and str(getattr(e, "request_id")),
-        "usage_source": getattr(e, "usage_source", None),
-        "usage_status": getattr(e, "usage_status", None),
+        "usage_source": fold_value(e, "usage_source"),
+        "usage_status": fold_value(e, "usage_status"),
         "policy_hash": e.policy_hash,
         "goal_id": e.goal_id,
         "goal_name": e.goal_name,

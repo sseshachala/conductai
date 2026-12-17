@@ -11,7 +11,7 @@ redacts even when a client already did (`apps/api/app/modules/guard/audit_redact
 | Path | Fields redacted |
 | --- | --- |
 | Hook ingest (`POST /guard/events`) | `input_summary` (after base64url decode), `rule_message`, `tool_call`, `blast_radius`, `evaluated_rules` |
-| Hook usage backfill (`POST /guard/events/usage`) | `result_summary`, `blast_radius` |
+| Hook usage (`POST /guard/events/usage`) | `result_summary`, `blast_radius` |
 | MCP `guard_check` / `guard_check_prompt` | `input_summary`, prompt prefix, `rule_message` |
 | Gateway audit (`record`, `insert_accepted`, `finalize`) | prompt summary, `result_summary`, `rule_message`, `evaluated_rules`, `blast_radius` |
 | Approval requests | `rule_message`, `tool_name`, tool input snapshot, approval audit row |
@@ -53,8 +53,32 @@ seen; use `--require-checkpoint`.
 See `docs/reference/audit-retention.md`. Cleanup is off by default; legal holds
 (`/guard/audit-retention/holds`, `guard.settings.edit`) stop archiving of held rows.
 
-### Known limitation
+### Usage is append-only
 
-Usage backfill after a hook finishes rewrites hashed columns. It re-seals the row only when it is
-still the chain tail. If another event was appended first, the row stays changed and the chain
-reports a break at it (a warning `guard.events.usage_backfill_on_sealed_row` is logged).
+PostToolUse usage (tokens, cost, duration, outcome, `result_summary`, `blast_radius`) arrives after the
+event row is sealed, and those are hashed columns. `POST /guard/events/usage` therefore never writes
+them onto the event. It inserts one row into `guard_event_usage` (unique per event, so a retry is a
+no-op) and the sealed event row stays byte-for-byte as it was hashed. Each usage row carries
+`event_entry_hash` and `usage_hash` (sha256 over the canonical usage record plus that entry hash), which
+binds the usage to the exact sealed row it describes. Because nothing changes a sealed row, chain
+verification is unaffected by when usage arrives, including when newer rows already exist.
+
+Readers show one logical event: activity and event detail, spend, budgets and the dashboard cost
+fallback, adoption latency, and the trial spend views take usage from the usage row
+(`apps/api/app/modules/guard/usage_fold.py`). Counts are unchanged (one row per event, no extra events).
+Spend and budget totals equal what the former in-place write produced for the same inputs.
+
+Exports (`/guard/events/export`, `/guard/events/feed`) keep the sealed values in the hashed columns, so
+`conduct audit verify` still recomputes every `entry_hash` offline, and carry the appended usage in a
+separate `usage` object (`null` when none was recorded; not part of the hash). Sum cost from `usage`
+for hook events, not from the hashed columns. Rows whose usage was written in place before this change
+keep the old values and are not rewritten; their historical mismatch remains.
+
+Guard tests: `tests/guard/test_sealed_rows_append_only_2837.py` fails if any raw SQL sets a hashed
+column on a sealed row, or if ORM code changes a hashed attribute of a sealed `GuardAuditEvent`.
+
+### Known limitations
+
+- `guard_event_usage` rows are not part of the workspace hash chain; each is bound to its event, but
+  deleting a usage row is not detected by chain verification.
+- Audit retention does not yet archive or purge the usage row's `result_summary` / `blast_radius`.

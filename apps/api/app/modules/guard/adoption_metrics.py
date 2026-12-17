@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL
 
 from app.modules.guard.adoption_metrics_constants import (
     ACTOR_SQL, DEFAULT_WEEKS, ENFORCED_DECISIONS, ERROR_DECISION, FAILED_LIFECYCLE_STATES,
@@ -143,7 +144,7 @@ def _latency(db: Session, p: dict) -> list[dict]:
         SELECT e.source, COUNT(e.duration_ms) AS samples,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_ms) AS p50,
                percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) AS p95
-        FROM guard_audit_events e
+        FROM {FOLDED_EVENTS_SQL} e
         WHERE {_BASE} AND NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced) AND e.duration_ms IS NOT NULL
         GROUP BY e.source ORDER BY e.source"""), p).fetchall()
     return [{"source": r.source, "samples": r.samples,

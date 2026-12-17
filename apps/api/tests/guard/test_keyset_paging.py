@@ -25,7 +25,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql" + "://localhost:5432/test_mar
 
 from app.core.keyset import before_clause, parse_before  # noqa: E402
 from app.models.workspace import Workspace  # noqa: E402
-from app.modules.guard.models import GuardAuditEvent, GuardSession, SessionReport  # noqa: E402
+from app.modules.guard.models import GuardAuditEvent, GuardEventUsage, GuardSession, SessionReport  # noqa: E402
 from pgvector.sqlalchemy import Vector  # noqa: E402
 
 
@@ -52,7 +52,7 @@ T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     with engine.begin() as conn:  # CREATE TABLE only: SQLite can't build the PG-specific indexes
-        for m in (Workspace, GuardAuditEvent, GuardSession, SessionReport):
+        for m in (Workspace, GuardAuditEvent, GuardEventUsage, GuardSession, SessionReport):
             conn.execute(CreateTable(m.__table__))
     s = sessionmaker(bind=engine)()
     s.add(Workspace(id=WS, name="w"))

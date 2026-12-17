@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from app.core.auth import get_workspace_id
 from app.core.database import get_db
-from app.modules.guard.models import GuardAuditEvent, GuardSession, GuardSpendBudget
+from app.modules.guard.models import GuardSession, GuardSpendBudget
+from app.modules.guard.usage_fold import FoldedEvent, folded_budget_eligible
 from app.modules.guard.routers.spend_common import (
     BudgetCreate,
     BudgetOut,
@@ -244,18 +245,18 @@ def _current_month_cost(
     """
     period_start = _current_period_start()
     q = db.query(
-        func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0)
+        func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0)
     ).filter(
-        GuardAuditEvent.workspace_id == ws_uuid,
-        GuardAuditEvent.ts >= period_start,
-        GuardAuditEvent.budget_eligible(),
+        FoldedEvent.workspace_id == ws_uuid,
+        FoldedEvent.ts >= period_start,
+        folded_budget_eligible(),
     )
     if clerk_user_id is not None:
-        q = q.filter(GuardAuditEvent.clerk_user_id == clerk_user_id)
+        q = q.filter(FoldedEvent.clerk_user_id == clerk_user_id)
     if ai_tool is not None:
-        q = q.filter(GuardAuditEvent.ai_tool == ai_tool)
+        q = q.filter(FoldedEvent.ai_tool == ai_tool)
     if agent_identity_id is not None:
-        q = q.filter(GuardAuditEvent.agent_identity_id == agent_identity_id)
+        q = q.filter(FoldedEvent.agent_identity_id == agent_identity_id)
     return float(q.scalar() or 0.0)
 
 
@@ -269,18 +270,18 @@ def _month_cost_groups(
     `_current_month_cost`.
     """
     rows = db.query(
-        GuardAuditEvent.clerk_user_id,
-        GuardAuditEvent.ai_tool,
-        GuardAuditEvent.agent_identity_id,
-        func.coalesce(func.sum(GuardAuditEvent.cost_usd_after), 0.0),
+        FoldedEvent.clerk_user_id,
+        FoldedEvent.ai_tool,
+        FoldedEvent.agent_identity_id,
+        func.coalesce(func.sum(FoldedEvent.cost_usd_after), 0.0),
     ).filter(
-        GuardAuditEvent.workspace_id == ws_uuid,
-        GuardAuditEvent.ts >= _current_period_start(),
-        GuardAuditEvent.budget_eligible(),
+        FoldedEvent.workspace_id == ws_uuid,
+        FoldedEvent.ts >= _current_period_start(),
+        folded_budget_eligible(),
     ).group_by(
-        GuardAuditEvent.clerk_user_id,
-        GuardAuditEvent.ai_tool,
-        GuardAuditEvent.agent_identity_id,
+        FoldedEvent.clerk_user_id,
+        FoldedEvent.ai_tool,
+        FoldedEvent.agent_identity_id,
     ).all()
     return [(r[0], r[1], r[2], float(r[3] or 0.0)) for r in rows]
 

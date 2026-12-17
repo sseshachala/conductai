@@ -391,6 +391,7 @@ class AccountingReader:
             params["clerk"] = clerk_user_id
             receipt_where.append("r.developer_external_id = :clerk")
             audit_where.append("a.clerk_user_id = :clerk")
+        from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL  # usage folded onto events (#2837)
         receipt_extra = ("AND " + " AND ".join(receipt_where)) if receipt_where else ""
         audit_extra = ("AND " + " AND ".join(audit_where)) if audit_where else ""
 
@@ -415,7 +416,7 @@ class AccountingReader:
                   SELECT
                     a.clerk_user_id AS scope,
                     CAST(ROUND(a.cost_usd_after * 1000000) AS BIGINT) AS micros
-                  FROM guard_audit_events a
+                  FROM {FOLDED_EVENTS_SQL} a
                   WHERE a.workspace_id = CAST(:ws AS uuid)
                     AND a.ts >= :since
                     AND a.cost_usd_after IS NOT NULL AND a.tool_call IS DISTINCT FROM 'session_usage'
@@ -448,7 +449,7 @@ class AccountingReader:
               UNION ALL
               SELECT
                 CAST(ROUND(a.cost_usd_after * 1000000) AS BIGINT) AS micros
-              FROM guard_audit_events a
+              FROM {FOLDED_EVENTS_SQL} a
               WHERE a.workspace_id = CAST(:ws AS uuid)
                 AND a.ts >= :since
                 AND a.cost_usd_after IS NOT NULL AND a.tool_call IS DISTINCT FROM 'session_usage'
