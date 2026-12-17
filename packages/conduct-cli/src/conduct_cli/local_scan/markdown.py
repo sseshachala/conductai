@@ -6,7 +6,7 @@ locations; configured names, values, commands, hosts and absolute paths never ap
 
 from __future__ import annotations
 
-from .assessment import summary_lines
+from .assessment import no_findings_line, summary_lines
 from .display import location
 from .models import Finding, ScanReport
 
@@ -29,7 +29,11 @@ def _fix_lines(finding: Finding) -> list[str]:
     lines += ["", "Manual fix (not applied by this scan):", ""]
     lines.extend(f"{n}. {step}" for n, step in enumerate(fix.steps, start=1))
     if fix.guard_command:
-        lines += ["", f"Guard (optional): `{fix.guard_command}`. {fix.guard_note}"]
+        lines += [
+            "",
+            f"Guard (optional): `{fix.guard_command}`. {fix.guard_note} "
+            f"Setup guide: <{fix.guard_docs_url}>",
+        ]
     lines += ["", f"Docs: <{fix.docs_url}>"]
     return lines
 
@@ -75,9 +79,7 @@ def markdown_report(report: ScanReport, guidance: list[dict]) -> str:
                 lines += ["", f"Limits: {finding.limitation}"]
             lines += _fix_lines(finding)
     else:
-        lines.append(
-            "No findings from the inspected configuration. This does not establish security or protection."
-        )
+        lines.append(no_findings_line(report))
     if report.issues:
         lines += ["", "## Incomplete coverage", ""]
         lines.extend(

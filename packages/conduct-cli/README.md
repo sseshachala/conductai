@@ -3,7 +3,9 @@
 
 Official CLI for [Conduct AI](https://conductai.ai) — install AI agents, manage projects, run end-to-end tests, and enforce team AI policies with ConductGuard.
 
-Runs on Linux, macOS, and Windows. Python 3.9–3.12.
+Runs on Linux, macOS, and Windows. Python 3.9 or later (CI tests 3.9, 3.11 and 3.12).
+
+**New here?** Start with the [five-minute quickstart](https://github.com/sseshachala/conductai/blob/main/docs/quickstart.md). Per-client guides: [Claude Code, Codex, Cursor and other MCP clients](https://github.com/sseshachala/conductai/blob/main/docs/integrations/README.md). Upgrade and removal: [Install, upgrade and remove](https://github.com/sseshachala/conductai/blob/main/docs/install.md). Problems: [Troubleshooting](https://github.com/sseshachala/conductai/blob/main/docs/troubleshooting.md).
 
 ![Conduct CLI demo — whoami, switch workspaces with Guard policy sync, and run an agent](assets/conduct-cli-demo.gif)
 
@@ -11,6 +13,7 @@ Runs on Linux, macOS, and Windows. Python 3.9–3.12.
 
 ```bash
 pip install conduct-cli
+pip show conduct-cli | head -2   # installed version; there is no `conduct --version`
 ```
 
 ## Scan locally without an account
@@ -25,10 +28,10 @@ python -m pip install --upgrade conduct-cli
 conduct scan
 conduct scan --format json
 conduct scan --project /path/to/project --fail-on-findings
-conduct scan --format markdown > scan-report.md   # unreleased: shareable report
+conduct scan --format markdown > scan-report.md   # shareable report (0.19.0+)
 ```
 
-The command reads supported Claude Code, Codex, Cursor, Windsurf and Copilot CLI configuration. It checks inline MCP credentials, remote HTTP endpoints and selected approval/sandbox settings, then gives manual fixes and optional protection commands. Unreleased: each finding also shows its rule version, confidence and limits, and the report starts with an assessment summary (no score); `conduct scan --schema` prints the versioned JSON Schema. It makes no network requests, reads no Conduct account credentials, runs no configured MCP commands and creates no persistent device identity. Existing configuration is unchanged.
+The command reads supported Claude Code, Codex, Cursor, Windsurf and Copilot CLI configuration. It checks inline MCP credentials, remote HTTP endpoints and selected approval/sandbox settings, then gives manual fixes and optional protection commands. Since 0.19.0, each finding also shows its rule version, confidence and limits, and the report starts with an assessment summary (no score); `conduct scan --schema` prints the versioned JSON Schema. It makes no network requests, reads no Conduct account credentials, runs no configured MCP commands and creates no persistent device identity. Existing configuration is unchanged.
 
 Unreadable or invalid configuration coverage is explicit. Exit codes: `0` scan completed, `1` findings with `--fail-on-findings`, `2` incomplete/failed scan or invalid arguments. A completed scan with no findings does not establish security or runtime protection.
 
@@ -46,11 +49,11 @@ conduct mcp harden --apply
 Preview is the default. Migration is local, preserves unrelated integrations and native OAuth, and loads authentication from the existing private Conduct credential store when MCP connects. Restart/reconnect affected clients after applying it. Existing running connections keep their current credentials until restarted.
 
 ```bash
-# Authenticate (one-time)
-conduct login \
-  --server https://api.conductai.ai \
-  --token cond_agt_xxx \
-  --workspace <workspace-id>
+# Authenticate (one-time; opens a browser and then runs `conduct guard sync`)
+conduct login
+# or, without a browser and without changing any AI tool:
+conduct login --no-sync --token <your-agent-token>
+conduct switch                      # list workspaces; `conduct switch "<name>"` to select
 
 # Browse available agents
 conduct playbooks
@@ -71,7 +74,10 @@ conduct test --all
 | Command | Description |
 |---------|-------------|
 | `conduct scan` | Account-free local findings and explicit protection guidance; no network or configuration changes |
-| `conduct login` | Save connection config to `~/.conduct/config.json` |
+| `conduct login [--no-sync] [--token T] [--server URL]` | Sign in and save connection config to `~/.conduct/config.json`; runs `conduct guard sync` unless `--no-sync` |
+| `conduct switch [name]` | List workspaces or select one |
+| `conduct guard tool setup\|verify\|disable\|remove --tool T` | Reviewed per-client setup (`--dry-run`), harmless enforcement verification, safe removal |
+| `conduct mcp harden [--apply]` | Migrate old MCP entries that contain inline Conduct tokens |
 | `conduct projects` | List all projects |
 | `conduct create project <name>` | Create a project |
 | `conduct delete project <name>` | Delete a project and all its agents |
@@ -89,7 +95,7 @@ conduct test --all
 Generate an agent token from **Settings → Agents → Issue token** in the Conduct AI dashboard. Tokens start with `cond_agt_` and are stored as SHA-256 hashes — the plaintext is shown only once.
 
 ```bash
-conduct login --server https://api.conductai.ai --token cond_agt_xxx --workspace <id>
+conduct login --token <your-agent-token>
 ```
 
 ## Install all agents
@@ -128,8 +134,8 @@ Admin configures policies and budgets in the Guard dashboard
 Developer runs: conduct guard sync
     ├─ pulls latest policy to ~/.conduct/policy.json
     ├─ writes PreToolUse hook → ~/.conduct/hook.py
-    ├─ registers hook → ~/.claude/settings.json
-    └─ registers conductguard-mcp → ~/.claude/settings.json (mcpServers) + Codex
+    ├─ registers hooks → ~/.claude/settings.json, ~/.codex/hooks.json, ...
+    └─ registers the `conduct` MCP entry (npx mcp-remote bridge) → ~/.claude.json, ~/.codex/config.toml, ...
 
 Every Claude Code tool call:
     ├─ PreToolUse hook fires (hook.py) → checks policy → block / warn / audit
@@ -142,19 +148,28 @@ Every Claude Code tool call:
 pip install conduct-cli
 
 # Authenticate (already done if you use Conduct)
-conduct login --server https://api.conductai.ai --api-key <api-key>
+conduct login --no-sync
 
-# Sync Guard — installs hook + MCP, pulls policies
+# Either configure one client at a time, with a preview first …
+conduct guard tool setup --tool claude-code --dry-run
+conduct guard tool setup --tool claude-code
+# … or sync every detected client: installs hooks + MCP, pulls policies
 conduct guard sync
+
+# After restarting the client, prove enforcement with a harmless canary
+conduct guard tool verify --tool claude-code
 ```
 
-That's it. Policy enforcement is active from the next tool call.
+Configuration alone is not protection: only `verify` reporting `Verified: yes` shows the installed hook enforced a policy. See [Guarded setup and verification](https://github.com/sseshachala/conductai/blob/main/docs/reference/guarded-setup-and-verification.md).
 
 ### Guard commands
 
 | Command | Description |
 |---------|-------------|
 | `conduct guard sync` | Pull latest policy, write hook to `~/.conduct/hook.py`, register hook + MCP |
+| `conduct guard tool setup --tool T [--dry-run]` | Configure one client (claude-code, codex, cursor, windsurf, copilot-cli); backups in `~/.conduct/backups/` |
+| `conduct guard tool verify --tool T [--json] [--strict]` | Report configured / observed / verified using a harmless allow/block canary |
+| `conduct guard tool remove --tool T [--dry-run]` | Remove Conduct-owned entries for one client and stop automatic reinstallation |
 | `conduct guard status` | Show today's spend, session count, and violations |
 | `conduct guard audit [--since 7d]` | Print recent guard events in a table |
 | `conduct verify [--evidence FILE] [--strict] [--format json]` | Map guard events to OWASP Agentic Top 10; exit 1 in CI if blocked events (--strict) |
@@ -190,7 +205,7 @@ OWASP mapping: `no-rm-rf` → A04 Excessive Agency, `no-sudo` → A09 Privilege 
 
 ### How the PreToolUse hook works
 
-When you run `conduct guard sync`, the CLI writes a Python script to `~/.conduct/hook.py` and registers it as a `PreToolUse` hook in `~/.claude/settings.json`:
+When you run `conduct guard sync`, the CLI writes a Python script to `~/.conduct/hook.py` and registers it as a `PreToolUse` hook in `~/.claude/settings.json`. `<python>` is the interpreter that runs `conduct` (`conduct guard tool setup` registers `<python> -m conduct_cli.hooks.pretooluse` instead, with a 300-second timeout for approval waits):
 
 ```json
 {
@@ -198,7 +213,7 @@ When you run `conduct guard sync`, the CLI writes a Python script to `~/.conduct
     "PreToolUse": [
       {
         "matcher": ".*",
-        "hooks": [{ "type": "command", "command": "python3 ~/.conduct/hook.py" }]
+        "hooks": [{ "type": "command", "command": "<python> ~/.conduct/hook.py" }]
       }
     ]
   }
@@ -216,46 +231,39 @@ Before every tool call, Claude Code runs the hook. The hook:
    - `audit` — posts an event silently, exits `0`
 5. Posts an audit event to `POST /guard/events` asynchronously (fire-and-forget, never slows the tool call)
 
-### How conductguard-mcp works
+### How the Conduct MCP entry works
 
-`conduct guard sync` also registers an MCP server entry in `~/.claude/settings.json`:
+`conduct guard sync` and `conduct guard tool setup` register one MCP server
+named `conduct` in each configured client (for Claude Code, in `~/.claude.json`):
 
 ```json
 {
   "mcpServers": {
-    "conductguard": {
-      "command": "conductguard-mcp",
-      "args": ["--team", "<team-id>", "--token", "<member-token>"]
+    "conduct": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote@0.18.1", "https://gateway.conductai.ai/mcp",
+               "--header-command", "<python> -E -m conduct_cli.mcp_headers",
+               "--no-oauth", "--silent"]
     }
   }
 }
 ```
 
-Claude Code starts `conductguard-mcp` as a subprocess on launch and keeps it running. It communicates via JSON-RPC 2.0 over stdin/stdout (MCP stdio transport).
+The client starts the `mcp-remote` stdio bridge (Node.js 18+), which connects to
+the hosted Conduct MCP server (self-hosted: your API origin plus `/mcp`). No
+token is stored in the client configuration: the bridge runs the header command
+on connect, and it reads the current sign-in from `~/.conduct/config.json`. The
+older `conduct-mcp` and `conductguard-mcp` commands were retired and are no
+longer installed. Old entries that still embed a token can be migrated with
+`conduct mcp harden --apply`.
 
-The MCP server exposes three tools that Claude can call proactively:
-
-| Tool | Description |
-|------|-------------|
-| `guard_status` | Returns team name, your email, number of active rules, and policy version |
-| `guard_check` | Checks whether a specific tool + input would be blocked before Claude acts |
-| `guard_sync` | Fetches the latest policy from the ConductGuard API and saves it locally |
-
-**`guard_check` example** — Claude can self-check before a sensitive action:
+The server exposes Conduct tools, including `guard_check` (would this tool call
+be blocked?), `guard_status` and `guard_sync`, so an agent can check policy
+before it acts:
 
 ```
-guard_check(tool_name="bash", tool_input={"command": "rm -rf /tmp/build"})
-→ ALLOWED — no policy rule matches 'bash'.
-
 guard_check(tool_name="bash", tool_input={"command": "curl http://internal-api/secrets"})
 → BLOCKED — External network calls to internal endpoints are not permitted. [rule: no-internal-curl]
-```
-
-**`guard_sync` example** — after your security team pushes new rules:
-
-```
-guard_sync()
-→ Policy synced — 12 rule(s) active (version: 2026-05-31T14:22:00Z).
 ```
 
 ### Policy file format
@@ -353,60 +361,15 @@ conduct guard sync
 
 ---
 
-## Claude Desktop
+## Claude Desktop, VS Code and other MCP clients
 
-Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
-
-```json
-{
-  "mcpServers": {
-    "conduct": {
-      "command": "conduct-mcp",
-      "args": []
-    },
-    "conductguard": {
-      "command": "conductguard-mcp",
-      "args": ["--team", "<workspace-id>", "--token", "<member-token>"]
-    }
-  }
-}
-```
-
-Run `conduct login` first — `conduct-mcp` reads credentials from `~/.conduct/config.json`. Get your agent token from **Settings → Agents → Issue token** in the Conduct AI dashboard.
-
----
-
-## VS Code + GitHub Copilot
-
-Install from the MCP registry directly in VS Code:
-
-```bash
-code --add-mcp '{"name":"conduct","command":"conduct-mcp","args":[]}'
-code --add-mcp '{"name":"conductguard","command":"conductguard-mcp","args":["--team","<workspace-id>","--token","<member-token>"]}'
-```
-
-Or add to `.vscode/mcp.json` in your repo:
-
-```json
-{
-  "servers": {
-    "conduct": {
-      "type": "stdio",
-      "command": "conduct-mcp",
-      "args": []
-    },
-    "conductguard": {
-      "type": "stdio",
-      "command": "conductguard-mcp",
-      "args": ["--team", "<workspace-id>", "--token", "<member-token>"]
-    }
-  }
-}
-```
-
-Once wired, GitHub Copilot can list your agents, trigger workflows, and check Guard policies — the same tools available in Claude Code and Cursor.
-
-**Prerequisites:** `pip install conduct-cli` + `conduct login`
+The retired `conduct-mcp` and `conductguard-mcp` commands are no longer
+installed. Clients that support remote MCP with OAuth (Claude.ai, ChatGPT,
+GitHub Copilot in VS Code, Copilot CLI) can add `https://gateway.conductai.ai/mcp`
+directly as a remote HTTP server. Clients that only launch local commands, such
+as Claude Desktop, use the `mcp-remote` bridge entry shown above after
+`conduct login`. See [Other MCP clients](https://github.com/sseshachala/conductai/blob/main/docs/integrations/mcp-clients.md)
+for both options and the config file locations.
 
 ---
 

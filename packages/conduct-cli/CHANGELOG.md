@@ -6,7 +6,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
-## [Unreleased]
+## [0.21.3] - 2026-12-16
+
+### Added
+- `conduct scan` findings with a Guard command now carry `fix.guard_docs_url`, a link to the supported Guard setup and verification guide (#2695). The text and Markdown reports print it next to the command. The field is additive and optional in `scan-report-v1.schema.json`; `schema_version` stays 1.
+
+### Changed
+- `conduct scan` no longer prints the same "No findings" message for partial or failed scans (#2695). A partial scan says the unassessed sources may contain risks, and a failed scan says nothing was assessed. The message for a complete scan is unchanged.
+
+### Fixed
+- `conduct guard tool setup --tool <client>` no longer prints "configured" when the client's config folder is missing. It prints `<client>: not installed (config folder ... missing); nothing written.`, exits 1 and leaves `~/.conduct/disabled-tools.json` unchanged. `--dry-run` behaves the same way.
+- `conduct guard tool remove` (and `disable`) leaves the client's configuration as it was before setup. When Conduct's entry was the only MCP server, the `mcpServers` key is dropped instead of being left as `{}`, and an emptied `hooks` map is dropped the same way. Other servers, hooks and keys are untouched. Configuration edits no longer leave `*.refresh.lock` files beside the client's config files, and a remove deletes the ones earlier versions left behind for the files it edits.
+- `conduct mcp harden` without a sign-in prints `conduct mcp harden needs a Conduct sign-in ... Run: conduct login` and exits 1, like other commands that need a sign-in. It used to exit 2 with only `migration_unavailable`.
+- `conduct mcp install` help no longer names the retired `conduct-mcp` command. For Claude Code it now writes the user-scope `~/.claude.json`, the file `conduct guard tool setup --tool claude-code` writes and Claude Code reads, instead of `~/.claude/settings.json`, and only when `~/.claude` exists. An entry an earlier version wrote to `settings.json` is removed by `conduct guard tool remove --tool claude-code`.
+- On Windows, a console that can't show a symbol (the default cp1252 code page) now prints `?` in its place. Before, `conduct mcp install` crashed with `UnicodeEncodeError` when `npx` was missing.
+- On Windows, configuration edits delete their lock file after closing it, because an open file can't be deleted there.
+- The 0.20.0 and 0.20.1 entries named a `guard setup` command, which does not exist. They now name `conduct guard install`, the command that does that work.
+
+### Tests
+- Report contract tests run the real entry point with risky configuration for all five clients and a selected project. They check that canary values never reach stdout or stderr in any format, including `--verbose` diagnostics. They also check that output is identical under different hash seeds, that the scan writes nothing, and that a rerun after a manual fix shows the finding resolved.
 
 ## [0.21.2] - 2026-12-16
 
@@ -29,7 +47,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Fixed
 - Hooks no longer run an older conduct-cli than the one you upgraded (#2687). Hook commands used to name the newest `python3.x` on PATH. If `pip install --upgrade conduct-cli` upgraded a different interpreter, the hook kept importing the old code. Before 0.20 that code honored an approval without consuming it. Hook commands now use the interpreter that runs `conduct`.
-- `conduct guard setup` and `conduct guard sync` check every interpreter named in Conduct-owned hook entries for Claude Code, Codex, Copilot CLI, Cursor and Windsurf. Each check runs `<interpreter> -c` with a 5 s timeout and no shell. The commands move those entries to the CLI's interpreter and print each move, for example `Claude Code hook runtime: /opt/homebrew/bin/python3.11 (conduct-cli 0.14.19) -> /usr/bin/python3 (conduct-cli <new>)`. Other entries and settings are kept.
+- `conduct guard install` and `conduct guard sync` check every interpreter named in Conduct-owned hook entries for Claude Code, Codex, Copilot CLI, Cursor and Windsurf. Each check runs `<interpreter> -c` with a 5 s timeout and no shell. The commands move those entries to the CLI's interpreter and print each move, for example `Claude Code hook runtime: /opt/homebrew/bin/python3.11 (conduct-cli 0.14.19) -> /usr/bin/python3 (conduct-cli <new>)`. Other entries and settings are kept.
 - `conduct guard status` prints `Hook runtime: MISMATCH ...` with the fix (`conduct guard sync`, or the exact `pip install` command for that interpreter).
 - `~/.conduct/hook.py` records the conduct-cli version that wrote it. When the runtime that imports it is older, it prints `[ConductGuard] hook runtime is conduct-cli X but setup wrote Y; run: conduct guard sync` to stderr. If conduct-cli is missing there, it says so. Neither message blocks the tool call by itself.
 
@@ -44,7 +62,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ### Changed
 - Guard approvals are bound and single use (#2687). The pre-tool hook asks `POST /guard/approvals` to gate the exact call. It proceeds only when the server consumed an approval for the same actor, workspace, rule, action payload, policy version and surface. Polling uses the requester-scoped `POST /guard/approvals/{id}/redeem`, so developers no longer time out on a decider-only endpoint.
-- Surface-aware waits: Claude Code and Codex wait up to 240 s (or less if the server says so). `conduct guard setup` / `sync` now writes `"timeout": 300` on their PreToolUse hook entries, so the client never kills the hook mid-wait. Copilot CLI, Cursor and Windsurf never wait. They deny immediately with "APPROVAL PENDING", the request id, the approval link, the expiry and "retry". An identical retry after approval proceeds once.
+- Surface-aware waits: Claude Code and Codex wait up to 240 s (or less if the server says so). `conduct guard install` / `sync` now writes `"timeout": 300` on their PreToolUse hook entries, so the client never kills the hook mid-wait. Copilot CLI, Cursor and Windsurf never wait. They deny immediately with "APPROVAL PENDING", the request id, the approval link, the expiry and "retry". An identical retry after approval proceeds once.
 - An approval-required action now always fails closed when the Guard API is unreachable, even if the workspace fail mode is `fail_open`.
 
 ### Upgrade

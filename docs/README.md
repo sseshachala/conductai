@@ -21,6 +21,9 @@ Docs are organized **by goal, not by file shape**. Pick your path below.
 
 ## Start by goal
 
+- **I want a first result in five minutes, no account** → [Quickstart](quickstart.md)
+- **I want to connect Claude Code, Codex, Cursor or an MCP client** → [Integrations](integrations/README.md)
+- **Something isn't working** → [Troubleshooting](troubleshooting.md)
 - **I'm brand new — get me running** → [Start](start.md)
 - **I want to run Conduct locally on the codebase** → [Operate → Developer setup](modules/conductguard/developer_setup.md)
 - **I want to write a playbook** → [Concepts → Playbooks](mental-models/08-playbooks.md) + [Playbook DSL ADR](adr/ADR-0004-playbook-dsl-versus-external-orchestration-frameworks.md)
@@ -37,6 +40,9 @@ Docs are organized **by goal, not by file shape**. Pick your path below.
 
 New to Conduct. Get from zero to a working install.
 
+- [Five-minute quickstart](quickstart.md): install the published CLI, run an offline scan, read the findings, then optionally connect and verify Guard
+- [Install, upgrade and remove](install.md): supported Python/OS/clients, automatic updates, full removal
+- [Troubleshooting](troubleshooting.md): exact error messages and fixes
 - [Start](start.md) — install `conduct-cli`, log in, install a playbook, first agent run, first `playbook.yaml`
 - [Developer setup](modules/conductguard/developer_setup.md) — local dev environment, dependencies, first run against the Conduct codebase
 - [ConductGuard Quickstart](modules/conductguard/QUICKSTART.md) — install Guard, sync policy, first governed AI tool call
@@ -49,6 +55,8 @@ Stable contracts and vocabulary. Read these when you need the *exact* answer.
 
 - [Vocabulary](vocabulary.md) — canonical terms used across the codebase
 - [API versioning](api-versioning.md) — how API versions are declared, deprecated, and served
+- [Local scan](reference/local-scan.md) — `conduct scan` rules, exit codes, JSON report and privacy boundary
+- [Guarded setup and verification](reference/guarded-setup-and-verification.md) — `conduct guard tool setup|verify|remove`
 - [Policy decision contract](policy-decision-contract.md) — allow / warn / block / audit semantics
 - [Guard token model](specs/GUARD_TOKEN_MODEL.md) — token types (`cond_agt_*`, `cond_run_*`, `cond_cred_*`), lifetimes, scopes
 - [Guard rule packs](reference/guard-rule-packs.md) — every rule in every shipping pack (183 rules across 15 packs)
@@ -126,6 +134,8 @@ Ship policy. Compliance mappings, coverage evidence, permission model, spend con
 
 Third-party systems Conduct plugs into.
 
+- [Integrations index](integrations/README.md): what setup changes and where it writes
+- [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md), [Cursor](integrations/cursor.md), [Other MCP clients](integrations/mcp-clients.md)
 - [Proliferate](integrations/proliferate.md) — LLM key distribution + rotation
 - [Cedar adapter — spec](cedar-adapter-spec.md) — Cedar policy import contract
 - [Cedar adapter — usage](cedar-adapter-usage.md) — how to import Cedar policies

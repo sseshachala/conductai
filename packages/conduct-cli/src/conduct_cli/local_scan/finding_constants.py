@@ -12,6 +12,10 @@ REPORT_SCHEMA_FILE = "scan-report-v1.schema.json"
 DOCS_URL = "https://github.com/sseshachala/conductai/blob/main/docs/reference/local-scan.md"
 FIXES_DOCS_URL = DOCS_URL + "#fixing-findings"
 RERUN_STEP = "Rerun conduct scan to confirm the finding is resolved."
+GUARD_DOCS_URL = (
+    "https://github.com/sseshachala/conductai/blob/main/docs/reference/"
+    "guarded-setup-and-verification.md"
+)
 
 
 class FindingConfidence(str, Enum):
@@ -145,6 +149,19 @@ GUARD_SETUP_NOTE = (
 GUARD_VERIFY_NOTE = (
     "A Conduct MCP entry is configured for this client; verify it after restarting. "
     "Configuration is not proof of enforcement."
+)
+
+
+# Zero findings never reads as "clean" when coverage is partial or the scan failed.
+NO_FINDINGS_COMPLETE = (
+    "No findings from the inspected configuration. This does not establish security or protection."
+)
+NO_FINDINGS_PARTIAL = (
+    "No findings in the configuration that could be assessed. Coverage is partial: the sources "
+    "listed under incomplete coverage were not assessed and may contain risks."
+)
+NO_FINDINGS_FAILED = (
+    "The scan failed, so no configuration was assessed. Zero findings is not a clean result."
 )
 
 

@@ -15,8 +15,10 @@ Requires Python 3.9+. Runs on Linux, macOS, and Windows.
 Verify:
 
 ```bash
-conduct --version
+python -m pip show conduct-cli | head -2
 ```
+
+Just want to see what Conduct finds on your machine, without an account? Follow the [five-minute quickstart](quickstart.md).
 
 For local development against the Conduct codebase (docker-compose, migrations, seeded data), see [Developer setup](modules/conductguard/developer_setup.md) instead.
 
@@ -32,12 +34,12 @@ Five commands from install to a first agent run against your own GitHub repo.
 conduct login
 ```
 
-Opens a browser, authenticates against `api.conductai.ai` (or your self-hosted server), and stores the token at `~/.conduct/config.json`. Token starts with `cond_agt_`.
+Opens a browser, authenticates against `api.conductai.ai` (or your self-hosted server), and stores the token at `~/.conduct/config.json`. Token starts with `cond_agt_`. It then runs `conduct guard sync`, which configures every detected AI tool; add `--no-sync` to sign in without changing any tool.
 
-Prefer manual? Issue a token from **Settings → Agents → Issue token** in the dashboard, then:
+Prefer manual? Issue a token from **Settings → Agents → Issue token** in the dashboard, then (self-hosted: add `--server https://<your-api>`; select a workspace afterwards with `conduct switch`):
 
 ```bash
-conduct login --server https://api.conductai.ai --token cond_agt_xxx --workspace <workspace-id>
+conduct login --token <your-agent-token>
 ```
 
 ### 2. Browse playbooks

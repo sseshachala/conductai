@@ -121,14 +121,12 @@ def get_policy_version(
 ):
     from datetime import datetime, timezone
 
-    from app.modules.guard.policy_engine import build_from_inputs
-
     try:
         row = versions.get_version(db, _ws_uuid(workspace_id), version)
     except versions.VersionNotFound:
         raise HTTPException(status_code=404, detail="Policy version not found")
     now = datetime.now(timezone.utc)
-    rules = {p: build_from_inputs(row.snapshot, p, now) for p in C.DIFF_PERSONAS}
+    rules = {p: versions.persona_view(row.snapshot, p, now) for p in C.DIFF_PERSONAS}
     return VersionDetailOut(**sync_state.version_out(row), rules=rules)
 
 

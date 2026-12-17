@@ -145,22 +145,38 @@ def _safe_value(value: Any) -> Any:
     return clean[: C.DIFF_VALUE_MAX]
 
 
+def persona_view(inputs: dict[str, Any], persona: str, now: datetime) -> list[dict[str, Any]]:
+    """Effective rules one diff column shows.
+
+    The gateway enforces the ``proxy`` persona, and custom gateway rules are
+    stored under it (POST /guard/policies with prompt/response gates). The
+    ``gateway`` column therefore shows proxy rules too, so a reviewer sees every
+    rule the gateway will enforce; on an id collision the gateway entry wins.
+    """
+    from app.modules.guard.policy_engine import build_from_inputs
+
+    rules = build_from_inputs(inputs, persona, now)
+    if persona != "gateway":
+        return rules
+    merged = {r.get("id"): r for r in build_from_inputs(inputs, C.GATEWAY_EVAL_PERSONA, now)}
+    merged.update({r.get("id"): r for r in rules})
+    return [merged[rid] for rid in sorted(merged, key=str)]
+
+
 def diff_inputs(old: dict[str, Any] | None, new: dict[str, Any], *, include_values: bool) -> dict[str, Any]:
     """Rule-level diff of the effective rules two input sets produce.
 
     ``include_values`` adds redacted before/after values for the live draft
     diff. Stored summaries and audit rows keep rule ids and field names only.
     """
-    from app.modules.guard.policy_engine import build_from_inputs
-
     if old is None:
         return {"initial": True, "added": [], "removed": [], "changed": [], "packs": [],
                 "counts": {"added": 0, "removed": 0, "changed": 0}}
     now = datetime.now(timezone.utc)
     merged: dict[tuple, dict[str, Any]] = {}
     for persona in C.DIFF_PERSONAS:
-        before = {r.get("id"): r for r in build_from_inputs(old, persona, now)}
-        after = {r.get("id"): r for r in build_from_inputs(new, persona, now)}
+        before = {r.get("id"): r for r in persona_view(old, persona, now)}
+        after = {r.get("id"): r for r in persona_view(new, persona, now)}
         entries: list[tuple[str, str, dict[str, Any]]] = []
         for rid in sorted(after.keys() - before.keys(), key=str):
             entries.append(("added", rid, {"action": after[rid].get("action")}))

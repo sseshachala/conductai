@@ -83,8 +83,10 @@ def edit_document(path):
     path = Path(path)
     scope = _SCOPE.get()
     preview = scope if scope and scope["mode"] == "preview" else None
-    # A preview only reads, so it takes no lock and creates no lock file.
-    with nullcontext() if preview else credential_lock(path):
+    # A preview only reads, so it takes no lock and creates no lock file. A real
+    # edit deletes its lock file on release so no ``*.refresh.lock`` is left in
+    # the client's configuration folder.
+    with nullcontext() if preview else credential_lock(path, discard=True):
         if path.is_symlink():
             raise ValueError("Symlinked configuration is not writable")
         if path.exists() and (not path.is_file() or path.stat().st_size > 1_000_000):

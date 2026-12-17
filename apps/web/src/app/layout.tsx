@@ -4,11 +4,14 @@ import "./globals.css"
 import { ClerkProvider } from "@clerk/nextjs"
 import { ClerkAuthBridge, ConsoleProvider } from "@/lib/auth/client"
 import { deploymentConfig, serializeRuntime } from "@/lib/auth/runtime"
+import { JsonLd } from "@/components/seo/JsonLd"
+import { SITE_URL } from "@/lib/seo/site"
+import { organizationJsonLd } from "@/lib/seo/structuredData"
 
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://conductai.ai"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "ConductAI: Runtime Governance for AI Agents",
     template: "%s | ConductAI",
@@ -34,7 +37,9 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "ConductAI" }],
   alternates: {
-    canonical: "https://conductai.ai",
+    // Relative: Next resolves "./" against each page's own path, so a page with no
+    // explicit canonical gets a self-referencing one instead of the home page's.
+    canonical: "./",
   },
   icons: {
     icon: "/icon.png",
@@ -114,10 +119,10 @@ const softwareAppJsonLd = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const runtime = deploymentConfig(process.env)
   const jsonLd = (
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareAppJsonLd) }}
-    />
+    <>
+      <JsonLd data={organizationJsonLd} />
+      <JsonLd data={softwareAppJsonLd} />
+    </>
   )
 
   const themeScript = `(function(){

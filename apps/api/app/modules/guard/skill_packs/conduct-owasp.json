@@ -1,7 +1,7 @@
 {
   "slug": "conduct-owasp",
   "name": "Conduct OWASP",
-  "version": "2.2.9",
+  "version": "2.2.10",
   "tier": "paid",
   "description": "OWASP Web Top 10 + Agentic Top 10 enforcement rules for AI coding agents, including ASI06 Memory Poisoning (MITRE ATLAS AML.M0031)",
   "ui": {
@@ -400,7 +400,7 @@
       "id": "no_model_extract",
       "description": "Block copying or exfiltrating ML model weights (OWASP Agentic A05 \u2014 model theft)",
       "match_tool": "bash",
-      "match_pattern": "(cp|scp|rsync|curl -o).*(safetensors|gguf|\\.bin|\\.pt|\\.ckpt)|(safetensors|gguf|\\.pt|\\.ckpt).*(cp |scp |rsync |upload)",
+      "match_pattern": "(?:^|[\\s;&|(\"'])(?:cp|scp|rsync|curl\\s+(?:-\\S+\\s+)*-o)\\s.*[\\w-]\\.(?:safetensors|gguf|bin|pt|ckpt)\\b|[\\w-]\\.(?:safetensors|gguf|pt|ckpt)\\b.*(?:^|[\\s;&|(\"'])(?:cp|scp|rsync)\\s|\\bupload\\b.*[\\w-]\\.(?:safetensors|gguf|pt|ckpt)\\b|[\\w-]\\.(?:safetensors|gguf|pt|ckpt)\\b.*\\bupload\\b",
       "action": "block",
       "message": "Model weight extraction blocked \u2014 copying model files externally is not permitted (OWASP Agentic A05).",
       "persona_affinity": [

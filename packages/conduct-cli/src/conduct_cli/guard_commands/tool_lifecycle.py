@@ -85,10 +85,12 @@ def configure_hooks(tool, python, hook_path=None, remove=False):
     if remove and not path.exists():
         return False
     with edit_document(path) as document:
+        had_hooks = "hooks" in document
         hooks = document.setdefault("hooks", {})
         if not isinstance(hooks, dict):
             raise ValueError("Invalid hook map")
         before = json.dumps(document, sort_keys=True)
+        owned_before = sum(owned_hook(entry, tool) for entry in _hook_entries(hooks, tool))
         if tool == "copilot-cli":
             modes = {"preToolUse": "pre", "postToolUse": "post", "postToolUseFailure": "failure",
                      "sessionStart": "session-start", "sessionEnd": "session-end"}
@@ -147,9 +149,23 @@ def configure_hooks(tool, python, hook_path=None, remove=False):
                 hooks[event] = kept
             else:
                 hooks.pop(event, None)
+        if not hooks and (not had_hooks or (remove and owned_before)):
+            document.pop("hooks", None)  # emptied by removing only Conduct's entries
         if tool == "copilot-cli" and not remove:
             document.setdefault("version", 1)
         return before != json.dumps(document, sort_keys=True)
+
+
+def _hook_entries(hooks, tool):
+    for groups in hooks.values():
+        for group in groups if isinstance(groups, list) else ():
+            if not isinstance(group, dict):
+                continue
+            if tool == "copilot-cli":
+                yield group
+            else:
+                commands = group.get("hooks", [])
+                yield from (entry for entry in commands if isinstance(entry, dict)) if isinstance(commands, list) else ()
 
 
 def owned_mcp(entry, endpoint):
@@ -209,14 +225,16 @@ def configure_mcp(tool, config, remove=False, project=None):
         if not source.path.exists() and (remove or source.scope != "user" or not adapter.root().is_dir()):
             continue
         with edit_document(source.path) as document:
+            had_servers = source.key in document
             servers = document.setdefault(source.key, {})
             if not isinstance(servers, dict):
                 raise ValueError("Invalid MCP server map")
+            removed = False
             for key in (CONDUCT_MCP_KEY, *LEGACY_MCP_KEYS):
                 prior = servers.get(key)
                 if prior is not None and ours_mcp(prior, selected.mcp) and (remove or key in LEGACY_MCP_KEYS):
                     del servers[key]
-                    changed = True
+                    changed = removed = True
                 elif prior is not None and key in LEGACY_MCP_KEYS and not remove and CONDUCT_MCP_KEY not in servers:
                     servers[CONDUCT_MCP_KEY] = servers.pop(key)  # rename; ownership checks below still apply
                     changed = True
@@ -237,6 +255,9 @@ def configure_mcp(tool, config, remove=False, project=None):
                 if prior != entry:
                     servers[key] = entry
                     changed = True
+            if not servers and (not had_servers or removed):
+                # Conduct's entry was the only one: leave the file as the user had it.
+                document.pop(source.key, None)
     return changed
 
 
@@ -253,6 +274,10 @@ def run(args):
             raise SystemExit(1)
         return
     remove = args.action in {"disable", "remove"}
+    if not remove and not ADAPTERS[tool].root().is_dir():
+        # Every writer skips a missing client folder, so nothing would be written.
+        from conduct_cli.config_constants import TOOL_NOT_INSTALLED_MESSAGE
+        raise SystemExit(TOOL_NOT_INSTALLED_MESSAGE.format(tool=tool, folder=ADAPTERS[tool].root()))
     if getattr(args, "dry_run", False):
         _preview(tool, config, remove, args.project)
         return

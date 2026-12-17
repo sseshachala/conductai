@@ -126,7 +126,8 @@ function Dropdown({ label, minWidth = 220, children }: { label: string; minWidth
 function ProductDropdown() {
   return (
     <Dropdown label="Product" minWidth={220}>
-      <NavItem href="/guard" title="Guard" desc="Runtime policy enforcement for every AI agent" />
+      <NavItem href="/products/guard" title="Guard" desc="Runtime policy enforcement for every AI agent" />
+      <NavItem href="/products/discover" title="Discover" desc="Free local scan of your AI agent configuration" />
       <NavItem href="/playbooks" title="Playbooks" desc="35 pre-built automations with Guard built in" />
       <NavItem href="/evidence" title="Evidence" desc="Hash-chained audit trail for every decision" />
       <NavItem href="/mcp-gateway" title="MCP" desc="Policy for every MCP tool invocation" />
@@ -229,7 +230,8 @@ function MarketingNav() {
         <div className="md:hidden border-t border-stone-100 bg-white px-4 pb-4">
           <div className="pt-3 space-y-1">
             <MobileNavGroup label="Product">
-              <MobileNavItem href="/guard" label="Guard" />
+              <MobileNavItem href="/products/guard" label="Guard" />
+              <MobileNavItem href="/products/discover" label="Discover" />
               <MobileNavItem href="/playbooks" label="Playbooks" />
               <MobileNavItem href="/evidence" label="Evidence" />
               <MobileNavItem href="/mcp-gateway" label="MCP" />
@@ -300,7 +302,8 @@ function MarketingFooter() {
     {
       heading: "Product",
       links: [
-        ["Guard", "/guard"],
+        ["Guard", "/products/guard"],
+        ["Discover", "/products/discover"],
         ["Playbooks", "/playbooks"],
         ["Evidence", "/evidence"],
         ["MCP", "/mcp-gateway"],

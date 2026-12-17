@@ -24,6 +24,10 @@ from .finding_constants import (
     DEFAULT_LIMITATIONS,
     FIX_STEPS,
     FIXES_DOCS_URL,
+    GUARD_DOCS_URL,
+    NO_FINDINGS_COMPLETE,
+    NO_FINDINGS_FAILED,
+    NO_FINDINGS_PARTIAL,
     REPORT_SCHEMA_FILE,
     GUARD_RULES,
     GUARD_SETUP_NOTE,
@@ -54,6 +58,7 @@ def _fix(finding: Finding, framework: Optional[str], managed: set[str]) -> Findi
         steps=[*FIX_STEPS[finding.rule_id], RERUN_STEP], docs_url=FIXES_DOCS_URL
     )
     if framework and finding.rule_id in GUARD_RULES:
+        fix.guard_docs_url = GUARD_DOCS_URL
         if framework in managed:
             fix.guard_command = TOOL_VERIFY_COMMAND.format(tool=framework)
             fix.guard_note = GUARD_VERIFY_NOTE
@@ -118,6 +123,15 @@ def assess(report: ScanReport) -> ScanReport:
     return report
 
 
+def no_findings_line(report: ScanReport) -> str:
+    """Zero-finding message that keeps partial and failed coverage distinct from complete."""
+    if report.status == ScanStatus.FAILED:
+        return NO_FINDINGS_FAILED
+    if report.status == ScanStatus.PARTIAL:
+        return NO_FINDINGS_PARTIAL
+    return NO_FINDINGS_COMPLETE
+
+
 def _joined(counts: dict[str, int]) -> str:
     return ", ".join(f"{count} {name}" for name, count in counts.items())
 
@@ -164,5 +178,6 @@ def finding_detail_lines(finding: Finding) -> list[str]:
         if finding.fix.guard_command:
             lines.append(f"Guard: {finding.fix.guard_command}")
             lines.append(f"  {finding.fix.guard_note}")
+            lines.append(f"  Guard setup guide: {finding.fix.guard_docs_url}")
         lines.append(f"Docs: {finding.fix.docs_url}")
     return lines

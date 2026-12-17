@@ -14,7 +14,7 @@ new playbooks, tests, and code.
 - **Code of conduct:** by participating you agree to the
   [Contributor Covenant](./CODE_OF_CONDUCT.md).
 - **Security issues:** do not open a public issue. Follow
-  [SECURITY.md](./SECURITY.md) — email hello@conductai.ai.
+  [SECURITY.md](./SECURITY.md) for the private reporting channel.
 - **DCO / sign-off (required):** we don't require a CLA. Instead, every
   commit must be signed off (`git commit -s`), which certifies you have
   the right to submit the change under the project license. See the
@@ -32,6 +32,33 @@ docker compose up            # API on :8000, web on :3000, worker + redis
 
 Docs on architecture: `docs/ARCHITECTURE.md`, `architecture-decisions/`,
 and `docs/adr/` at the repo root.
+
+### Working on the CLI only
+
+The CLI (`packages/conduct-cli`) needs no Docker stack. Run its tests with
+`HOME` pointed at a scratch directory, because several commands write under
+`~/.conduct/` and into AI tool configuration (`~/.claude`, `~/.codex`, ...):
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+python -m pip install -e "packages/conduct-cli[test]"
+HOME="$(mktemp -d)" python -m pytest packages/conduct-cli/tests -q -m 'not matrix'
+```
+
+CI runs the same tests on Python 3.9, 3.11 and 3.12 on Linux, macOS and
+Windows (`.github/workflows/cli-matrix.yml`). User-visible CLI changes need a
+`packages/conduct-cli/CHANGELOG.md` entry.
+
+### Working on docs
+
+User docs live in `docs/`. The entry points are the
+[quickstart](docs/quickstart.md), [integrations](docs/integrations/README.md),
+[install, upgrade and remove](docs/install.md) and
+[troubleshooting](docs/troubleshooting.md). When you document a command, run
+it (with a scratch `HOME`) and copy the real flags and output. Use placeholders
+such as `<your-agent-token>` and never paste real tokens, workspace IDs or
+customer names. Add new pages to [docs/README.md](docs/README.md) and check that
+relative links and `#anchors` resolve.
 
 ## What to work on
 
