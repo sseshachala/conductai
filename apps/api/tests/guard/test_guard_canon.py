@@ -77,7 +77,10 @@ def _all_rules() -> list[tuple[str, dict]]:
 
 _PACK_COUNT_FLOOR = 15
 _RULE_COUNT_FLOOR = 183
-_NON_OVERRIDABLE_COUNT_FLOOR = 10
+# Lowered by one on purpose: conduct-base 2.20.0 removed the non-overridable
+# proxy-no-prompt-injection rule (false positives on replayed history bricked sessions;
+# conduct-owasp prompt-inject-* rules keep injection coverage).
+_NON_OVERRIDABLE_COUNT_FLOOR = 9
 _CRITICAL_COUNT_FLOOR = 60
 
 # The foundation pack must always exist; workspaces bootstrap against it.

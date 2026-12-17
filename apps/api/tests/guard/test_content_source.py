@@ -279,16 +279,3 @@ def test_hook_projection_ships_tool_result_action(monkeypatch):
                         lambda db, ws, surface: [_inj(message_by_source={"tool_result": "m"})])
     (shipped,) = enforcement.tool_result_scan_rules(MagicMock(), "ws")
     assert shipped["action"] == "warn" and shipped["message"] == "m"
-
-
-def test_shipped_pack_rule_blocks_user_and_warns_on_tool_content(policy_snapshot):
-    import json
-    from pathlib import Path
-    path = Path(policy.__file__).parents[1] / "modules/guard/skill_packs/conduct-base.json"
-    rule = next(r for r in json.loads(path.read_text())["rules"] if r["id"] == "proxy-no-prompt-injection")
-    # pattern configured in-test with the synthetic marker, not a real payload
-    rule = {**rule, "gates": ["prompt"], "match_pattern": MARK,
-            "match_pattern_by_source": {"tool_result": MARK, "tool_description": MARK}}
-    policy_snapshot.append(rule)
-    assert _run({"messages": [{"role": "user", "content": MARK}]}).action == PolicyAction.BLOCK
-    assert _run({"messages": [{"role": "tool", "content": MARK}]}).action == PolicyAction.WARN
