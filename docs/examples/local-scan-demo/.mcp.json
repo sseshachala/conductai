@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "notes": {
+      "command": "npx",
+      "args": ["-y", "example-notes-mcp"]
+    },
+    "metrics": {
+      "type": "http",
+      "url": "http://metrics.example.com/mcp"
+    }
+  }
+}
