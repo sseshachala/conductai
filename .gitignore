@@ -68,6 +68,8 @@ apps/web/e2e/auth-states/*.json
 
 # Per-app local tooling config (Claude Code, MCP) — not project files
 .mcp.json
+# ...except the quickstart's deliberately weak demo config (no credentials).
+!docs/examples/local-scan-demo/.mcp.json
 apps/api/.claude/
 apps/api/.mcp.json
 apps/api/CLAUDE.md
