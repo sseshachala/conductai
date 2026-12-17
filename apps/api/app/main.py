@@ -1,4 +1,5 @@
 import hmac
+import os
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,8 @@ import structlog
 from app.core.config import settings
 from app.core.logging import setup_logging
 from app.middleware.logging import LoggingMiddleware
+from app.middleware.gateway_route_constants import ENV_MODE as GATEWAY_ROUTE_ENV_MODE
+from app.middleware.gateway_routes import GatewayRouteAllowlistMiddleware, parse_mode as parse_gateway_route_mode
 from app.routers import credentials, email_templates, env_vars as env_vars_router, env_vars_inventory as env_vars_inventory_router, env_vars_reveal as env_vars_reveal_router, environments, playbooks, projects, runs, webhooks, workflow_versions, workflows
 from app.routers.playbooks import catalog_router as playbooks_catalog_router
 from app.routers.eval import router as eval_router
@@ -226,6 +229,11 @@ app.add_middleware(
     # Audit export (#2385): browsers only expose these to cross-origin JS if listed.
     expose_headers=["Content-Disposition", "X-Conduct-Export-Capped", "X-Conduct-Export-Rows"],
 )
+
+# Outermost: gateway-only hostname serves an allowlisted route set (default off).
+_gateway_route_mode = parse_gateway_route_mode(os.environ.get(GATEWAY_ROUTE_ENV_MODE))
+if _gateway_route_mode != "off":
+    app.add_middleware(GatewayRouteAllowlistMiddleware, mode=_gateway_route_mode)
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
