@@ -11,7 +11,7 @@ compilation and stream hold are the production code). Story #2686.
 - Python 3.11.15 on Darwin arm64
 - Rules: 181 agent-persona and 33 proxy-persona (all seeded packs plus one response-gate rule)
 - Stream workload: 124 SSE frames, 18,030 bytes
-- Packs: conduct-base 2.19.1, conduct-endpoint-attacks 1.1.0, conduct-eu-ai-act 1.0.0, conduct-financial-services 1.0.0, conduct-hipaa 1.4.0, conduct-irs-1075 1.2.0, conduct-iso-42001 1.0.0, conduct-life-sciences 1.0.0, conduct-network-ops 0.2.1, conduct-nist-ai-rmf 1.0.1, conduct-owasp 2.2.10, conduct-pci-dss 1.1.0, conduct-prompt-injection 1.1.0, conduct-soc2 1.3.0, conduct-support-ops 0.1.0
+- Packs: conduct-base 2.20.0, conduct-endpoint-attacks 1.1.0, conduct-eu-ai-act 1.0.0, conduct-financial-services 1.0.0, conduct-hipaa 1.4.0, conduct-irs-1075 1.2.0, conduct-iso-42001 1.0.0, conduct-life-sciences 1.0.0, conduct-network-ops 0.2.1, conduct-nist-ai-rmf 1.0.1, conduct-owasp 2.2.10, conduct-pci-dss 1.1.0, conduct-prompt-injection 1.1.0, conduct-soc2 1.3.0, conduct-support-ops 0.1.0
 - Single thread; best of 3 rounds; times are microseconds per decision
 
 | Scenario | Path | p50 us | p95 us | p99 us | decisions/s | CI p95 ceiling us |

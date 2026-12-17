@@ -1,7 +1,7 @@
 {
   "calibration_us": 23814.38,
   "pack_versions": {
-    "conduct-base": "2.19.1",
+    "conduct-base": "2.20.0",
     "conduct-endpoint-attacks": "1.1.0",
     "conduct-eu-ai-act": "1.0.0",
     "conduct-financial-services": "1.0.0",
