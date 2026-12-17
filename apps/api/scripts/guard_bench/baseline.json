@@ -1,0 +1,121 @@
+{
+  "calibration_us": 23814.38,
+  "pack_versions": {
+    "conduct-base": "2.19.1",
+    "conduct-endpoint-attacks": "1.1.0",
+    "conduct-eu-ai-act": "1.0.0",
+    "conduct-financial-services": "1.0.0",
+    "conduct-hipaa": "1.4.0",
+    "conduct-irs-1075": "1.2.0",
+    "conduct-iso-42001": "1.0.0",
+    "conduct-life-sciences": "1.0.0",
+    "conduct-network-ops": "0.2.1",
+    "conduct-nist-ai-rmf": "1.0.1",
+    "conduct-owasp": "2.2.10",
+    "conduct-pci-dss": "1.1.0",
+    "conduct-prompt-injection": "1.1.0",
+    "conduct-soc2": "1.3.0",
+    "conduct-support-ops": "0.1.0"
+  },
+  "platform": "Darwin arm64",
+  "python": "3.11.15",
+  "scenarios": {
+    "gateway_prompt_benign": {
+      "decisions_per_sec": 187.0,
+      "mean_us": 5348.4,
+      "p50_us": 5146.08,
+      "p95_us": 6619.42,
+      "p99_us": 8457.04,
+      "samples": 88
+    },
+    "gateway_prompt_blocked": {
+      "decisions_per_sec": 213.0,
+      "mean_us": 4694.2,
+      "p50_us": 4656.25,
+      "p95_us": 5917.83,
+      "p99_us": 7459.62,
+      "samples": 95
+    },
+    "gateway_response_benign": {
+      "decisions_per_sec": 1248.7,
+      "mean_us": 800.81,
+      "p50_us": 793.75,
+      "p95_us": 1015.12,
+      "p99_us": 1148.54,
+      "samples": 520
+    },
+    "gateway_response_blocked": {
+      "decisions_per_sec": 1237.4,
+      "mean_us": 808.17,
+      "p50_us": 807.88,
+      "p95_us": 996.83,
+      "p99_us": 1100.88,
+      "samples": 507
+    },
+    "hook_action_benign": {
+      "decisions_per_sec": 1172.7,
+      "mean_us": 852.7,
+      "p50_us": 383.71,
+      "p95_us": 2186.25,
+      "p99_us": 10979.04,
+      "samples": 1420
+    },
+    "hook_action_blocked": {
+      "decisions_per_sec": 394.2,
+      "mean_us": 2536.88,
+      "p50_us": 1521.46,
+      "p95_us": 7430.92,
+      "p99_us": 16367.83,
+      "samples": 432
+    },
+    "mcp_guard_check_benign": {
+      "decisions_per_sec": 1217.1,
+      "mean_us": 821.61,
+      "p50_us": 450.75,
+      "p95_us": 2332.29,
+      "p99_us": 7075.83,
+      "samples": 892
+    },
+    "mcp_guard_check_blocked": {
+      "decisions_per_sec": 560.0,
+      "mean_us": 1785.62,
+      "p50_us": 1398.38,
+      "p95_us": 4046.33,
+      "p99_us": 8107.67,
+      "samples": 583
+    },
+    "policy_compile_all_packs": {
+      "decisions_per_sec": 2884.1,
+      "mean_us": 346.73,
+      "p50_us": 327.12,
+      "p95_us": 439.71,
+      "p99_us": 501.62,
+      "samples": 1500
+    },
+    "stream_hold_benign": {
+      "decisions_per_sec": 80.6,
+      "mean_us": 12399.49,
+      "p50_us": 11713.17,
+      "p95_us": 14799.08,
+      "p99_us": 18128.25,
+      "samples": 30
+    },
+    "stream_hold_blocked": {
+      "decisions_per_sec": 100.7,
+      "mean_us": 9926.03,
+      "p50_us": 9694.12,
+      "p95_us": 10933.83,
+      "p99_us": 11942.67,
+      "samples": 43
+    }
+  },
+  "schema_version": 1,
+  "workload": {
+    "agent_rules": 181,
+    "prompt_chars": 1860,
+    "proxy_rules": 33,
+    "reply_chars": 2920,
+    "stream_bytes": 18030,
+    "stream_frames": 124
+  }
+}
