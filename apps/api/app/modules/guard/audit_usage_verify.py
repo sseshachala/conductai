@@ -18,6 +18,11 @@ MAX_BREAK_DETAILS = 50
 
 def verify_usage_chain(db, workspace_id) -> dict:
     workspace_id = UUID(str(workspace_id))
+    # guard_event_usage has FORCE RLS. Callers may commit first (verify_audit_history does),
+    # which drops the SET LOCAL workspace; without re-asserting it every row is hidden and
+    # the usage chain reports a false valid with total 0.
+    from app.core.workspace_context import set_workspace_rls
+    set_workspace_rls(db, workspace_id)
     rows = (db.query(GuardEventUsage, GuardAuditEvent.entry_hash)
             .outerjoin(GuardAuditEvent, GuardAuditEvent.id == GuardEventUsage.event_id)
             .filter(GuardEventUsage.workspace_id == workspace_id)
