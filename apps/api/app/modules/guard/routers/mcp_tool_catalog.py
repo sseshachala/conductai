@@ -92,6 +92,7 @@ _TOOLS = [
                 "pack":      {"type": "string", "description": "Compliance pack slug to test (e.g. 'conduct-eu-ai-act'). Must be installed for this workspace. 'conduct-base' is rejected — always enforced anyway."},
                 "tool_name": {"type": "string", "description": "The action to test (e.g. bash, write_file, curl)."},
                 "tool_input": {"type": "object", "description": "Parameters for that action, matching the shape guard_check would receive."},
+                "ai_tool":   {"type": "string", "description": "Optional. Client/surface to simulate (e.g. 'claude-desktop', 'claude-code'). Surface-scoped rules (match_ai_tool) apply only to matching clients. Omit for a surface-agnostic dry-run that evaluates every surface rule."},
             },
             "required": ["pack", "tool_name"],
         },

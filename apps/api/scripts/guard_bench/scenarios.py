@@ -160,7 +160,7 @@ def build_scenarios(packs: list[dict]):
         return lambda: source.evaluate(make_ctx(body, "response"))
 
     def hook(tool, tool_input, pep=None):
-        return lambda: _match_policy(tool, tool_input, agent_rules, gate="action", pep=pep)
+        return lambda: _match_policy(tool, tool_input, agent_rules, gate="action", pep=pep, ai_tool="claude-code")
 
     def compile_all():
         now = datetime.now(timezone.utc)
