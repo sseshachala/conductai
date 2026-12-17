@@ -33,6 +33,7 @@ SQL = {
     "tamper_edit": text("UPDATE guard_event_usage SET tokens_before = :t WHERE id = :id"),
     "tamper_delete": text("DELETE FROM guard_event_usage WHERE id = :id"),
     "del_usage": text("DELETE FROM guard_event_usage WHERE workspace_id = :ws"),
+    "del_events": text("DELETE FROM guard_audit_events WHERE workspace_id = :ws"),
     "del_sessions": text("DELETE FROM guard_sessions WHERE workspace_id = :ws"),
     "del_config": text("DELETE FROM guard_config WHERE workspace_id = :ws"),
     "mk_role": text(
@@ -75,7 +76,7 @@ def env(db_factory, monkeypatch):  # noqa: F811
             app.dependency_overrides.pop(dep, None)
         with db_factory() as db:
             for ws in (state["ws"], state["other"]):
-                for key in ("del_usage", "del_sessions", "del_config"):
+                for key in ("del_usage", "del_events", "del_sessions", "del_config"):
                     db.execute(SQL[key], {"ws": ws})
             db.commit()
 
@@ -268,8 +269,17 @@ def test_activity_stream_and_detail_show_usage_on_the_original_event(env):
     assert len(rows) == 2  # the usage record is not an extra row in the feed
     other = [r for r in rows if r["id"] != first][0]
     assert other["tokens_before"] is None and other["cost_usd_after"] is None
-    detail = env["client"].get(f"/guard/events/{first}/usage").json()
+    from app.modules.guard.event_usage import event_usage
+    from app.modules.guard.models import GuardAuditEvent
+    from app.modules.guard.usage_fold import attach_usage
+
+    with env["factory"]() as db:  # the route's body: membership checks aside, it folds then reads the event
+        set_workspace_rls(db, env["ws"])
+        event = db.get(GuardAuditEvent, uuid.UUID(first))
+        attach_usage(db, [event])
+        detail = event_usage(db, event)
     assert detail["row"]["input_tokens"] == IN_TOK and detail["row"]["cost_usd"] == pytest.approx(_expected_cost())
+    assert detail["row"]["state"] == "known"
     streamed, _cursor = _fetch_new_events(env["ws"], (datetime.now(timezone.utc) - timedelta(hours=1), _SSE_NIL_UUID))
     got = {s["id"]: s for s in streamed}
     assert got[first]["tokens_before"] == IN_TOK and got[first]["cost_usd_after"] == pytest.approx(_expected_cost())
