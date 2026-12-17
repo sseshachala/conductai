@@ -47,3 +47,4 @@ Documentation and implementation should land in the same pull request.
 | [ADR-0002](ADR-0002-policy-pack-schema-and-applicability-contract.md) | Policy-pack schema and applicability contract | Accepted |
 | [ADR-0003](ADR-0003-fail-open-versus-fail-closed-semantics.md) | Fail-open versus fail-closed semantics | Accepted |
 | [ADR-0004](ADR-0004-playbook-dsl-versus-external-orchestration-frameworks.md) | Playbook DSL versus external orchestration frameworks | Accepted |
+| [ADR-0005](ADR-0005-retain-python-stack-defer-rust-evaluation.md) | Retain FastAPI/Python, PostgreSQL, Redis and Next.js; defer Rust evaluation | Accepted |

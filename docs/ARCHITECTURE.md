@@ -230,6 +230,11 @@ Load-bearing architecture decisions are recorded in
 cross-component failure semantics, and runtime architecture choices should add
 or supersede an ADR in the same change.
 
+See [ADR-0005](adr/ADR-0005-retain-python-stack-defer-rust-evaluation.md)
+for the stack decision, module boundaries and the criteria for a bounded Rust
+prototype, and [performance baseline](architecture/performance-baseline.md) for
+the measured latency, throughput, memory and packaging numbers.
+
 - **Local CLI policy cache** — currently every tool call makes an API round trip. A local `~/.conductguard/policy_cache.json` with 60s TTL would make Guard invisible when the API is slow or unreachable.
 - **Webhook delivery** — violations trigger Slack alerts but there's no generic webhook for enterprise customers to integrate into their own systems.
 - **Alembic timestamp IDs** — sequential integer revision IDs require coordination between developers. Timestamp-based IDs are conflict-free.
