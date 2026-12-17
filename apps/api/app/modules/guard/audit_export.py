@@ -146,7 +146,7 @@ def serialize_usage(usage) -> dict | None:
         return None
     out = {name: getattr(usage, name) for name in USAGE_FIELDS}
     out.update(recorded_at=_iso(usage.recorded_at), usage_hash=usage.usage_hash,
-               event_entry_hash=usage.event_entry_hash)
+               previous_usage_hash=usage.previous_usage_hash, event_entry_hash=usage.event_entry_hash)
     return out
 
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
 import structlog
@@ -22,8 +22,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
-from app.modules.guard.audit_chain import canonical_record
-from app.modules.guard.models import GuardAuditEvent, GuardEventUsage
+from app.modules.guard.audit_chain import canonical_record, format_ts
+from app.modules.guard.models import GuardAuditEvent, GuardEventUsage, _chain_lock
 
 log = structlog.get_logger("app.modules.guard.usage_fold")
 
@@ -36,22 +36,48 @@ USAGE_FIELDS = (
 USAGE_HASH_VERSION = 1
 
 
-def compute_usage_hash(event_id: Any, event_entry_hash: str | None, values: Mapping[str, Any]) -> str:
-    """sha256 over the canonical usage record bound to the sealed event's entry_hash."""
+def compute_usage_hash(event_id: Any, event_entry_hash: str | None, values: Mapping[str, Any], *,
+                       workspace_id: Any = None, recorded_at: Any = None,
+                       previous_usage_hash: str | None = None) -> str:
+    """sha256 over the canonical usage record, the sealed event's entry_hash and the previous usage hash."""
     record = {k: v for k, v in canonical_record(values, 3).items() if k in USAGE_FIELDS}
     record["event_id"] = str(event_id)
     record["event_entry_hash"] = event_entry_hash or ""
+    record["workspace_id"] = str(workspace_id) if workspace_id is not None else ""
+    record["recorded_at"] = format_ts(recorded_at) if recorded_at is not None else ""
+    record["previous_usage_hash"] = previous_usage_hash or ""
     body = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(f"usage:v{USAGE_HASH_VERSION}:{body}".encode("utf-8")).hexdigest()
 
 
+def usage_record_hash(row: Any) -> str:
+    """Recompute the hash of a stored ``guard_event_usage`` row (verification)."""
+    values = {k: getattr(row, k) for k in USAGE_FIELDS}
+    return compute_usage_hash(row.event_id, row.event_entry_hash, values, workspace_id=row.workspace_id,
+                              recorded_at=row.recorded_at, previous_usage_hash=row.previous_usage_hash)
+
+
 def record_usage(db, event: GuardAuditEvent, values: Mapping[str, Any]) -> bool:
-    """Append the usage record for ``event``. Returns False when one already exists (idempotent)."""
+    """Append the usage record for ``event``. Returns False when one already exists (idempotent).
+
+    Takes the per-workspace chain lock so usage rows form a hash chain of their own
+    (``previous_usage_hash``): editing, reordering or deleting a non-tail row is detectable.
+    """
+    _chain_lock(db, event.workspace_id)
+    tail = (db.query(GuardEventUsage.usage_hash, GuardEventUsage.recorded_at)
+            .filter(GuardEventUsage.workspace_id == event.workspace_id)
+            .order_by(GuardEventUsage.recorded_at.desc(), GuardEventUsage.id.desc()).first())
+    now = datetime.now(timezone.utc)
+    if tail is not None and tail.recorded_at >= now:  # keep (recorded_at, id) order equal to chain order
+        now = tail.recorded_at + timedelta(microseconds=1)
+    previous = tail.usage_hash if tail is not None else None
     row = {k: values.get(k) for k in USAGE_FIELDS}
+    row_id = uuid.uuid4()
     stmt = pg_insert(GuardEventUsage.__table__).values(
-        id=uuid.uuid4(), workspace_id=event.workspace_id, event_id=event.id,
-        event_entry_hash=event.entry_hash, recorded_at=datetime.now(timezone.utc),
-        usage_hash=compute_usage_hash(event.id, event.entry_hash, row), **row,
+        id=row_id, workspace_id=event.workspace_id, event_id=event.id,
+        event_entry_hash=event.entry_hash, recorded_at=now, previous_usage_hash=previous,
+        usage_hash=compute_usage_hash(event.id, event.entry_hash, row, workspace_id=event.workspace_id,
+                                      recorded_at=now, previous_usage_hash=previous), **row,
     ).on_conflict_do_nothing(constraint="uq_guard_event_usage_event_id")
     inserted = (db.execute(stmt).rowcount or 0) == 1
     if not inserted:

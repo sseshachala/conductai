@@ -41,6 +41,7 @@ def upgrade() -> None:
         sa.Column("blast_radius", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("usage_source", sa.String(length=20), nullable=True),
         sa.Column("usage_status", sa.String(length=20), nullable=True),
+        sa.Column("previous_usage_hash", sa.String(length=64), nullable=True),
         sa.Column("usage_hash", sa.String(length=64), nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_guard_event_usage"),
         sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"],

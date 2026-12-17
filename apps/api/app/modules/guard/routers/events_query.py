@@ -437,7 +437,10 @@ def verify_audit_chain(
     """Authenticate archived boundaries, then verify the retained chain."""
     from app.modules.guard.audit_retention import verify_audit_history
     result = verify_audit_history(db, workspace_id)
+    from app.modules.guard.audit_usage_verify import verify_usage_chain
+    usage = verify_usage_chain(db, workspace_id)  # #2837: reported separately, never changes `valid`
     return {
+        "usage": usage,
         **{key: result[key] for key in ("valid", "total", "verified_from", "broken_at")},
         "known_append_races": result.get("known_append_races", 0),
         "known_append_race_details": result.get("known_append_race_details", []),

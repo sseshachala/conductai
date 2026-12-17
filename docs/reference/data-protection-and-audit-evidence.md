@@ -59,8 +59,10 @@ PostToolUse usage (tokens, cost, duration, outcome, `result_summary`, `blast_rad
 event row is sealed, and those are hashed columns. `POST /guard/events/usage` therefore never writes
 them onto the event. It inserts one row into `guard_event_usage` (unique per event, so a retry is a
 no-op) and the sealed event row stays byte-for-byte as it was hashed. Each usage row carries
-`event_entry_hash` and `usage_hash` (sha256 over the canonical usage record plus that entry hash), which
-binds the usage to the exact sealed row it describes. Because nothing changes a sealed row, chain
+`event_entry_hash`, `previous_usage_hash` and `usage_hash` (sha256 over the canonical usage record, that
+entry hash, the workspace, `recorded_at` and the previous usage hash). Usage rows therefore form their own
+per-workspace chain bound to the sealed rows they describe; `GET /guard/events/audit/verify` reports it under
+`usage` (`apps/api/app/modules/guard/audit_usage_verify.py`) without changing the event-chain `valid` flag. Because nothing changes a sealed row, chain
 verification is unaffected by when usage arrives, including when newer rows already exist.
 
 Readers show one logical event: activity and event detail, spend, budgets and the dashboard cost
@@ -79,6 +81,6 @@ column on a sealed row, or if ORM code changes a hashed attribute of a sealed `G
 
 ### Known limitations
 
-- `guard_event_usage` rows are not part of the workspace hash chain; each is bound to its event, but
-  deleting a usage row is not detected by chain verification.
+- Deleting the newest usage row is not detectable (nothing follows it); deleting or editing any earlier row, or
+  changing the sealed event it is bound to, is reported.
 - Audit retention does not yet archive or purge the usage row's `result_summary` / `blast_radius`.

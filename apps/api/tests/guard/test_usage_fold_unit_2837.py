@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -95,3 +95,19 @@ def test_folded_event_queries_select_only_from_the_folded_subquery():
     assert sql.count("FROM guard_audit_events") == 1  # only inside the subquery
     assert "guard_audit_events_folded.workspace_id" in outer and "guard_audit_events.workspace_id" not in outer
     assert "LEFT OUTER JOIN guard_event_usage ON guard_event_usage.event_id = guard_audit_events.id" in sql
+
+
+def test_usage_hash_covers_workspace_time_and_previous_link():
+    from app.modules.guard.usage_fold import usage_record_hash
+
+    ws, at = uuid.uuid4(), datetime(2026, 12, 17, 1, 2, 3, 456789, tzinfo=timezone.utc)
+    kw = dict(workspace_id=ws, recorded_at=at, previous_usage_hash=None)
+    base = compute_usage_hash(EVENT_ID, "h" * 64, USAGE, **kw)
+    assert base != compute_usage_hash(EVENT_ID, "h" * 64, USAGE, **{**kw, "previous_usage_hash": "p" * 64})
+    assert base != compute_usage_hash(EVENT_ID, "h" * 64, USAGE, **{**kw, "workspace_id": uuid.uuid4()})
+    assert base != compute_usage_hash(EVENT_ID, "h" * 64, USAGE, **{**kw, "recorded_at": at + timedelta(microseconds=1)})
+    row = GuardEventUsage(workspace_id=ws, event_id=EVENT_ID, event_entry_hash="h" * 64, recorded_at=at,
+                          previous_usage_hash=None, usage_hash=base, **USAGE)
+    assert usage_record_hash(row) == base
+    row.cost_usd_after = 9.9
+    assert usage_record_hash(row) != base

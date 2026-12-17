@@ -244,8 +244,9 @@ class GuardEventUsage(Base):
     for every non-tail row, so usage is inserted here instead and the sealed row
     is never touched. Readers fold this row onto the event (see ``usage_fold``).
 
-    ``usage_hash`` = sha256(canonical usage record + event_entry_hash): it binds
-    the usage to the exact sealed row it describes. One row per event (unique
+    ``usage_hash`` = sha256(canonical usage record + event_entry_hash +
+    previous_usage_hash): it binds the usage to the exact sealed row it describes
+    and chains usage rows per workspace (verified by ``audit_usage_verify``). One row per event (unique
     ``event_id``) makes retries idempotent. Rows are inserted, never updated.
     """
     __tablename__ = "guard_event_usage"
@@ -266,6 +267,7 @@ class GuardEventUsage(Base):
     blast_radius = Column(JSONB, nullable=True)
     usage_source = Column(String(20), nullable=True)
     usage_status = Column(String(20), nullable=True)
+    previous_usage_hash = Column(String(64), nullable=True)
     usage_hash = Column(String(64), nullable=False)
     __table_args__ = (
         UniqueConstraint("event_id", name="uq_guard_event_usage_event_id"),
