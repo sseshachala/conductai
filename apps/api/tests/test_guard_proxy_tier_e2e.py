@@ -262,7 +262,7 @@ def test_concrete_model_retains_operation_without_tier_metadata(client_and_captu
     )
     assert r.status_code == 200, r.text
     audit_args = forward_calls[0]["audit_args"]
-    assert audit_args[15] == {"operation": "/v1/chat/completions"}
+    assert {k: v for k, v in audit_args[15].items() if k != "decision_ms"} == {"operation": "/v1/chat/completions"}
 
 
 def test_anthropic_token_count_forwards_headers_and_is_non_billable(client_and_capture):
@@ -286,7 +286,7 @@ def test_anthropic_token_count_forwards_headers_and_is_non_billable(client_and_c
     assert call["extra_headers"]["anthropic-version"] == "2023-06-01"
     assert call["extra_headers"]["anthropic-beta"] == "context-management-2025-06-27"
     assert "authorization" not in call["extra_headers"]
-    assert call["audit_args"][15] == {
+    assert {k: v for k, v in call["audit_args"][15].items() if k != "decision_ms"} == {
         "operation": "token_count",
         "billable": False,
     }
