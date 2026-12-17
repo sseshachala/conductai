@@ -237,7 +237,7 @@ services:
       # `gateway.route_not_allowlisted` logs for a day -> enforce.
       # See docs/gateway/host-route-allowlist.md. Never set on delegator-api.
       - key: GATEWAY_HOST_ROUTE_MODE
-        value: "report"
+        value: "enforce"
       # Admission caps — same defaults as delegator-api, tunable
       # per-service in the dashboard.
       - key: GATEWAY_ADMISSION_MAX_INFLIGHT
