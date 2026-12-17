@@ -59,12 +59,12 @@ describe("sitemap route manifest", () => {
     expect(PUBLIC_ROUTES.filter((r) => sources.includes(r.path))).toEqual([])
   })
 
-  it("includes the product pages and not unreleased tools", () => {
+  it("includes the product pages and the MCP checker", () => {
     const urls = sitemap().map((entry) => entry.url)
     expect(urls).toContain(`${SITE_URL}/products/guard`)
     expect(urls).toContain(`${SITE_URL}/products/discover`)
     expect(urls).toContain(SITE_URL)
-    expect(urls.some((url) => url.includes("mcp-scanner"))).toBe(false)
+    expect(urls).toContain(`${SITE_URL}/tools/mcp-scanner`)
     expect(urls.every((url) => url.startsWith(`${SITE_URL}`) && !url.endsWith("/") || url === SITE_URL)).toBe(true)
   })
 
