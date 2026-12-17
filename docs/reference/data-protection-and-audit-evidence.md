@@ -61,6 +61,15 @@ Verification walks the whole retained chain and does not stop at the first break
 - `?from_checkpoint=true` starts after the latest valid signed checkpoint head so an older break cannot
   mask later rows; `checkpoint_anchor` reports whether it was used and why not.
 
+- `position_order_mismatch` (classification `link_consistent_order`, counted as explained): rows whose
+  `(ts, id)` order disagrees with their hash links, for example two rows with the same `ts`. Rows wait
+  (up to 64) for the row they link to, so they are verified in link order; the order that was verified is
+  the one reported in `segments`. A reorder whose links do not close within that window stays
+  `unexplained` (`reorder` / `gap`).
+- Mutation field sets that already explained a row are tried first on later rows, so a long history with
+  many known defects is classified quickly; only an unseen field set draws on the bounded exhaustive
+  search.
+
 Stored rows are never repaired or rewritten; the evidence stays as recorded.
 
 ### Verify an export

@@ -69,3 +69,20 @@ curl -s https://<api-host>/.well-known/conduct-audit-keys
 
 returns your key after the first worker cycle. Log lines `guard.audit_checkpoint.completed` report
 created, errors and deleted counts (error types only, no key or KMS detail).
+
+## Why verification can report "no signed checkpoint"
+
+The checkpoint job is scheduled by the worker (`app/worker.py` starts it through
+`_start_audit_checkpoints`), but only when `GUARD_AUDIT_CHECKPOINT_BACKEND` is `kms` or `local` on the
+**worker** service. The default is `off`: the worker then logs
+`guard.audit_checkpoint.disabled` at startup and writes nothing, so `GET /guard/verify/chain` reports
+`checkpoint.status: none` and `?from_checkpoint=true` falls back to a full walk with a
+`checkpoint_anchor.reason` saying so. To enable it, an operator sets on the worker:
+
+- `kms`: `GUARD_AUDIT_CHECKPOINT_BACKEND=kms` and `GUARD_AUDIT_CHECKPOINT_KMS_KEY_ID` (plus
+  `GUARD_AUDIT_CHECKPOINT_KMS_REGION` if not implied by the AWS environment); grant the worker role
+  `kms:Sign` and `kms:GetPublicKey`.
+- `local`: `GUARD_AUDIT_CHECKPOINT_BACKEND=local` and `GUARD_AUDIT_CHECKPOINT_ED25519_PRIVATE_KEY`
+  (a secret).
+
+The first checkpoint appears after one `GUARD_AUDIT_CHECKPOINT_INTERVAL_SECONDS` cycle (default one hour).

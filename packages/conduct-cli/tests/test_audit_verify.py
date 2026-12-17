@@ -197,7 +197,12 @@ def test_reordered_rows_are_detected():
     lines = _lines()
     swapped = lines[:1] + [lines[2], lines[1]] + lines[3:]
     res = verify_lines(swapped)
-    assert not res["ok"] and "previous_hash" in res["broken"]["reason"]
+    # Still reported (ok is False), but followed by the hash links: explained, not unexplained (#2839).
+    assert not res["ok"] and res["broken"]["kind"] == "position_order_mismatch"
+    assert res["unexplained_breaks"] == 0 and res["explained_breaks"] == 1
+    # A reorder whose links do not close is not link-consistent and stays unexplained.
+    res = verify_lines(lines[:1] + [lines[3], lines[1]] + lines[4:])
+    assert not res["ok"] and res["unexplained_breaks"] >= 1
 
 
 def test_empty_or_unchained_export_is_missing_evidence_not_a_pass(tmp_path, capsys):

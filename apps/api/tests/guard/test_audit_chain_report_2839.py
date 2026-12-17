@@ -11,7 +11,7 @@ from app.modules.guard.audit_chain_report import ChainCollector
 T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
-def build_chain(count: int, *, start: str = "") -> list[dict]:
+def build_chain(count: int, *, start: str = "", tie: tuple[int, int] | None = None) -> list[dict]:
     rows, previous = [], start
     for i in range(count):
         row = {"id": str(uuid.UUID(int=i + 1)), "ts": (T0 + timedelta(seconds=i)).isoformat(),
@@ -19,6 +19,8 @@ def build_chain(count: int, *, start: str = "") -> list[dict]:
                "hash_version": 3, "previous_hash": previous, "duration_ms": 12 + i,
                "tokens_before": 100, "tokens_after": 60, "result_summary": f"r{i}",
                "session_id": str(uuid.UUID(int=500 + i))}
+        if tie and i == tie[1]:
+            row["ts"] = rows[tie[0]]["ts"]
         row["entry_hash"] = previous = compute_v3(row)
         rows.append(row)
     return rows
@@ -104,12 +106,39 @@ def test_deleted_row_is_a_gap_and_chain_resumes():
     assert c.unexplained_breaks == 1 and [s["rows"] for s in c.segments] == [2, 2]
 
 
-def test_row_moved_later_is_a_reorder_not_a_gap():
+def test_tie_with_swapped_order_and_consistent_links_is_explained_not_a_break_in_the_chain():
+    rows = build_chain(6, tie=(2, 3))  # same ts: (ts, id) order may disagree with the hash links
+    rows[2], rows[3] = rows[3], rows[2]
+    c = walk(rows)
+    assert [b["kind"] for b in c.breaks] == ["position_order_mismatch"]
+    assert c.breaks[0]["classification"] == "link_consistent_order"
+    assert (c.explained_breaks, c.unexplained_breaks) == (1, 0)
+    assert [s["rows"] for s in c.segments] == [6] and c.verified_rows == 6
+
+
+def test_adjacent_swap_with_distinct_ts_follows_the_links_too():
     rows = build_chain(5)
     rows[1], rows[2] = rows[2], rows[1]
     c = walk(rows)
-    assert c.unexplained_breaks == c.break_total >= 1
-    assert set(c.kind_counts) == {"reorder"}
+    assert (c.explained_breaks, c.unexplained_breaks) == (1, 0) and c.verified_rows == 5
+
+
+def test_real_reorder_with_broken_links_stays_unexplained():
+    rows = build_chain(90)
+    moved = rows.pop(1)  # displaced further than the reorder window
+    rows.append(moved)
+    c = walk(rows)
+    assert c.unexplained_breaks >= 1 and c.explained_breaks == 0
+    assert set(c.kind_counts) <= {"reorder", "gap"} and c.kind_counts
+
+
+def test_swapped_pair_whose_links_do_not_close_is_unexplained():
+    rows = build_chain(6)
+    rows[2] = {**rows[2], "previous_hash": "f" * 64}
+    rows[2]["entry_hash"] = compute_v3(rows[2])
+    rows[1], rows[2] = rows[2], rows[1]
+    c = walk(rows)
+    assert c.unexplained_breaks >= 1
 
 
 def test_row_linking_to_an_earlier_row_is_a_reorder():
@@ -164,3 +193,41 @@ def test_known_fields_cover_the_production_mutations():
     assert set(report.USAGE_FIELDS) == {"duration_ms", "tokens_before", "tokens_after", "tokens_saved",
                                         "cost_usd_before", "cost_usd_after", "result_summary",
                                         "execution_status", "blast_radius"}
+
+
+def _v1_chain(count: int, tie: tuple[int, int]) -> list[dict]:
+    """Production shape (#2839 follow-up): hash_version 1 rows, two sharing one ts."""
+    rows, previous = [], ""
+    for i in range(count):
+        ts = (T0 + timedelta(seconds=i)).isoformat()
+        if i == tie[1]:
+            ts = rows[tie[0]]["ts"]
+        row = {"id": str(uuid.UUID(int=i + 1)), "ts": ts, "tool_call": "__guard_load_incident",
+               "decision": "allowed", "previous_hash": previous, "hash_version": 1}
+        row["entry_hash"] = previous = compute_v1(ts, row["tool_call"], "allowed", previous)
+        rows.append(row)
+    return rows
+
+
+def test_production_shaped_v1_tie_swapped_by_id_is_explained():
+    rows = _v1_chain(500, tie=(419, 420))
+    rows[419]["id"], rows[420]["id"] = rows[420]["id"], rows[419]["id"]  # id tiebreak puts the later link first
+    ordered = sorted(rows, key=lambda r: (r["ts"], r["id"]))
+    assert ordered[419]["entry_hash"] != rows[419]["entry_hash"] or ordered != rows
+    c = walk(ordered)
+    assert c.unexplained_breaks == 0 and c.verified_rows == 500
+    assert [b["kind"] for b in c.breaks] == ["position_order_mismatch"]
+
+
+def test_known_patterns_classify_many_rows_after_the_exhaustive_budget_is_spent():
+    blank = ("session_id", "duration_ms", "tokens_before", "result_summary")
+    rows, previous = [], ""
+    for i in range(40):
+        row = {"id": str(uuid.UUID(int=i + 1)), "ts": (T0 + timedelta(seconds=i)).isoformat(),
+               "decision": "allowed", "tool_call": f"t{i}", "hash_version": 3, "previous_hash": previous,
+               "duration_ms": 5, "tokens_before": 1, "tokens_after": 1, "tokens_saved": 1,
+               "result_summary": "r", "session_id": str(uuid.UUID(int=900 + i))}
+        previous = compute_v3({**row, **{name: None for name in blank}})
+        rows.append({**row, "entry_hash": previous})
+    c = walk(rows, classify_budget=400)
+    assert (c.explained_breaks, c.unexplained_breaks) == (40, 0)

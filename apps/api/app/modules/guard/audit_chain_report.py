@@ -38,8 +38,10 @@ from app.modules.guard.audit_chain import (
 BREAKS_LIMIT = 200
 SEGMENTS_LIMIT = 100
 CLASSIFY_HASH_BUDGET = 100_000
+PATTERN_LIMIT = 32
 SEEN_WINDOW = 50_000
 PENDING_GAP_WINDOW = 1_000
+REORDER_WINDOW = 64
 
 SESSION_FIELDS = ("session_id",)
 USAGE_FIELDS = ("duration_ms", "tokens_before", "tokens_after", "tokens_saved", "cost_usd_before",
@@ -50,31 +52,70 @@ HASH_MISMATCH = "entry_hash_mismatch"
 LINK_MISMATCH = "link_mismatch"  # previous_hash cleared (empty) mid-chain
 GAP = "gap"  # previous_hash names a row that is not in the retained chain (deleted/missing)
 REORDER = "reorder"  # previous_hash names a row that is not the immediate predecessor
+POSITION_ORDER = "position_order_mismatch"  # ts/id order disagrees with hash links; links verified
 UNVERIFIABLE = "unverifiable"  # row cannot be rehashed (bad field, unknown hash_version)
 KNOWN_MUTATION = "known_post_seal_mutation"
+LINK_CONSISTENT_ORDER = "link_consistent_order"
 UNEXPLAINED = "unexplained"
 
 
-def explain_mismatch(row: Mapping[str, Any], stored_previous: str, budget: list[int]) -> list[str] | None:
+class MutationPatterns:
+    """Blank-sets that already explained a row, tried first on the next mismatch.
+
+    Post-seal mutations come from a few code paths, so a walk meets the same field sets over
+    and over. Trying known sets first costs at most ``PATTERN_LIMIT`` hashes per row and does
+    not draw on the exhaustive-search budget; only an unseen set is searched exhaustively.
+    """
+
+    def __init__(self, limit: int = PATTERN_LIMIT):
+        self.limit = limit
+        self.hits: dict[tuple[str, ...], int] = {}
+
+    def candidates(self, names: set[str]) -> list[tuple[str, ...]]:
+        known = [blank for blank in self.hits if names.issuperset(blank)]
+        return sorted(known, key=lambda blank: -self.hits[blank])[: self.limit]
+
+    def record(self, blank: tuple[str, ...]) -> None:
+        self.hits[blank] = self.hits.get(blank, 0) + 1
+        if len(self.hits) > 4 * self.limit:
+            del self.hits[min(self.hits, key=self.hits.get)]
+
+
+def explain_mismatch(row: Mapping[str, Any], stored_previous: str, budget: list[int],
+                     patterns: MutationPatterns | None = None) -> list[str] | None:
     """Smallest set of known mutable fields whose blanking reproduces ``entry_hash``, else None.
 
-    ``budget`` is a one-element mutable counter of hash computations left.
+    ``budget`` is a one-element counter of exhaustive-search hashes left. Sets in ``patterns``
+    are tried first and do not consume it.
     """
     version = hash_version_of(row)
     if version < 2:
         return None
     record = canonical_record({**row, "previous_hash": stored_previous}, version)
-    candidates = [name for name in (*SESSION_FIELDS, *USAGE_FIELDS) if record.get(name) is not None]
-    for size in range(1, len(candidates) + 1):
-        for blank in itertools.combinations(candidates, size):
+    names = [name for name in (*SESSION_FIELDS, *USAGE_FIELDS) if record.get(name) is not None]
+    target = row.get("entry_hash")
+
+    def reproduces(blank: tuple[str, ...]) -> bool:
+        body = {**record, **{name: None for name in blank}}
+        text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return hashlib.sha256((text + stored_previous).encode("utf-8")).hexdigest() == target
+
+    tried: set[tuple[str, ...]] = set()
+    for blank in (patterns.candidates(set(names)) if patterns else ()):
+        tried.add(blank)
+        if reproduces(blank):
+            patterns.record(blank)
+            return sorted(blank)
+    for size in range(1, len(names) + 1):
+        for blank in itertools.combinations(names, size):
+            if blank in tried:
+                continue
             if budget[0] <= 0:
                 return None
             budget[0] -= 1
-            body = {**record, **{name: None for name in blank}}
-            digest = hashlib.sha256((json.dumps(body, sort_keys=True, separators=(",", ":"),
-                                                ensure_ascii=False, allow_nan=False)
-                                     + stored_previous).encode("utf-8")).hexdigest()
-            if digest == row.get("entry_hash"):
+            if reproduces(blank):
+                if patterns is not None:
+                    patterns.record(blank)
                 return sorted(blank)
     return None
 
@@ -96,10 +137,17 @@ class ChainCollector(ChainWalker):
         self.verified_rows = 0
         self._open: dict | None = None
         self._budget = [classify_budget]
+        self._patterns = MutationPatterns()
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._pending_gaps: OrderedDict[str, dict | None] = OrderedDict()
         self._first = True
         self._since: str | None = None
+        self._arrivals = 0
+        self._max_arrival = 0
+        self._waiting: dict[int, tuple[int, Mapping[str, Any]]] = {}
+        self._by_prev: dict[str, list[tuple[int, Mapping[str, Any]]]] = {}
+        self.first_break_ts: str | None = None  # the row's own ts.isoformat(), as broken_at always was
+        self._raw_ts: Any = None
 
     # -- bookkeeping ---------------------------------------------------------
     def _record(self, kind: str, row: Mapping[str, Any], ts: str, **extra) -> tuple[dict, bool]:
@@ -107,6 +155,8 @@ class ChainCollector(ChainWalker):
         entry = {"id": str(row.get("id")), "ts": ts, "position": self.chained + 1, "kind": kind,
                  "classification": UNEXPLAINED, "fields": [], **extra}
         self.break_total += 1
+        raw = self._raw_ts
+        self.first_break_ts = self.first_break_ts or (raw.isoformat() if hasattr(raw, "isoformat") else ts)
         self.unexplained_breaks += 1
         self.kind_counts[kind] = self.kind_counts.get(kind, 0) + 1
         kept = len(self.breaks) < self.breaks_limit
@@ -133,14 +183,59 @@ class ChainCollector(ChainWalker):
         return self._since if self._open is None else self._open["from"]
 
     def finish(self) -> list[dict]:
-        self._since = self._open["from"] if self._open is not None else None
+        while self._waiting:
+            self._emit(self._take(next(iter(self._waiting))))
+            self._release()
+        if self._open is not None:
+            self._since = self._open["from"]
         self._close()
         return list(self.segments)
 
     # -- feed ----------------------------------------------------------------
-    def feed(self, row: Mapping[str, Any]) -> None:  # noqa: C901 - one linear decision list
+    def feed(self, row: Mapping[str, Any]) -> None:
+        """Take the next row in (ts, id) order.
+
+        A row whose ``previous_hash`` is not yet the chain head waits (at most ``REORDER_WINDOW``
+        rows) for the row it links to. Rows are then verified in hash-link order, so a tie or
+        near-tie on ts whose id order disagrees with the links is not a break in the chain;
+        it is reported as an explained ``position_order_mismatch``. Rows that never find their
+        predecessor are verified as they arrive and reported as gap/reorder/link breaks.
+        """
         if not row.get("entry_hash"):
             return
+        self._arrivals += 1
+        item = (self._arrivals, row)
+        if (row.get("previous_hash") or "") == self.previous:
+            self._emit(item)
+            self._release()
+            return
+        self._waiting[self._arrivals] = item
+        self._by_prev.setdefault(row.get("previous_hash") or "", []).append(item)
+        if len(self._waiting) > REORDER_WINDOW:
+            self._emit(self._take(next(iter(self._waiting))))
+            self._release()
+
+    def _take(self, arrival: int) -> tuple[int, Mapping[str, Any]]:
+        item = self._waiting.pop(arrival)
+        siblings = self._by_prev[item[1].get("previous_hash") or ""]
+        siblings.remove(item)
+        if not siblings:
+            del self._by_prev[item[1].get("previous_hash") or ""]
+        return item
+
+    def _release(self) -> None:
+        while self._waiting and self.previous in self._by_prev:
+            self._emit(self._take(self._by_prev[self.previous][0][0]))
+
+    def _emit(self, item: tuple[int, Mapping[str, Any]]) -> None:
+        arrival, row = item
+        displaced = arrival < self._max_arrival
+        self._max_arrival = max(self._max_arrival, arrival)
+        self._feed_one(row, arrival if displaced else None)
+
+    def _feed_one(self, row: Mapping[str, Any], displaced_from: int | None) -> None:  # noqa: C901
+        prior = self.previous
+        self._raw_ts = row.get("ts")
         stored_prev = row.get("previous_hash") or ""
         try:
             ts = format_ts(row["ts"])
@@ -156,7 +251,7 @@ class ChainCollector(ChainWalker):
         hash_ok = row["entry_hash"] == expected
         if not hash_ok:
             entry, _ = self._record(HASH_MISMATCH, row, ts)
-            fields = explain_mismatch(row, stored_prev, self._budget)
+            fields = explain_mismatch(row, stored_prev, self._budget, self._patterns)
             if fields:
                 self.unexplained_breaks -= 1
                 self.explained_breaks += 1
@@ -192,6 +287,12 @@ class ChainCollector(ChainWalker):
             self._extend(str(row.get("id")), ts, new=not link_ok or self._first)
         else:
             self._close()
+        if displaced_from is not None and stored_prev == prior:
+            entry, _ = self._record(POSITION_ORDER, row, ts, position=displaced_from,
+                                    detail="ts/id order differs from the verified hash-link order")
+            self.unexplained_breaks -= 1
+            self.explained_breaks += 1
+            entry["classification"] = LINK_CONSISTENT_ORDER
         self._first = False
         self._children.setdefault(stored_prev, (str(row.get("id")), ts))
         if len(self._children) > _FORK_WINDOW:
