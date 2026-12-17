@@ -38,6 +38,8 @@ export default function GovernancePage() {
   const [lastFetched, setLastFetched] = useState<Date | null>(null)
   const [chain, setChain] = useState<ChainVerifyOut | null>(null)
   const [chainLoading, setChainLoading] = useState(false)
+  // Verification needs the audit-log permission (security/admin); other roles get 403, so hide the card.
+  const [chainDenied, setChainDenied] = useState(false)
   const [certifications, setCertifications] = useState<CertificationOut[]>([])
   const [certifying, setCertifying] = useState<string | null>(null)
 
@@ -151,6 +153,7 @@ export default function GovernancePage() {
     try {
       const res = await authFetch(`${API}/guard/verify/chain?workspace_id=${workspaceId}`)
       if (res.ok) setChain(await res.json())
+      else if (res.status === 403) setChainDenied(true)
     } finally {
       setChainLoading(false)
     }
@@ -421,7 +424,7 @@ export default function GovernancePage() {
           recentEvents={recentEvents}
         />
         {/* Audit log integrity */}
-        <AuditIntegritySection chain={chain} chainLoading={chainLoading} verifyChain={verifyChain} />
+        {!chainDenied && <AuditIntegritySection chain={chain} chainLoading={chainLoading} verifyChain={verifyChain} />}
       </div>
     </AppShell>
   )
