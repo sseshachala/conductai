@@ -25,3 +25,21 @@ _SESSION_RE = re.compile(VERIFY_SESSION_PATTERN)
 def is_verification_session(value: object) -> bool:
     """True only for the reserved canary session shape."""
     return isinstance(value, str) and bool(_SESSION_RE.match(value))
+
+# conduct-base rule the blocked canary must match (keep in step with the CLI's
+# ``verify_constants.CANARY_RULE_ID`` and skill_packs/conduct-base.json).
+CANARY_RULE_ID = "conduct-verify-canary"
+# A verified result older than this is shown as stale; older than the lookback
+# it is not shown at all (the audit row stays in the chain).
+VERIFIED_FRESH_DAYS = 7
+VERIFIED_LOOKBACK_DAYS = 30
+MAX_PROTECTION_CANARY_ROWS = 2000
+
+
+def synthetic_event_clause(model):
+    """SQL predicate for synthetic verification canary rows.
+
+    Metrics and activity counts (#2682) should exclude rows matching this so
+    harmless verification never inflates real block or traffic numbers.
+    """
+    return model.hook_session_id.like(VERIFY_SESSION_PREFIX + "%")

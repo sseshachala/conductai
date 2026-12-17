@@ -82,6 +82,39 @@ that blocked, the API policy hash, the local signed policy version and a
 `proves` sentence stating exactly what was shown and when. Use `--json` for the
 full report and `--strict` to exit 1 unless enforcement is verified.
 
+## In the web app (Guard > Agent Discovery)
+
+Each installation row has a **Verified** column, and the Evidence panel shows
+**Protection status** as three separate rows: Configured, Observed and
+Verified (synthetic test). The summary counts installations with a current
+verification. The panel also lists the guided steps for that tool: review with
+`setup --dry-run`, apply, `conduct guard sync`, `verify`, and a reviewable
+`remove --dry-run`.
+
+The API builds this view in `GET /guard/discover/agents` (`protection` on each
+row) and `GET /guard/discover/summary` (`verified_installations`):
+
+| `protection.*.state` | Configured (from the latest CLI scan) | Observed (ingest path) | Verified (canary pair) |
+| --- | --- | --- | --- |
+| positive | `configured`, `partial` | `observed` (hook event in the last 24 h) | `verified` (pair in the last 7 days) |
+| ageing | `stale` (scan older than 24 h) | `stale` (older activity recorded) | `stale` (pair 7–30 days old; re-run verify) |
+| negative | `not_configured`, `unreadable`, `unknown` (legacy row) | `not_observed` | `not_verified`, `unsupported` (no pre-tool hook canary) |
+
+`verified` needs an `allowed` event and a `blocked` event under
+`conduct-verify-canary` that share one reserved session and the same stored
+installation id, in the same workspace. The row records when (`verified_at`), the rule,
+the server policy hash, both audit event ids and tool-use ids, and whether a
+user or an agent identity sent them. It also carries a `proves` sentence and
+`synthetic: true`. A block on its own, a block under another rule, an ordinary
+session, or a pair from another installation or workspace never counts.
+Pairs older than 30 days are not shown. They stay in the audit chain.
+Configured is self-reported by the CLI scan and is never shown as protection.
+
+**Synthetic events in metrics.** Canary rows can be identified by
+`app.modules.guard.verification.synthetic_event_clause(GuardAuditEvent)`
+(reserved `c0de5afe-` session prefix). Activity, block and false-positive
+metrics should exclude them.
+
 ## Upgrade requirements
 
 - **CLI:** conduct-cli with `conduct guard tool verify --strict` (this release).
@@ -93,5 +126,8 @@ full report and `--strict` to exit 1 unless enforcement is verified.
   admin disables that rule, verify reports `unsupported` instead of guessing.
 - **Clients:** re-run `conduct guard tool setup --tool <tool>` after upgrading
   the CLI so the hook points at the current interpreter, then restart the client.
+- **Web status:** the Verified column needs an API that returns `protection`
+  on discovery rows. Against an older API the page shows "Not reported" and
+  never implies verification.
 - **Codex attribution:** hook events from Codex CLI now map to the `codex`
   installation, so observed and verified evidence link to the right inventory row.

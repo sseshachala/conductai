@@ -187,7 +187,15 @@ async def check_rate_limits(st: GatewayCall) -> JSONResponse | None:
         )
         status = getattr(_rate, "status", 429)
         record_failure(st, status, _rate.reason, rule_id="rate-limit")
-        response = _fail_closed(status, _rate.reason)
-        response.headers["Retry-After"] = str(getattr(_rate, "retry_after", 60))
+        retry_after = getattr(_rate, "retry_after", 60)
+        from app.modules.guard import gateway_error_constants as _EC
+        from app.modules.guard.gateway_error_shapes import client_operation, provider_error_response
+        response = provider_error_response(
+            client_operation(st), status,
+            _EC.KIND_RATE_LIMIT if status == 429 else _EC.KIND_UNAVAILABLE,
+            _rate.reason, rule_id="rate-limit", retry_after=retry_after,
+            openai_type={"rpm": "requests", "tpm": "tokens"}.get(_rate.metric),
+        ) or _fail_closed(status, _rate.reason)
+        response.headers["Retry-After"] = str(retry_after)
         return response
     return None

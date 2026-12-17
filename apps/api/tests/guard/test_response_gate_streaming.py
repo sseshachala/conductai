@@ -10,6 +10,8 @@ tests.
 """
 from __future__ import annotations
 
+import pytest
+
 import asyncio
 from unittest.mock import patch
 
@@ -52,7 +54,18 @@ def test_extract_stream_text_from_openai_responses_deltas():
         b'event: response.output_text.delta\n'
         b'data: {"type":"response.output_text.delta","delta":"world"}\n\n'
     )
-    assert _extract_stream_text(sse) == "Hello \nworld"
+    assert _extract_stream_text(sse) == "Hello world"
+
+
+@pytest.mark.parametrize("frame", [
+    b'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"%s"}}\n\n',
+    b'data: {"choices":[{"delta":{"content":"%s"}}]}\n\n',
+    b'data: {"type":"response.output_text.delta","delta":"%s"}\n\n',
+])
+def test_extract_stream_text_rejoins_a_pattern_split_across_deltas(frame):
+    marker = "AKIA" + "Q" * 16
+    sse = b"".join(frame % piece.encode() for piece in (marker[:3], marker[3:11], marker[11:]))
+    assert marker in _extract_stream_text(sse)
 
 
 def test_extract_stream_text_handles_escaped_quotes():

@@ -56,6 +56,9 @@ FIELD_LABELS: dict[str, str] = {
 }
 
 # Client acceptance on a real install, per surface.
+# ``partial``: some protocols or gates of the surface are accepted, the rest are not;
+# the acceptance evidence says which. Any state but pending requires that evidence.
 ACCEPTANCE_PENDING = "pending"
+ACCEPTANCE_PARTIAL = "partial"
 ACCEPTANCE_VERIFIED = "verified"
-ACCEPTANCE_STATES = frozenset({ACCEPTANCE_PENDING, ACCEPTANCE_VERIFIED})
+ACCEPTANCE_STATES = frozenset({ACCEPTANCE_PENDING, ACCEPTANCE_PARTIAL, ACCEPTANCE_VERIFIED})

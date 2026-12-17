@@ -77,6 +77,8 @@ class GuardSpendBudget(Base):
     alert_threshold_pct = Column(Integer, nullable=False, default=80)
     hard_limit_usd = Column(Float, nullable=True)
     hard_cap_enabled = Column(Boolean, nullable=False, server_default=sa.text("false"), default=False)
+    # #2689: cap on spend within one run (request carrying a run id); NULL = none.
+    per_run_limit_usd = Column(Float, nullable=True)
     default_per_developer_usd = Column(Float, nullable=True)
     last_alert_pct_bucket = Column(Integer, nullable=True)
     created_at = Column(

@@ -15,6 +15,7 @@ import {
 } from "@/lib/discovery"
 import { toolCatalog } from "@/lib/toolCatalog"
 import McpInventoryLinks from "@/components/guard/discovery/McpInventoryLinks"
+import { GuidedSteps, ProtectionStatus, VerifiedCell } from "@/components/guard/discovery/ProtectionStatus"
 
 type Scan = {
   id: string; status: string; triggered_by: string; started_at: string; agents_found: number; errors: string[]
@@ -60,6 +61,7 @@ function Evidence({ agent, workspaceId, close }: { agent: DiscoveryAgent; worksp
         </li>)}
       </ul> : <p className="mt-3 text-sm text-stone-500">No servers reported.</p>}
     </section>}
+    <ProtectionStatus protection={agent.protection}/>
     <section className="mt-6 border-t border-stone-200 pt-4">
       <h3 className="font-semibold text-sm">{agent.remediation.label}</h3>
       <p className="my-3 text-sm">{agent.remediation.detail}</p>
@@ -67,6 +69,7 @@ function Evidence({ agent, workspaceId, close }: { agent: DiscoveryAgent; worksp
         <code className="break-all text-sm">{agent.remediation.command}</code>
         <button className="btn btn-ghost btn-icon btn-sm shrink-0" title="Copy command" aria-label="Copy command" onClick={copy}><Copy size={16}/></button>
       </div>}
+      <GuidedSteps steps={agent.remediation.steps}/>
       <p role="status" className="text-sm">{copyState}</p>
     </section>
     {agent.gateway_remediation && <section className="mt-6 border-t border-stone-200 pt-4">
@@ -144,9 +147,11 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
       {" "}Last successful scan: {discoveryTime(summary.last_successful_scan_at)}.
       {summary.stale > 0 && ` ${summary.stale} stale (no update in 24 hours).`}
     </p>}
-    {summary && <dl className="grid grid-cols-2 gap-5 border-y border-stone-200 py-5 md:grid-cols-4">
+    {summary && <dl className="grid grid-cols-2 gap-5 border-y border-stone-200 py-5 md:grid-cols-5">
       {[["Tool installations", summary.confirmed], ["Possible integrations", summary.possible_integrations],
-        ["Recent hook activity", summary.recent_hook_evidence], ["Needs review", summary.needs_attention]].map(([label, count]) =>
+        ["Recent hook activity", summary.recent_hook_evidence],
+        ...(summary.verified_installations === undefined ? [] : [["Verified (synthetic test)", summary.verified_installations]]),
+        ["Needs review", summary.needs_attention]].map(([label, count]) =>
         <div key={label}><dt className="text-xs text-stone-500">{label}</dt><dd className="mt-1 text-2xl font-semibold">{count}</dd></div>)}
     </dl>}
     {!loading && !error && summary?.total === 0 && <div className="py-8"><p>No discovery findings.</p>
@@ -174,11 +179,12 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
             <td className={cell}>{a.freshness === "fresh" ? a.mcp_configured ? "Configured" : "Not configured" : "Unknown"}</td>
             <td className={cell}>{toolCatalog.some(tool => tool.id === a.framework && !tool.gateway)
               ? "Gateway adapter pending" : discoveryLabel(a.gateway_status)}</td>
+            <td className={cell}><VerifiedCell agent={a}/></td>
             <td className={cell}>{discoveryTime(a.last_seen_at)}<div className="text-xs text-stone-500">{discoveryLabel(a.freshness)}</div></td>
             <td className={cell}><button className="btn btn-ghost btn-sm" onClick={() => setSelected(a)}>Evidence</button></td>
           </tr>}
         wrap={rows => <div className="overflow-x-auto">
-        <table aria-label="Discovered tool installations" className="w-full min-w-[900px] border-collapse"><thead><tr>{["Tool / installation", "Detection", "Hooks", "MCP", "Gateway", "Last scan / detection", ""].map(h =>
+        <table aria-label="Discovered tool installations" className="w-full min-w-[1000px] border-collapse"><thead><tr>{["Tool / installation", "Detection", "Hooks", "MCP", "Gateway", "Verified", "Last scan / detection", ""].map(h =>
           <th key={h} className={cell + " font-medium text-stone-500"}>{h}</th>)}</tr></thead>
           <tbody>{rows}</tbody>
         </table>

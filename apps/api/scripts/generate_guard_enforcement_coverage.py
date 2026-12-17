@@ -54,6 +54,8 @@ def _surface_section() -> list[str]:
         for f in fields:
             cap = decl.capabilities[f]
             lines.append(f"- **{SCC.FIELD_LABELS[f]}** (`{cap.mode}`): {cap.evidence}")
+        if decl.acceptance_evidence:
+            lines.extend(["", f"Live acceptance (`{decl.acceptance}`): {decl.acceptance_evidence}"])
         if decl.known_gaps:
             lines.extend(["", "Known gaps:", ""])
             lines.extend(f"- {gap}" for gap in decl.known_gaps)
