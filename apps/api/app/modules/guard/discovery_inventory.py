@@ -52,6 +52,17 @@ def clean_evidence(value):
     }
 
 
+def guided_steps(framework):
+    """Finding -> reviewed policy and setup -> harmless verification (#2696)."""
+    return [
+        {"command": f"conduct guard tool setup --tool {framework} --dry-run", "description": "Review the planned configuration edits; nothing is written."},
+        {"command": f"conduct guard tool setup --tool {framework}", "description": "Apply. Only Conduct-owned entries change; previous files are backed up."},
+        {"command": "conduct guard sync", "description": "Pull the workspace's published (reviewed) policy, then restart the tool."},
+        {"command": f"conduct guard tool verify --tool {framework}", "description": "Harmless allow and canary block through the installed hook; recorded as synthetic verification."},
+        {"command": f"conduct guard tool remove --tool {framework} --dry-run", "description": "To undo: review a removal that keeps configuration Conduct does not own."},
+    ]
+
+
 def _recent(value, now):
     if value is None:
         return False
@@ -82,8 +93,9 @@ def agent_view(row, now=None):
         action = {"label": "Hook activity confirmed", "command": None,
                   "detail": "No hook setup action is needed. Recent installation-linked hook activity is recorded."}
     elif row.framework in TOOLS:
-        action = {"label": "Configure tool", "command": "conduct guard sync",
-                  "detail": "Run on this device, restart the tool, then run conduct guard discover. Configuration alone does not prove all calls are governed."}
+        action = {"label": "Review and configure", "command": f"conduct guard tool setup --tool {row.framework} --dry-run",
+                  "detail": "Run on this device to review the planned edits. Conduct changes only its own entries and keeps backups. Configuration alone does not prove all calls are governed.",
+                  "steps": guided_steps(row.framework)}
     else:
         action = {"label": "Rescan device", "command": "conduct guard discover",
                   "detail": "Upgrade the CLI and rescan. Legacy records cannot identify an individual installation."}

@@ -9,11 +9,11 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import Column, MetaData, Table, create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from app.modules.guard.models import DiscoveryScan, DiscoveredAgent
+from app.modules.guard.models import DiscoveryScan, DiscoveredAgent, GuardAuditEvent
 from app.models.workspace import Workspace  # register FK metadata
 from app.modules.guard.discovery_inventory import observe_hook, workspace_inventory
 from app.modules.guard.routers.discovery import ScanIn, ingest_scan, register_agent
@@ -43,6 +43,10 @@ def database():
                 proxy_routed boolean NOT NULL, first_seen_at timestamptz NOT NULL, last_seen_at timestamptz NOT NULL,
                 CONSTRAINT uq_discovered_agents_workspace_framework_source UNIQUE(workspace_id, framework, source))"""))
             conn.execute(text("CREATE TABLE guard_knowledge_index (source_kind text)"))
+            # list/summary read verification canaries (#2696); columns only, no FKs.
+            audit = MetaData()
+            Table("guard_audit_events", audit, *[Column(c.name, c.type) for c in GuardAuditEvent.__table__.columns])
+            audit.create_all(conn)
             conn.execute(text("""INSERT INTO discovered_agents VALUES (:id,:ws,NULL,'legacy','codex','config',
                 '/unsafe/path','{"cmdline":"unsafe"}',60,true,true,now(),now())"""), {"id": uuid.uuid4(), "ws": WS})
             path = Path(__file__).resolve().parents[1] / "alembic/versions/0153_discovery_evidence.py"
