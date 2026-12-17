@@ -26,3 +26,7 @@ TRANSPORT_FIELDS = frozenset(
     }
 )
 HARDENING_FAILED_EVENT = "mcp_hardening_failed"
+HARDENING_SIGN_IN_REQUIRED = (
+    "conduct mcp harden needs a Conduct sign-in to find the Conduct MCP endpoint. "
+    "Run: conduct login"
+)

@@ -71,6 +71,15 @@ def _write_codex_mcp_config(api_url: str, token: str) -> bool:
     return _write_mcp_config(path, api_url=api_url, token=token, keys=("mcp_servers",))
 
 
+def _claude_code_user_config() -> Path | None:
+    """The user-scope file `guard tool setup --tool claude-code` writes, or None if
+    Claude Code is not installed (same rule as setup: its folder must exist)."""
+    from conduct_cli.tool_adapters import ADAPTERS
+    adapter = ADAPTERS["claude-code"]
+    path = next(source.path for source in adapter.mcp_sources() if source.scope == "user")
+    return path if adapter.root().is_dir() else None
+
+
 def _detect_ai_tools() -> list:
     """Use the same configuration evidence as guard discovery."""
     from conduct_cli.guard_commands.discovery import _detect_ai_tools as detect
@@ -133,9 +142,11 @@ def cmd_mcp_install(args):
         return
 
     home = Path.home()
-    # claude mcp add --global writes to project-level settings; write directly instead.
+    # Claude Code reads user-scope MCP servers from ~/.claude.json, not
+    # ~/.claude/settings.json; use the same file as `guard tool setup`.
+    claude_code = _claude_code_user_config()
     _MCP_TARGETS = [
-        ("Claude Code",      home / ".claude" / "settings.json",                             ("mcpServers",),    True),
+        ("Claude Code",      claude_code,                                                     ("mcpServers",),    False),
         ("Cursor",           home / ".cursor" / "mcp.json",                                  ("mcpServers",),    False),
         ("Windsurf",         home / ".codeium" / "windsurf" / "mcp_config.json",             ("mcpServers",),    False),
         ("VS Code (Copilot)",next((p for p in [
