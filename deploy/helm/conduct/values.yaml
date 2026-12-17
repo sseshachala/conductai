@@ -69,6 +69,10 @@ config:
     GUARD_AUDIT_RETENTION_DRY_RUN: true
     GUARD_AUDIT_RETENTION_INTERVAL_SECONDS: 3600
     GUARD_AUDIT_RETENTION_BATCH_SIZE: 100
+    # Signed audit checkpoints (docs/reference/audit-checkpoints.md): "off" writes none.
+    # kms needs GUARD_AUDIT_CHECKPOINT_KMS_KEY_ID; local needs GUARD_AUDIT_CHECKPOINT_ED25519_PRIVATE_KEY,
+    # which belongs in secrets.existingSecret, not here.
+    GUARD_AUDIT_CHECKPOINT_BACKEND: "off"
     # Set a compliance period, bucket and HTTPS endpoint before enabling.
     # Keys belong in secrets.existingSecret, not in this values file.
     GUARD_AUDIT_ARCHIVE_REGION: us-east-1

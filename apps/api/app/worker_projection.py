@@ -242,6 +242,8 @@ def _start_audit_retention() -> threading.Thread | None:
 def _start_audit_checkpoints() -> threading.Thread | None:
     """Hourly signed audit chain-head checkpoints (#2524 item 2); off unless a backend is configured."""
     if settings.guard_audit_checkpoint_backend == "off":
+        log.warning("guard.audit_checkpoint.disabled",
+                    hint="no signed checkpoints are written; set GUARD_AUDIT_CHECKPOINT_BACKEND to kms or local")
         return None
     from app.modules.guard.audit_signing import audit_checkpoint_loop
     thread = threading.Thread(target=audit_checkpoint_loop, daemon=True, name="audit-checkpoints")

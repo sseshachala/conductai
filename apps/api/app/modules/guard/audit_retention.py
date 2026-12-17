@@ -16,6 +16,7 @@ from app.modules.guard.audit_archive import (
     persist_archive, read_verified_archive, verify_manifest,
 )
 from app.modules.guard.audit_chain import ChainBroken, ChainWalker
+from app.modules.guard.audit_chain import HASHED_FIELDS
 from app.modules.guard.audit_chain_report import ChainCollector
 from app.modules.guard.audit_signing import verify_latest_checkpoint
 from app.modules.guard.models import (
@@ -223,6 +224,7 @@ def run_audit_retention_once(*, session_factory=SessionLocal, settings_obj=setti
 
 
 KNOWN_RACE_DETAIL_LIMIT = 50
+WALK_BATCH = 2000
 
 
 def _complete_from(db, workspace_id):
@@ -274,6 +276,9 @@ def _report_fields(collector: ChainCollector) -> dict:
 
 def _checkpoint_start(db, workspace_id, checkpoint) -> tuple[str | None, object | None, str]:
     """(head_entry_hash, head row, reason) to start from; head is None when it cannot be used."""
+    if checkpoint["status"] == "none":
+        return None, None, ("no signed checkpoint exists: the worker writes them only when "
+                            "GUARD_AUDIT_CHECKPOINT_BACKEND is kms or local (docs/reference/audit-checkpoints.md)")
     if checkpoint["status"] != "valid":
         return None, None, f"latest checkpoint is {checkpoint['status']}"
     from app.modules.guard.audit_signing import latest_checkpoint
@@ -314,7 +319,8 @@ def verify_audit_history(db, workspace_id, *, settings_obj=settings, from_checkp
         _, collector.previous, _ = checkpoint_anchor(db, workspace_id, settings_obj, summary=summary)
         count, first_ts, last_ts = summary["total"], summary["first_ts"], summary["last_ts"]
         checkpoint = verify_latest_checkpoint(db, workspace_id)
-        query = db.query(GuardAuditEvent).filter(
+        columns = [GuardAuditEvent.__table__.c[name] for name in (*HASHED_FIELDS, "entry_hash")]
+        query = sa.select(*columns).where(
             GuardAuditEvent.workspace_id == workspace_id, GuardAuditEvent.archive_segment_id.is_(None))
         if from_checkpoint:
             head_hash, head, reason = _checkpoint_start(db, workspace_id, checkpoint)
@@ -326,14 +332,17 @@ def verify_audit_history(db, workspace_id, *, settings_obj=settings, from_checkp
                 collector.previous = head_hash
                 count, first_ts = 0, None  # rows up to the head are covered by the signature, not re-walked
                 query = query.filter(sa.tuple_(GuardAuditEvent.ts, GuardAuditEvent.id) > (head.ts, head.id))
-        for row in query.order_by(GuardAuditEvent.ts, GuardAuditEvent.id).yield_per(100):
+        # Only the hashed columns, as plain tuples: no ORM entities for a 100k-row walk.
+        stream = db.execute(query.order_by(GuardAuditEvent.ts, GuardAuditEvent.id),
+                            execution_options={"yield_per": WALK_BATCH})
+        for values in stream:
+            row = values._asdict()
             count += 1
-            first_ts = first_ts or row.ts.isoformat()
-            last_ts = row.ts.isoformat()
-            before = collector.break_total
-            collector.feed(_snapshot(row))
-            if broken_at is None and collector.break_total > before:
-                broken_at = last_ts
+            first_ts = first_ts or row["ts"].isoformat()
+            last_ts = row["ts"].isoformat()
+            collector.feed(row)
+        collector.finish()
+        broken_at = collector.first_break_ts
         if checkpoint["status"] not in ("none", "valid"):
             return {"valid": False, "total": count, "verified_from": first_ts,
                     "broken_at": broken_at or "checkpoint_" + checkpoint["status"], "last_event": last_ts,

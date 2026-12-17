@@ -106,7 +106,33 @@ def test_from_checkpoint_without_checkpoint_falls_back_to_full_walk(chain_db):  
     with factory() as db:
         result = verify_audit_history(db, ws, from_checkpoint=True)
     assert result["valid"] is True and result["total"] == 2
-    assert result["checkpoint_anchor"]["used"] is False and result["checkpoint_anchor"]["reason"]
+    assert result["checkpoint_anchor"]["used"] is False
+    assert "GUARD_AUDIT_CHECKPOINT_BACKEND" in result["checkpoint_anchor"]["reason"]
+
+
+def test_same_ts_rows_in_hash_link_order_are_explained_not_unexplained(chain_db):  # noqa: F811
+    from datetime import datetime, timezone
+
+    from app.modules.guard.audit_chain import compute_v3
+    from app.modules.guard.models import GuardAuditEvent
+
+    factory, ws = chain_db
+    _append(factory, ws, 2)
+    first_id, second_id = sorted([uuid.uuid4(), uuid.uuid4()], reverse=True)  # link order opposes id order
+    ts = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    with factory() as db:
+        previous = db.execute(text("SELECT entry_hash FROM guard_audit_events ORDER BY ts DESC, id DESC LIMIT 1")).scalar()
+        for row_id in (first_id, second_id):
+            values = {"id": row_id, "workspace_id": ws, "ts": ts, "ai_tool": "claude_code", "source": "hook",
+                      "tool_call": "__guard_load_incident", "decision": "allowed", "hash_version": 3,
+                      "previous_hash": previous}
+            values["entry_hash"] = previous = compute_v3(values)
+            db.execute(GuardAuditEvent.__table__.insert().values(**values))
+        db.commit()
+        result = verify_audit_history(db, ws)
+    assert result["unexplained_breaks"] == 0 and result["explained_breaks"] == 1
+    assert [b["kind"] for b in result["breaks"]] == ["position_order_mismatch"]
+    assert [s["rows"] for s in result["segments"]] == [4] and result["valid"] is False
 
 
 def test_endpoints_return_breaks_with_permission_and_tenant_isolation(api, db_factory):  # noqa: F811

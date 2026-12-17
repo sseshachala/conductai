@@ -156,16 +156,10 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
                 "linkage_only": linkage_only, "known_append_races": races, "broken": _brief(report.first),
                 **report.fields(), **extra}
 
-    for line_no, raw in enumerate(lines, 1):
-        if not raw.strip():
-            continue
+    for line_no, rec, parse_error, displaced_from in _rep.link_ordered(lines):
         rows += 1
-        try:
-            rec = json.loads(raw)
-            if not isinstance(rec, dict):
-                raise ValueError("not an object")
-        except ValueError as exc:
-            report.add_break(line_no, None, _rep.UNVERIFIABLE, f"invalid JSON: {exc}")
+        if parse_error is not None:
+            report.add_break(line_no, None, _rep.UNVERIFIABLE, f"invalid JSON: {parse_error}")
             report.close()
             continue
         if rec.get("kind") == _checkpoint.TRAILER_KIND and isinstance(rec.get("checkpoint"), dict):
@@ -220,10 +214,11 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
             entry = report.add_break(line_no, rec, _rep.HASH_MISMATCH,
                                      "entry_hash does not match recomputed hash", position=position_now,
                                      expected=expected, actual=rec["entry_hash"])
-            fields = _rep.explain_mismatch(rec, prev, version, compute_entry_hash_v2, report.budget)
+            fields = _rep.explain_mismatch(rec, prev, version, compute_entry_hash_v2, report.budget, report.patterns)
             if fields:
                 report.explain(entry, fields)
         link_ok = True
+        prior = previous
         if previous is None:
             anchor = prev
         elif not allow_gaps and prev != previous:
@@ -239,6 +234,10 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
                     pending_gaps[prev] = entry if report.breaks and report.breaks[-1] is entry else None
         if rec["entry_hash"] in pending_gaps:  # a displaced row reappears later: gap -> reorder
             report.reclassify_gap(pending_gaps.pop(rec["entry_hash"]))
+        if displaced_from is not None and prev == prior:
+            order = report.add_break(line_no, rec, _rep.POSITION_ORDER,
+                                     "file order differs from the verified hash-link order", position=displaced_from)
+            report.explain(order, [], classification=_rep.LINK_CONSISTENT_ORDER)
         if hash_ok:
             report.verified(line_no, rec.get("id"), ts, new=not link_ok or previous is None)
         else:

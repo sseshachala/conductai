@@ -308,6 +308,14 @@ services:
         value: "3600"
       - key: GUARD_AUDIT_RETENTION_BATCH_SIZE
         value: "100"
+      # Signed audit chain-head checkpoints run on this worker only when a backend is chosen
+      # (docs/reference/audit-checkpoints.md); unset means "off" and no checkpoint is written.
+      # sync: false keeps the value the operator sets in the dashboard.
+      # kms: also set GUARD_AUDIT_CHECKPOINT_KMS_KEY_ID (+ _KMS_REGION) and grant the worker role
+      # kms:Sign and kms:GetPublicKey. local: set GUARD_AUDIT_CHECKPOINT_ED25519_PRIVATE_KEY as a
+      # secret (never in this file).
+      - key: GUARD_AUDIT_CHECKPOINT_BACKEND
+        sync: false
       - key: API_BASE_URL
         fromService:
           type: web

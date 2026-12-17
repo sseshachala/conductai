@@ -18,7 +18,7 @@ def _chain(count, sealed_blank=None):
     rows, previous = [], ""
     for i in range(count):
         rec = {name: None for name in HASHED_FIELDS_V3}
-        rec.update(id=str(uuid.UUID(int=i + 1)), ts=f"2026-12-01T00:00:{i:02d}.000000Z", decision="allowed",
+        rec.update(id=str(uuid.UUID(int=i + 1)), ts=f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}.000000Z", decision="allowed",
                    tool_call=f"t{i}", hash_version=3, previous_hash=previous, duration_ms=10 + i,
                    tokens_before=100, result_summary=f"r{i}", session_id=str(uuid.UUID(int=500 + i)))
         sealed = {**rec, **{name: None for name in (sealed_blank or {}).get(i, ())}}
@@ -73,9 +73,15 @@ def test_gap_link_mismatch_reorder_and_unverifiable_kinds():
     rows = _chain(5)
     gap = verify_lines(_lines(rows[:2] + rows[3:]))
     assert [b["kind"] for b in gap["breaks"]] == ["gap"] and [s["rows"] for s in gap["segments"]] == [2, 2]
-    swapped = _chain(5)
-    swapped[1], swapped[2] = swapped[2], swapped[1]
-    assert set(verify_lines(_lines(swapped))["break_kinds"]) == {"reorder"}
+    far = _chain(90)
+    far.append(far.pop(1))  # displaced beyond the reorder window
+    assert set(verify_lines(_lines(far))["break_kinds"]) <= {"reorder", "gap"}
+    assert verify_lines(_lines(far))["unexplained_breaks"] >= 1
+    dup = _chain(4)
+    clone = {**dup[1], "id": str(uuid.UUID(int=900))}
+    clone["entry_hash"] = compute_entry_hash_v2(clone, clone["previous_hash"], 3)
+    dup.append(clone)
+    assert [b["kind"] for b in verify_lines(_lines(dup))["breaks"]] == ["reorder"]
     cleared = _chain(3)
     cleared[1] = {**cleared[1], "previous_hash": ""}
     cleared[1]["entry_hash"] = compute_entry_hash_v2(cleared[1], "", 3)
@@ -121,3 +127,29 @@ def test_clean_export_still_ok(tmp_path, capsys):
     res = verify_lines(_lines(_chain(3)))
     assert res["ok"] and res["breaks_total"] == 0 and res["verified_continuously_since"]
     assert capsys.readouterr().out.startswith("OK: 3 rows, 3 chained")
+
+
+def test_tie_with_swapped_file_order_and_consistent_links_is_explained():
+    rows = _chain(6)
+    rows[2], rows[3] = rows[3], rows[2]
+    res = verify_lines(_lines(rows))
+    assert [b["kind"] for b in res["breaks"]] == ["position_order_mismatch"]
+    assert res["breaks"][0]["classification"] == "link_consistent_order"
+    assert (res["explained_breaks"], res["unexplained_breaks"]) == (1, 0)
+    assert [s["rows"] for s in res["segments"]] == [6]
+
+
+def test_link_inconsistent_swap_is_unexplained():
+    rows = _chain(6)
+    rows[2] = {**rows[2], "previous_hash": "f" * 64}
+    rows[2]["entry_hash"] = compute_entry_hash_v2(rows[2], "f" * 64, 3)
+    rows[1], rows[2] = rows[2], rows[1]
+    assert verify_lines(_lines(rows))["unexplained_breaks"] >= 1
+
+
+def test_known_mutation_patterns_are_reused_beyond_the_exhaustive_budget(monkeypatch):
+    monkeypatch.setattr(audit_report, "CLASSIFY_HASH_BUDGET", 600)
+    blank = ("session_id", "duration_ms", "tokens_before", "result_summary")
+    rows = _chain(30, {i: blank for i in range(30)})
+    res = verify_lines(_lines(rows))
+    assert res["explained_breaks"] == 30 and res["unexplained_breaks"] == 0

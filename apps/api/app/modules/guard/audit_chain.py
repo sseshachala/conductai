@@ -71,32 +71,39 @@ def format_ts(value: datetime | str) -> str:
 
 
 def _uuid(value: Any) -> str:
+    if isinstance(value, UUID):
+        return str(value)
     try:
         return str(UUID(str(value)))
     except ValueError:
         return str(value)  # agent_identity_id is free-form text on some rows
 
 
+def _json(value: Any) -> Any:
+    return json.loads(json.dumps(value))  # strict: unserialisable values must fail loudly
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else str(value)
+
+
+# Per-column normaliser, resolved once: the verify walk normalises ~35 fields per row.
+_NORMALISERS = {
+    **{name: format_ts for name in TS_FIELDS}, **{name: _uuid for name in UUID_FIELDS},
+    **{name: int for name in INT_FIELDS}, **{name: float for name in FLOAT_FIELDS},
+    **{name: _json for name in JSON_FIELDS}, **{name: _text for name in TEXT_FIELDS},
+}
+
+
 def _normalise(name: str, value: Any) -> Any:
-    if value is None:
-        return None
-    if name in TS_FIELDS:
-        return format_ts(value)
-    if name in UUID_FIELDS:
-        return _uuid(value)
-    if name in INT_FIELDS:
-        return int(value)
-    if name in FLOAT_FIELDS:
-        return float(value)
-    if name in JSON_FIELDS:
-        return json.loads(json.dumps(value))  # strict: unserialisable values must fail loudly
-    return str(value) if not isinstance(value, str) else value
+    return None if value is None else _NORMALISERS[name](value)
 
 
 def canonical_record(values: Mapping[str, Any], version: int = 2) -> dict:
     """The exact mapping that is hashed. Absent keys count as NULL."""
     fields = HASHED_FIELDS_V3 if version >= 3 else HASHED_FIELDS
-    record = {name: _normalise(name, values.get(name)) for name in fields}
+    get = values.get
+    record = {name: (None if (value := get(name)) is None else _NORMALISERS[name](value)) for name in fields}
     record["previous_hash"] = record["previous_hash"] or ""
     return record
 
