@@ -187,8 +187,41 @@ async def open_audit_and_reserve(st: GatewayCall) -> JSONResponse | None:
                     row_id=_durable_row_id,
                     outcome=_reserve_result.outcome.value,
                 )
+        else:
+            # #2829: durable acceptance off (canary) means no row to finalize.
+            # Write exactly one blocked event so the refusal reaches the feed.
+            await _record_refusal_without_row(
+                st, rule_id=_refusal_rule, summary=_reserve_result.error,
+                request_id=_audit_request_id,
+            )
         await _close_durable(_durable)
         return _budget_block_response(_reserve_result)
     if _reserve_result is not None:
         st.reservations = _reserve_result.reservations or []
     return None
+
+
+async def _record_refusal_without_row(
+    st: GatewayCall, *, rule_id: str, summary: str | None, request_id: str | None,
+) -> None:
+    """Best-effort blocked audit event for a refusal with no durable row (#2829)."""
+    from app.guard.audit import record
+
+    def _write() -> None:
+        record(
+            st.workspace_id, st.clerk_user_id, st.ai_tool, st.provider, st.model,
+            "blocked", rule_id, int((time.monotonic() - st.started) * 1000),
+            body=st.body, response_bytes=None,
+            prompt_summary=st.prompt_summary, user_email=st.user_email,
+            conductai_run_id=st.run_id, conductai_workflow=st.workflow,
+            conductai_workflow_id=st.workflow_id, hook_session_id=st.hook_session_id,
+            routing_meta=st.routing_meta, execution_status="error",
+            result_summary=summary,
+            agent_identity_id=str(st.agent_identity_id) if st.agent_identity_id else None,
+            route=st.request.url.path, request_id=request_id,
+        )
+
+    try:
+        await run_in_threadpool(_write)
+    except Exception:  # noqa: BLE001 - audit must not change the refusal response
+        log.exception("guard.gateway.refusal_record_failed", rule_id=rule_id)
