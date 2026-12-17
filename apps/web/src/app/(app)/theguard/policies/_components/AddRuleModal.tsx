@@ -126,6 +126,25 @@ export interface AddRuleFormData {
   message: string
   // Legacy value ``proxy`` stays accepted on read; new writes use ``gateway``.
   persona: "agent" | "proxy" | "gateway"
+  // Explicit enforcement gates. Empty: derived from persona (agent → action,
+  // gateway → prompt). ["response"] checks what the model sends back.
+  gates: RuleGate[]
+}
+
+export type RuleGate = "action" | "prompt" | "response"
+
+/** The "Enforces on" choices. Each sets the persona and gates the API stores. */
+export const ENFORCEMENT_TARGETS = [
+  { id: "agent", label: "Agent", hint: "bash, file writes, web requests", persona: "agent", gates: [] },
+  { id: "prompt", label: "Gateway", hint: "what gets sent to the model", persona: "proxy", gates: [] },
+  { id: "response", label: "Response gate", hint: "what the model sends back", persona: "gateway", gates: ["response"] },
+] as const satisfies readonly { id: string; label: string; hint: string; persona: AddRuleFormData["persona"]; gates: readonly RuleGate[] }[]
+
+export type EnforcementTargetId = (typeof ENFORCEMENT_TARGETS)[number]["id"]
+
+export function enforcementTarget(form: Pick<AddRuleFormData, "persona" | "gates">): EnforcementTargetId {
+  if (form.gates.includes("response")) return "response"
+  return form.persona === "agent" ? "agent" : "prompt"
 }
 
 export const EMPTY_FORM: AddRuleFormData = {
@@ -140,6 +159,7 @@ export const EMPTY_FORM: AddRuleFormData = {
   guidance: "",
   message: "",
   persona: "agent",
+  gates: [],
 }
 
 
@@ -283,26 +303,27 @@ export function AddRuleModal({
       <div>
         <label style={labelStyle}>Enforces on</label>
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-          {([
-            { value: "agent", label: "Agent", hint: "bash, file writes, web requests" },
-            { value: "proxy", label: "Gateway", hint: "what gets sent to the model" },
-          ] as const).map(p => (
+          {ENFORCEMENT_TARGETS.map(p => {
+            const selected = enforcementTarget(form) === p.id
+            return (
             <button
-              key={p.value}
+              key={p.id}
               type="button"
-              onClick={() => set("persona", p.value)}
+              aria-pressed={selected}
+              onClick={() => setForm(f => ({ ...f, persona: p.persona, gates: [...p.gates] }))}
               style={{
                 flex: 1, padding: "8px 0", borderRadius: 8, fontSize: 12.5, fontWeight: 500,
-                border: `1px solid ${form.persona === p.value ? "var(--accent)" : "var(--border)"}`,
-                background: form.persona === p.value ? "var(--accent-bg, #eff6ff)" : "var(--surface)",
-                color: form.persona === p.value ? "var(--accent)" : "var(--text-3)",
+                border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}`,
+                background: selected ? "var(--accent-bg, #eff6ff)" : "var(--surface)",
+                color: selected ? "var(--accent)" : "var(--text-3)",
                 cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
               }}
             >
               <span>{p.label}</span>
               <span style={{ fontSize: 10.5, fontWeight: 400, opacity: 0.7 }}>{p.hint}</span>
             </button>
-          ))}
+            )
+          })}
         </div>
       </div>
 

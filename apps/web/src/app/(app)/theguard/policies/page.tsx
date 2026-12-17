@@ -231,6 +231,7 @@ function PoliciesContent() {
         builtin: false,
         persona: formData.persona,
       }
+      if (formData.gates.length) rule.gates = formData.gates
       if (formData.match_ai_tool.trim()) rule.match_ai_tool = formData.match_ai_tool.trim()
       if (formData.match_path_pattern.trim()) rule.match_path_pattern = formData.match_path_pattern.trim()
 
