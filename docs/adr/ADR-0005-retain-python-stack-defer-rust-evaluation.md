@@ -1,8 +1,8 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-17
 decision-makers:
-  - Conduct engineering
+  - Sudhi Seshachala (owner)
 ---
 
 # ADR-0005: Retain FastAPI/Python, PostgreSQL, Redis and Next.js; defer Rust evaluation
