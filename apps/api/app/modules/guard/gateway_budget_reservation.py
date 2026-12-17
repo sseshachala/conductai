@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 import structlog
 from enum import Enum as _EnumRS
@@ -183,7 +184,7 @@ def reserve_budgets_for_request(
                 refused = run_decision == "exceeded"
                 return ReserveBudgetsResult(
                     outcome=ReserveOutcome.EXCEEDED if refused else ReserveOutcome.REDIS_DOWN,
-                    refusing_budget=run_refusing,
+                    refusing_budget=_budget_snapshot(run_refusing),
                     refusing_scope="run",
                     error="per-run budget cap exceeded" if refused else "budget ledger unavailable",
                 )
@@ -200,7 +201,7 @@ def reserve_budgets_for_request(
     if decision == BudgetDecision.EXCEEDED:
         return ReserveBudgetsResult(
             outcome=ReserveOutcome.EXCEEDED,
-            refusing_budget=refusing,
+            refusing_budget=_budget_snapshot(refusing),
             error="budget cap exceeded",
         )
     if decision == BudgetDecision.NOT_READY:
@@ -401,6 +402,21 @@ def estimate_budget_cents(
     import math as _math
 
     return _math.ceil(estimate_budget_micros(body, provider, model, ai_tool) / 10_000)
+
+
+_REFUSING_BUDGET_FIELDS = ("id", "ai_tool", "hard_limit_usd", "per_run_limit_usd")
+
+
+def _budget_snapshot(budget):
+    """Copy the refusing budget's fields while its session is still open.
+
+    The ledger commits during reserve and release, which expires ORM
+    attributes; the caller closes the session before building the 402, so
+    reading the live row there raised DetachedInstanceError (a 500).
+    """
+    if budget is None:
+        return None
+    return SimpleNamespace(**{f: getattr(budget, f, None) for f in _REFUSING_BUDGET_FIELDS})
 
 
 def budget_block_response(result):

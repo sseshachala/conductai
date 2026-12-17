@@ -153,7 +153,10 @@ def test_reserve_exceeded_is_fail_closed_with_refusing_budget_surfaced():
             request_id=str(uuid.uuid4()),
         )
     assert result.outcome is ReserveOutcome.EXCEEDED
-    assert result.refusing_budget is refusing
+    # A detached-safe copy, not the live row (#2689: the row expires on commit).
+    assert result.refusing_budget is not refusing
+    assert result.refusing_budget.ai_tool == refusing.ai_tool
+    assert result.refusing_budget.hard_limit_usd == refusing.hard_limit_usd
     assert result.error == "budget cap exceeded"
 
 
