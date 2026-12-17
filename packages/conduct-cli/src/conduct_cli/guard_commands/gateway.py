@@ -34,6 +34,11 @@ def _configure_codex_proxy(proxy_url: str) -> bool:
         document["model_provider"] = "conduct"
         providers["conduct"] = {"name": "Conduct Gateway", "base_url": base,
             "env_key": "CONDUCT_GATEWAY_TOKEN", "wire_api": "responses", "requires_openai_auth": False}
+        from .gateway_headers import codex_http_headers
+        headers = codex_http_headers()
+        if headers:
+            # Device/host/OS origin of each model request (event origin contract).
+            providers["conduct"]["http_headers"] = headers
     return True
 
 
@@ -260,6 +265,7 @@ def _write_proxy_env_windows(agent_token: str, proxy_url: str, *, copilot=True) 
 
     ps1_file = CONDUCT_DIR / "env.ps1"
     from .copilot import env_lines
+    from .gateway_headers import claude_env_lines
     _write_private_env(ps1_file, "\n".join([
         SHELL_RC_MARKER,
         "# Edit ~/.conduct/env-override.ps1 to add your own vars — sourced after this file.",
@@ -267,6 +273,7 @@ def _write_proxy_env_windows(agent_token: str, proxy_url: str, *, copilot=True) 
         f'$env:ANTHROPIC_BASE_URL = "{proxy}/anthropic"',
         f'$env:ANTHROPIC_API_KEY  = "{token}"',
         '$env:CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1"',
+        *claude_env_lines(windows=True),
         "",
         f'$env:OPENAI_BASE_URL = "{proxy}/openai/v1"',
         f'$env:OPENAI_API_KEY  = "{token}"',
@@ -358,6 +365,8 @@ def _write_private_env(path: Path, content: str) -> None:
         variables = set()
         if disabled("claude-code"):
             variables.update(("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"))
+            from .gateway_headers import disable_claude_block
+            content = disable_claude_block(content, windows=path.suffix == ".ps1")
         if disabled("codex"):
             variables.update(("OPENAI_BASE_URL", "OPENAI_API_KEY", "CONDUCT_GATEWAY_TOKEN"))
         if disabled("copilot-cli"):
@@ -405,6 +414,7 @@ def _write_proxy_env(agent_token: str, proxy_url: str, *, copilot=True) -> tuple
     proxy = proxy_url.rstrip("/")
 
     from .copilot import env_lines
+    from .gateway_headers import claude_env_lines
     _write_private_env(PROXY_ENV_FILE, "\n".join([
         SHELL_RC_MARKER,
         "# Edit ~/.conduct/env-override to add your own vars — sourced after this file.",
@@ -412,6 +422,7 @@ def _write_proxy_env(agent_token: str, proxy_url: str, *, copilot=True) -> tuple
         f'export ANTHROPIC_BASE_URL="{proxy}/anthropic"',
         f'export ANTHROPIC_API_KEY="{token}"',
         'export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY="1"',
+        *claude_env_lines(),
         "",
         f'export OPENAI_BASE_URL="{proxy}/openai/v1"',
         f'export OPENAI_API_KEY="{token}"',

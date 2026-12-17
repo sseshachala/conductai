@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 - `conduct audit verify` (#2839) follows the hash links when file order disagrees with them (for example two rows with the same `ts`): such rows are verified in link order and reported as an explained `position_order_mismatch`. A reorder whose links do not close stays unexplained. Field sets that already explained a row are tried first on later rows, so long exports with many known defects are classified in full.
 
 ### Added
+- Event origin: hook events (`/guard/events`, `/guard/events/usage`) now carry `hostname`, `os_info` (for example `macOS 15.5 arm64`), `device_id` (the scan sync device id) and `client_version`, sanitized and length-capped. `conduct guard sync` and `tool setup` add `x-conductai-device-id`, `x-conductai-hostname` and `x-conductai-os` to gateway requests: for Claude Code merged into `ANTHROPIC_CUSTOM_HEADERS` (your own header lines are kept; removed on `tool remove`), for Codex as provider `http_headers`. Copilot CLI has no header option.
 - `conduct audit verify --allow-known-defects` exits 0 when every break is a known post-seal mutation, and says so. Any unexplained break still exits 1.
 
 ## [0.22.0] - 2026-12-16
