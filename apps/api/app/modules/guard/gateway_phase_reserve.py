@@ -111,6 +111,7 @@ async def open_audit_and_reserve(st: GatewayCall) -> JSONResponse | None:
                     else None
                 ),
                 request_id=_audit_request_id,
+                run_id=st.run_id,
             )
         finally:
             try:
@@ -159,6 +160,8 @@ async def open_audit_and_reserve(st: GatewayCall) -> JSONResponse | None:
             _ReserveOutcome.REDIS_DOWN: "guard.budget_ledger_unavailable",
             _ReserveOutcome.DB_ERROR:   "guard.budget_ledger_error",
         }[_reserve_result.outcome]
+        if getattr(_reserve_result, "refusing_scope", None) == "run":
+            _refusal_rule = "guard.budget_run_cap_exceeded"
         if _durable_row_id:
             try:
                 await _finalize_durable_row(

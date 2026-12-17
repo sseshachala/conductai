@@ -58,6 +58,7 @@ class ReserveBudgetsResult:
     reservations: list = None  # list[Reservation] when ACCEPTED_*, else None
     refusing_budget: object = None  # the GuardSpendBudget that refused
     error: str = None  # human-readable for the block reason chip
+    refusing_scope: str = None  # "run" when a per-run cap refused, else None
 
 
 def reserve_budgets_for_request(
@@ -71,8 +72,13 @@ def reserve_budgets_for_request(
     estimated_cents: int,
     request_id: str,
     estimated_micros: int | None = None,
+    run_id: str | None = None,
 ) -> ReserveBudgetsResult:
     """Reserve all applicable hard-cap budgets for a request.
+
+    When ``run_id`` is given, budgets carrying ``per_run_limit_usd`` also
+    reserve against that run's cap (see ``run_budget``), all or nothing with
+    the monthly reservations.
 
     Flow:
       1. lookup_applicable_budgets(scope) -> list of budget rows.
@@ -157,14 +163,39 @@ def reserve_budgets_for_request(
         )
 
     if decision == BudgetDecision.ACCEPTED:
-        if not reservations:
+        held = list(reservations or [])
+        if run_id and any(getattr(b, "per_run_limit_usd", None) for b in applicable):
+            from app.modules.guard import run_budget
+            est_micros = (
+                estimated_micros if estimated_micros is not None
+                else int(estimated_cents or 0) * 10_000
+            )
+            try:
+                run_decision, run_holds, run_refusing = run_budget.reserve_run_caps(
+                    ledger._client(), workspace_id=workspace_id, run_id=run_id,
+                    budgets=applicable, estimated_micros=est_micros,
+                )
+            except Exception as e:  # noqa: BLE001 - fail closed
+                log.warning("guard.gateway.run_cap_raised", err=str(e))
+                run_decision, run_holds, run_refusing = "redis_down", [], None
+            if run_decision != "accepted":
+                ledger.release_all(db=db, reservations=held)
+                refused = run_decision == "exceeded"
+                return ReserveBudgetsResult(
+                    outcome=ReserveOutcome.EXCEEDED if refused else ReserveOutcome.REDIS_DOWN,
+                    refusing_budget=run_refusing,
+                    refusing_scope="run",
+                    error="per-run budget cap exceeded" if refused else "budget ledger unavailable",
+                )
+            held.extend(run_holds)
+        if not held:
             return ReserveBudgetsResult(
                 outcome=ReserveOutcome.ACCEPTED_NO_HARD_CAP,
                 reservations=[],
             )
         return ReserveBudgetsResult(
             outcome=ReserveOutcome.ACCEPTED_WITH_RESERVATIONS,
-            reservations=reservations,
+            reservations=held,
         )
     if decision == BudgetDecision.EXCEEDED:
         return ReserveBudgetsResult(
@@ -243,29 +274,29 @@ def settle_reservations(
         return SettleResult(action=SettleAction.NOOP, reservations_processed=0)
 
     from app.core.budget_ledger import get_budget_ledger
+    from app.modules.guard import run_budget
     ledger = get_budget_ledger()
+    run_holds = [r for r in reservations if isinstance(r, run_budget.RunCapHold)]
+    reservations = [r for r in reservations if not isinstance(r, run_budget.RunCapHold)]
+    total = len(reservations) + len(run_holds)
 
     if not dispatched:
         # Definitely no wire bytes — safe to refund every reservation.
         ledger.release_all(db=db, reservations=reservations)
-        return SettleResult(
-            action=SettleAction.RELEASED,
-            reservations_processed=len(reservations),
-        )
+        run_budget.release_run_holds(ledger._client(), run_holds)
+        return SettleResult(action=SettleAction.RELEASED, reservations_processed=total)
 
     if actual_cents is None:
         # Bytes flew but we don't have a confirmed outcome. DO NOT release —
         # the provider may have processed the request. Leave the reservations
         # open; the reconciler catches them via lease expiry and finalizes
         # via the durable audit row's outcome (finalized / orphaned / expired).
+        # Run holds keep counting their estimate until their TTL.
         log.warning(
             "guard.gateway.settle_pending_reconciler",
-            reservation_ids=[r.reservation_id for r in reservations],
+            reservation_ids=[r.reservation_id for r in [*reservations, *run_holds]],
         )
-        return SettleResult(
-            action=SettleAction.PENDING_RECONCILER,
-            reservations_processed=len(reservations),
-        )
+        return SettleResult(action=SettleAction.PENDING_RECONCILER, reservations_processed=total)
 
     # Success path — commit the actual cost to every budget the request
     # drew from. Each budget receives the FULL actual_cents (see docstring
@@ -273,13 +304,14 @@ def settle_reservations(
     ledger.commit_all(
         db=db,
         reservations=reservations,
-        actual_cents=int(actual_cents) if actual_cents is not None else 0,
+        actual_cents=int(actual_cents),
         actual_micros=int(actual_micros) if actual_micros is not None else None,
     )
-    return SettleResult(
-        action=SettleAction.COMMITTED,
-        reservations_processed=len(reservations),
+    run_budget.commit_run_holds(
+        ledger._client(), run_holds,
+        int(actual_micros) if actual_micros is not None else int(actual_cents) * 10_000,
     )
+    return SettleResult(action=SettleAction.COMMITTED, reservations_processed=total)
 
 
 # ─── PR-A2b: request-cost estimation + block response ──────────────
@@ -397,6 +429,10 @@ def budget_block_response(result):
             "ai_tool": getattr(result.refusing_budget, "ai_tool", None),
             "hard_limit_usd": getattr(result.refusing_budget, "hard_limit_usd", None),
         }
+        if getattr(result, "refusing_scope", None) == "run":
+            refusing["scope"] = "run"
+            refusing["per_run_limit_usd"] = getattr(
+                result.refusing_budget, "per_run_limit_usd", None)
     return JSONResponse(
         status_code=status,
         content={
