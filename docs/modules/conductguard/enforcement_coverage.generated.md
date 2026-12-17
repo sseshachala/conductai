@@ -12,8 +12,8 @@ Generated from `apps/api/app/modules/guard/surface_capabilities.py`. One row per
 | Surface | Enforcement point | Gates | Pre-call | Response | Streaming | Approval | Observation | Engine error | Guard unreachable | Advisory mode | Live acceptance |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Claude Code hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | verified |
-| Codex hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | pending |
-| Copilot CLI hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `follows_fail_mode` | `honored` | pending |
+| Codex hook | hook | action | `conditional` | `next_call` | `not_supported` | `waits` | `observed` | `follows_fail_mode` | `follows_fail_mode` | `honored` | partial |
+| Copilot CLI hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `follows_fail_mode` | `honored` | verified |
 | Cursor hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
 | Windsurf hook | hook | action | `conditional` | `not_supported` | `not_supported` | `deny_until_approved` | `observed` | `fail_closed` | `fail_closed` | `honored` | pending |
 | Conduct Gateway (Anthropic Messages, OpenAI Chat, Responses) | proxy | prompt, response | `enforced` | `enforced` | `enforced` | `deny_until_approved` | `observed` | `follows_deny_on_error` | `n/a` | `honored` | partial |
@@ -54,6 +54,8 @@ Entry point: Codex PreToolUse/PostToolUse hooks (same script as Claude Code)
 - **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
 - **Advisory mode** (`honored`): Same as Claude Code.
 
+Live acceptance (`partial`): Hook level only, 2026-12-17: `conduct guard tool verify` (conduct-cli 0.21.3, macOS, codex-cli 0.176.0) ran the installed Codex PreToolUse hook, which allowed a harmless read and blocked the canary (conduct-verify-canary) for installation 3e83f2f12daa under policy hash v6-6bf0d346e4475f91. A full `codex exec` session is not accepted yet: that install routes models through the gateway's OpenAI route, whose upstream key returns 429.
+
 Known gaps:
 
 - A failed background policy sync keeps the stale cached policy without warning (pretooluse._maybe_sync_policy).
@@ -71,6 +73,8 @@ Entry point: preToolUse/postToolUse hooks (hooks/copilot.py)
 - **Engine error** (`fail_closed`): Subprocess timeout, OS error or a bad payload denies (hooks/copilot.py); policy problems follow fail_mode.
 - **Guard unreachable** (`follows_fail_mode`): No cached policy, or a policy that is unreadable or fails its signature check, blocks under fail_closed (pretooluse.main, check_policy).
 - **Advisory mode** (`honored`): Through the shared policy check.
+
+Live acceptance (`verified`): Copilot CLI with conduct-cli 0.21.3 hooks on macOS, 2026-12-17: in a real `copilot -p` agent session the model chose a shell `cat` of the verification canary path and the installed preToolUse hook denied it (conduct-verify-canary; production audit event blocked, ai_tool copilot-cli). `conduct guard tool verify` also recorded the allow/block pair for installation 01274f812658 (policy hash v6-6bf0d346e4475f91).
 
 ### Cursor hook
 

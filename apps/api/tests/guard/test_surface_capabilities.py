@@ -75,20 +75,26 @@ def _replace(surface_id: str, **changes):
 def test_live_acceptance_matches_recorded_real_install_evidence():
     # Flip a surface only with evidence from a real install (#2686 PR D).
     accepted = {s.id: s.acceptance for s in SC.SURFACES if s.acceptance != C.ACCEPTANCE_PENDING}
-    assert accepted == {"claude-code": C.ACCEPTANCE_VERIFIED, "gateway": C.ACCEPTANCE_PARTIAL}
+    assert accepted == {
+        "claude-code": C.ACCEPTANCE_VERIFIED,
+        "copilot-cli": C.ACCEPTANCE_VERIFIED,
+        "codex": C.ACCEPTANCE_PARTIAL,
+        "gateway": C.ACCEPTANCE_PARTIAL,
+    }
+    assert "Hook level only" in SC.surface("codex").acceptance_evidence
     assert "OpenAI Chat and Responses are not" in SC.surface("gateway").acceptance_evidence
 
 
 def test_validate_requires_evidence_for_accepted_surfaces():
     with pytest.raises(ValueError, match="needs acceptance_evidence"):
-        SC.validate(_replace("codex", acceptance=C.ACCEPTANCE_VERIFIED))
+        SC.validate(_replace("cursor", acceptance=C.ACCEPTANCE_VERIFIED))
     with pytest.raises(ValueError, match="needs acceptance_evidence"):
         SC.validate(_replace("claude-code", acceptance_evidence="  "))
 
 
 def test_validate_rejects_evidence_on_pending_surfaces():
     with pytest.raises(ValueError, match="must not carry"):
-        SC.validate(_replace("codex", acceptance_evidence="looked fine"))
+        SC.validate(_replace("cursor", acceptance_evidence="looked fine"))
 
 
 def test_validate_rejects_unknown_mode():

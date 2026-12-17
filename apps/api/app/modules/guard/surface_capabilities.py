@@ -112,6 +112,14 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
         known_gaps=_HOOK_GAPS + (
             "Which Codex tool kinds reach hooks is not verified on a live install.",
         ),
+        acceptance=C.ACCEPTANCE_PARTIAL,
+        acceptance_evidence=(
+            "Hook level only, 2026-12-17: `conduct guard tool verify` (conduct-cli 0.21.3, macOS, "
+            "codex-cli 0.176.0) ran the installed Codex PreToolUse hook, which allowed a harmless read "
+            "and blocked the canary (conduct-verify-canary) for installation 3e83f2f12daa under policy "
+            "hash v6-6bf0d346e4475f91. A full `codex exec` session is not accepted yet: that install "
+            "routes models through the gateway's OpenAI route, whose upstream key returns 429."
+        ),
     ),
     SurfaceDeclaration(
         id="copilot-cli", label="Copilot CLI hook", pep="hook", gates=frozenset({"action"}),
@@ -128,6 +136,14 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
                       "(hooks/copilot.py); policy problems follow fail_mode."),
             offline=_HOOK_FAIL_MODE,
             advisory_mode=(C.HONORED, "Through the shared policy check."),
+        ),
+        acceptance=C.ACCEPTANCE_VERIFIED,
+        acceptance_evidence=(
+            "Copilot CLI with conduct-cli 0.21.3 hooks on macOS, 2026-12-17: in a real `copilot -p` "
+            "agent session the model chose a shell `cat` of the verification canary path and the "
+            "installed preToolUse hook denied it (conduct-verify-canary; production audit event "
+            "blocked, ai_tool copilot-cli). `conduct guard tool verify` also recorded the "
+            "allow/block pair for installation 01274f812658 (policy hash v6-6bf0d346e4475f91)."
         ),
     ),
     SurfaceDeclaration(
