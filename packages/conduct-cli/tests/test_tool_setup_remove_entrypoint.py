@@ -16,11 +16,12 @@ CONFIG = {"api_url": "https://api.test.invalid", "mcp_url": "https://api.test.in
 def _run(home, *argv, path=None):
     env = {key: value for key, value in os.environ.items()
            if key not in {"CODEX_HOME", "COPILOT_HOME", "CLAUDE_CONFIG_DIR", "CONDUCT_API_URL"}}
-    env.update(HOME=str(home), USERPROFILE=str(home), PYTHONPATH=str(SRC), NO_COLOR="1")
+    env.update(HOME=str(home), USERPROFILE=str(home), PYTHONPATH=str(SRC), NO_COLOR="1",
+               PYTHONIOENCODING="utf-8")
     if path is not None:
         env["PATH"] = path
     return subprocess.run([sys.executable, "-m", "conduct_cli.main", *argv], env=env,
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
 
 
 @pytest.fixture
@@ -94,7 +95,8 @@ def test_mcp_install_help_names_no_retired_command(home):
 
 def test_mcp_install_and_setup_write_claude_code_to_the_same_file(home, tmp_path_factory):
     bin_dir = tmp_path_factory.mktemp("bin")
-    npx = bin_dir / "npx"  # only checked for presence; never executed
+    # Only checked for presence, never executed. Windows PATH lookup needs an extension.
+    npx = bin_dir / ("npx.cmd" if os.name == "nt" else "npx")
     npx.write_text("#!/bin/sh\nexit 1\n")
     npx.chmod(0o700)
     (home / ".claude").mkdir()
@@ -110,7 +112,7 @@ def test_mcp_install_and_setup_write_claude_code_to_the_same_file(home, tmp_path
 
 
 def test_changelog_names_only_real_guard_commands():
-    changelog = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text()
+    changelog = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "conduct guard setup" not in changelog
 
 
