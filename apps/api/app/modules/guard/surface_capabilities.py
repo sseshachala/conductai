@@ -35,6 +35,9 @@ class SurfaceDeclaration:
     capabilities: dict[str, Capability]
     known_gaps: tuple[str, ...] = ()
     acceptance: str = C.ACCEPTANCE_PENDING
+    # What a real install proved: client and conduct-cli versions, platform, date,
+    # what was exercised and where the evidence lives. Required unless pending.
+    acceptance_evidence: str = ""
     catalog_id: str | None = None  # id in config/tool_catalog.json, if any
 
 
@@ -81,6 +84,14 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             advisory_mode=(C.HONORED, "Matches are recorded as audited and allowed."),
         ),
         known_gaps=_HOOK_GAPS,
+        acceptance=C.ACCEPTANCE_VERIFIED,
+        acceptance_evidence=(
+            "Claude Code 2.1.351 with conduct-cli 0.21.x hooks on macOS, 2026-12-10 to 2026-12-17 "
+            "(production audit log): pre-call blocks on Bash, Write and Agent tool calls "
+            "(no-rm-rf, no-env-read, no_model_extract, no_privilege_escalat and others) each "
+            "returned a receipt, and approve-prod-deploy held a Bash call as pending until an "
+            "admin approved it in the console, after which the retried call ran."
+        ),
     ),
     SurfaceDeclaration(
         id="codex", label="Codex hook", pep="hook", gates=frozenset({"action"}),
@@ -184,6 +195,15 @@ SURFACES: tuple[SurfaceDeclaration, ...] = (
             "checks on routes without a v2 plan.",
             "A held reply is delivered all at once after the check, not token by token.",
         ),
+        acceptance=C.ACCEPTANCE_PARTIAL,
+        acceptance_evidence=(
+            "Anthropic Messages accepted 2026-12-16 with Claude Code 2.1.351 (`claude -p`, "
+            "streaming) through gateway.conductai.ai: the prompt gate blocked a credential "
+            "(proxy-no-credential-leak, 403 with receipt) and a temporary response-gate rule "
+            "withheld a streamed reply (451 with the rule message; an ordinary reply was "
+            "delivered). Evidence: #2686 live-check comment. OpenAI Chat and Responses are not "
+            "accepted yet: the upstream OpenAI key returns 429 (quota)."
+        ),
     ),
     SurfaceDeclaration(
         id="mcp", label="Conduct MCP guard_check", pep="mcp", gates=frozenset({"action"}),
@@ -285,6 +305,10 @@ def validate(declarations: tuple[SurfaceDeclaration, ...] = SURFACES) -> None:
                 raise ValueError(f"{decl.id}.{name}: evidence is required")
         if decl.acceptance not in C.ACCEPTANCE_STATES:
             raise ValueError(f"{decl.id}: acceptance {decl.acceptance!r}")
+        if decl.acceptance != C.ACCEPTANCE_PENDING and not decl.acceptance_evidence.strip():
+            raise ValueError(f"{decl.id}: acceptance {decl.acceptance!r} needs acceptance_evidence")
+        if decl.acceptance == C.ACCEPTANCE_PENDING and decl.acceptance_evidence.strip():
+            raise ValueError(f"{decl.id}: pending acceptance must not carry acceptance_evidence")
 
 
 validate()
