@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.models.workspace import Workspace
 
@@ -144,6 +144,7 @@ class BudgetCreate(BaseModel):
     monthly_limit_usd: float
     alert_threshold_pct: int = 80
     hard_limit_usd: float | None = None
+    per_run_limit_usd: float | None = Field(default=None, gt=0)  # cap per run id (#2689)
     default_per_developer_usd: float | None = None  # workspace-wide record only
 
 
@@ -158,6 +159,7 @@ class BudgetOut(BaseModel):
     monthly_limit_usd: float
     alert_threshold_pct: int
     hard_limit_usd: float | None
+    per_run_limit_usd: float | None = None
     default_per_developer_usd: float | None
     current_month_cost_usd: float
     created_at: str

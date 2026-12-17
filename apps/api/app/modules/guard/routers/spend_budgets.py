@@ -68,6 +68,7 @@ def upsert_budget(
         existing.monthly_limit_usd = body.monthly_limit_usd
         existing.alert_threshold_pct = body.alert_threshold_pct
         existing.hard_limit_usd = body.hard_limit_usd
+        existing.per_run_limit_usd = body.per_run_limit_usd
         if body.default_per_developer_usd is not None or is_workspace_default:
             existing.default_per_developer_usd = body.default_per_developer_usd
         # Fix 2 (P1 #2): per-budget hard_cap_enabled. The workspace-default
@@ -93,6 +94,7 @@ def upsert_budget(
             monthly_limit_usd=body.monthly_limit_usd,
             alert_threshold_pct=body.alert_threshold_pct,
             hard_limit_usd=body.hard_limit_usd,
+            per_run_limit_usd=body.per_run_limit_usd,
             default_per_developer_usd=body.default_per_developer_usd,
             hard_cap_enabled=bool(body.hard_cap_enabled) if body.hard_cap_enabled is not None else False,
         )
@@ -304,6 +306,7 @@ def _budget_out(budget: GuardSpendBudget, current_cost: float, email: str | None
         monthly_limit_usd=budget.monthly_limit_usd,
         alert_threshold_pct=budget.alert_threshold_pct,
         hard_limit_usd=budget.hard_limit_usd,
+        per_run_limit_usd=budget.per_run_limit_usd,
         default_per_developer_usd=budget.default_per_developer_usd,
         current_month_cost_usd=round(current_cost, 6),
         created_at=budget.created_at.isoformat(),
