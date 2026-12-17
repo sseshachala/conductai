@@ -232,6 +232,12 @@ services:
         value: ""
       - key: GUARD_DURABLE_AUDIT_FAIL_CLOSED
         value: "false"
+      # Route allowlist for the gateway-only hostname (WAF-exempt for prompt
+      # content). off | report | enforce. Rollout: report -> review
+      # `gateway.route_not_allowlisted` logs for a day -> enforce.
+      # See docs/gateway/host-route-allowlist.md. Never set on delegator-api.
+      - key: GATEWAY_HOST_ROUTE_MODE
+        value: "report"
       # Admission caps — same defaults as delegator-api, tunable
       # per-service in the dashboard.
       - key: GATEWAY_ADMISSION_MAX_INFLIGHT

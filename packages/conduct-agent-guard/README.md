@@ -25,7 +25,7 @@ export CONDUCT_AGENT_TOKEN=cond_agt_...       # from the Conduct console or `con
 | Env var | Default |
 |---|---|
 | `CONDUCT_AGENT_TOKEN` | required |
-| `CONDUCT_API_URL` | `https://gateway.conductai.ai` |
+| `CONDUCT_API_URL` | `https://gateway.conductai.ai` (the check is `POST /mcp`, which is served on the gateway host) |
 | `CONDUCT_WORKSPACE_ID` | from the token |
 
 Unreachable Conduct fails closed (the tool is blocked); pass `ToolGuard(..., unreachable_fallback="fail_open")` to change that.
