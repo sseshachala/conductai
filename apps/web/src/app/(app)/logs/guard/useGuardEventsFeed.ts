@@ -20,6 +20,8 @@ interface Params {
   filterUntil: string
   filterRuleId: string
   filterHookSession: string
+  filterHostname: string
+  filterDeviceId: string
   filterAgentIdentity: string
   filterEventId: string
 }
@@ -29,7 +31,7 @@ export function useGuardEventsFeed(params: Params) {
   const {
     teamId, teamLoading, activeView, effectiveDeveloperFilter,
     filterTool, filterDecision, filterSince, filterUntil, filterRuleId,
-    filterHookSession, filterAgentIdentity, filterEventId,
+    filterHookSession, filterHostname, filterDeviceId, filterAgentIdentity, filterEventId,
   } = params
   const { getToken } = useAuth()
   const { authFetch } = useAuthFetch()
@@ -64,6 +66,8 @@ export function useGuardEventsFeed(params: Params) {
     if (filterDecision) p.set("decision", filterDecision)
     if (filterRuleId) p.set("rule_id", filterRuleId)
     if (filterHookSession) p.set("hook_session_id", filterHookSession)
+    if (filterHostname) p.set("hostname", filterHostname)
+    if (filterDeviceId) p.set("device_id", filterDeviceId)
     if (filterAgentIdentity) p.set("agent_identity_id", filterAgentIdentity)
     if (filterSince) p.set("since", filterSince)
     if (filterUntil) p.set("until", filterUntil)
@@ -146,7 +150,7 @@ export function useGuardEventsFeed(params: Params) {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authFetch, intake, teamId, effectiveDeveloperFilter, filterTool, filterDecision, filterSince, filterUntil, filterRuleId, filterHookSession, filterAgentIdentity, filterEventId])
+  }, [authFetch, intake, teamId, effectiveDeveloperFilter, filterTool, filterDecision, filterSince, filterUntil, filterRuleId, filterHookSession, filterHostname, filterDeviceId, filterAgentIdentity, filterEventId])
 
   useEffect(() => { void load() }, [load])
 
@@ -188,6 +192,8 @@ export function useGuardEventsFeed(params: Params) {
             // held in `pending` unless the user is at the top (#1959 Phase 3).
             intake((msg.events as AuditEvent[]).filter(ev =>
               (!filterHookSession || ev.hook_session_id === filterHookSession)
+              && (!filterHostname || ev.hostname === filterHostname)
+              && (!filterDeviceId || ev.device_id === filterDeviceId)
               && (!filterAgentIdentity || ev.agent_identity_id === filterAgentIdentity)
             ).reverse(), LIVE_EVENT_CAP)
             setLastUpdated(new Date())
@@ -207,7 +213,7 @@ export function useGuardEventsFeed(params: Params) {
       esRef.current = null
       if (reconnectTimer) clearTimeout(reconnectTimer)
     }
-  }, [streaming, intake, teamId, getToken, filterHookSession, filterAgentIdentity, filterEventId])
+  }, [streaming, intake, teamId, getToken, filterHookSession, filterHostname, filterDeviceId, filterAgentIdentity, filterEventId])
 
   async function loadMore() {
     const last = eventsRef.current[eventsRef.current.length - 1]

@@ -52,6 +52,10 @@ def _row_to_receipt(row) -> dict:
         "defense_score": row.defense_score,
         "conductai_run_id": row.conductai_run_id,
         "hook_session_id": row.hook_session_id,
+        "hostname": getattr(row, "hostname", None),
+        "os_info": getattr(row, "os_info", None),
+        "client_version": getattr(row, "client_version", None),
+        "client_ip": getattr(row, "client_ip", None),
     }
 
 
@@ -62,6 +66,7 @@ def _fetch_blocked(db: Session, receipt_id: _uuid.UUID):
                    provider, model, ai_tool, input_summary,
                    evaluated_rules, defense_score,
                    conductai_run_id, hook_session_id,
+                   hostname, os_info, client_version, client_ip,
                    share_token_hash
             FROM guard_audit_events
             WHERE id = :id
@@ -111,7 +116,11 @@ def get_receipt_public(
     ).scalar()
     if plan != TRIAL_PLAN:
         raise HTTPException(status_code=404, detail="receipt_not_found")
-    return _row_to_receipt(row)
+    receipt = _row_to_receipt(row)
+    # The public link can be pasted anywhere: never expose the caller's IP or hostname.
+    for private in ("client_ip", "hostname"):
+        receipt.pop(private, None)
+    return receipt
 
 
 class ShareOut(BaseModel):

@@ -27,6 +27,9 @@ log = structlog.get_logger(__name__)
 # Keep every field used by receipts, accounting, reconciliation and attribution.
 # Only raw content is removed after its encrypted archive has been verified.
 PAYLOAD_FIELDS = ("input_summary", "result_summary", "blast_radius")
+# Request-origin personal data (host, OS, device, IP) is cleared with the payload once the
+# verified archive holds the full row. client_version is not personal and stays.
+ORIGIN_PERSONAL_FIELDS = ("hostname", "os_info", "device_id", "client_ip")
 
 
 def _snapshot(row) -> dict:
@@ -177,7 +180,7 @@ def archive_workspace_once(workspace_id, *, session_factory=SessionLocal, settin
         db.add(segment)
         db.flush()
         for row in rows:
-            for field in PAYLOAD_FIELDS:
+            for field in (*PAYLOAD_FIELDS, *ORIGIN_PERSONAL_FIELDS):
                 setattr(row, field, None)
             row.archive_segment_id = segment.id
         db.commit()

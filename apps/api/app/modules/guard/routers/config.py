@@ -53,6 +53,7 @@ class ConfigOut(BaseModel):
     arg_anomaly_enabled: bool = False
     arg_anomaly_zscore_threshold: float | None = None
     arg_anomaly_min_samples: int | None = None
+    capture_client_ip: bool = True
     spend_limit_usd: float | None = None
 
     class Config:
@@ -76,6 +77,8 @@ class ConfigPatch(BaseModel):
     # match the manual backfill ceiling on /guard/inbox/backfill.
     inbox_auto_close_days: int | None = None
     arg_anomaly_enabled: bool | None = None
+    # Record the caller's IP on new audit events. Off stores no IP going forward.
+    capture_client_ip: bool | None = None
     # NULL leaves the override untouched; the module default applies whenever
     # the column is NULL. See app.modules.behavior.arg_anomaly.Thresholds.
     arg_anomaly_zscore_threshold: float | None = None
@@ -135,6 +138,7 @@ def _config_to_out(cfg: GuardConfig) -> ConfigOut:
         notify_on_fail_open=bool(getattr(cfg, "notify_on_fail_open", True)),
         inbox_auto_close_days=int(getattr(cfg, "inbox_auto_close_days", 30)),
         arg_anomaly_enabled=bool(getattr(cfg, "arg_anomaly_enabled", False)),
+        capture_client_ip=getattr(cfg, "capture_client_ip", True) is not False,
         arg_anomaly_zscore_threshold=getattr(cfg, "arg_anomaly_zscore_threshold", None),
         arg_anomaly_min_samples=getattr(cfg, "arg_anomaly_min_samples", None),
         created_at=cfg.created_at,
@@ -344,6 +348,8 @@ def patch_config(
         config.inbox_auto_close_days = body.inbox_auto_close_days
     if body.arg_anomaly_enabled is not None:
         config.arg_anomaly_enabled = body.arg_anomaly_enabled
+    if body.capture_client_ip is not None:
+        config.capture_client_ip = body.capture_client_ip
     if body.arg_anomaly_zscore_threshold is not None:
         if body.arg_anomaly_zscore_threshold <= 0:
             raise HTTPException(status_code=422, detail="arg_anomaly_zscore_threshold must be greater than 0")

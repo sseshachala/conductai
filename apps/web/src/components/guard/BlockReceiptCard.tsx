@@ -6,6 +6,7 @@ import { blocks, type BlockReceipt } from "@/lib/api/guard"
 import { useAuthFetch } from "@/hooks/useAuthFetch"
 import { DecisionBadge } from "./DecisionBadge"
 import { ReservationScopeTable } from "./ReservationScopeTable"
+import { formatOriginLine } from "./activity-row/origin"
 
 /**
  * Receipt card for a single Guard block (#1712 Track 1 quick win 2/3).
@@ -26,6 +27,7 @@ export function BlockReceiptCard({
   mode?: "workspace" | "public"
 }) {
   const ts = receipt.ts ? new Date(receipt.ts) : null
+  const originLine = formatOriginLine(receipt)
   const promptsForReceipt: Array<{ label: string; q: string }> = [
     {
       label: "Why did this block?",
@@ -73,6 +75,12 @@ export function BlockReceiptCard({
         {receipt.rule_id && (
           <div style={{ fontFamily: "var(--mono, monospace)", fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>
             rule · {receipt.rule_id}
+          </div>
+        )}
+
+        {originLine && (
+          <div data-testid="receipt-origin" style={{ fontSize: 13, color: "var(--muted)", margin: "4px 0 8px" }}>
+            {receipt.decision === "blocked" ? "Blocked" : receipt.decision} · {originLine}
           </div>
         )}
 

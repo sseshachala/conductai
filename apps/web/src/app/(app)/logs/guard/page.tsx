@@ -121,6 +121,8 @@ function ActivityContent() {
   const searchParams = useSearchParams()
   const filterEventId = searchParams?.get("id") || ""
   const filterHookSession = searchParams?.get("hook_session_id") || ""
+  const filterHostname = searchParams?.get("hostname") || ""
+  const filterDeviceId = searchParams?.get("device_id") || ""
   const filterAgentIdentity = searchParams?.get("agent_identity_id") || ""
   const _router = useRouter()
   const _pathname = usePathname()
@@ -168,7 +170,7 @@ function ActivityContent() {
   } = useGuardEventsFeed({
     teamId, teamLoading, activeView, effectiveDeveloperFilter,
     filterTool, filterDecision, filterSince, filterUntil, filterRuleId,
-    filterHookSession, filterAgentIdentity, filterEventId,
+    filterHookSession, filterHostname, filterDeviceId, filterAgentIdentity, filterEventId,
   })
 
   // #1959 Phase 3 — count of currently-in-flight durable rows. Derived
@@ -282,6 +284,15 @@ function ActivityContent() {
         <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 0" }}>
           <span>Cited event</span>
           <Link href="/logs/guard">All activity</Link>
+        </div>
+      )}
+      {activeView === "events" && !filterEventId && (filterHookSession || filterHostname || filterDeviceId) && (
+        <div data-testid="origin-filter" style={{ display: "flex", gap: 12, alignItems: "center", padding: "0 0 12px", fontSize: 12 }}>
+          <span style={{ color: "var(--text-muted)" }}>Filtered to</span>
+          {filterHookSession && <span className="mono">session {filterHookSession.slice(0, 8)}…</span>}
+          {filterHostname && <span className="mono">host {filterHostname}</span>}
+          {filterDeviceId && <span className="mono">device {filterDeviceId.slice(0, 8)}…</span>}
+          <Link href="/logs/guard">Clear</Link>
         </div>
       )}
       {activeView === "events" && !filterEventId && (

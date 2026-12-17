@@ -58,6 +58,10 @@ class GuardConfig(Base):
     # PATCH instead of a deploy. NULL = use the module default in
     # app.modules.behavior.arg_anomaly, keeping the default in one place.
     arg_anomaly_zscore_threshold = Column(Float, nullable=True)
+    # Added by revision 0184: record the caller's IP on audit events (default on).
+    capture_client_ip = Column(
+        Boolean, nullable=False, default=True, server_default=sa.text("true")
+    )
     arg_anomaly_min_samples = Column(Integer, nullable=True)
     created_at = Column(
         DateTime(timezone=True),

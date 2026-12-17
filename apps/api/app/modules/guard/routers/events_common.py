@@ -17,47 +17,89 @@ from app.modules.guard.usage_fold import fold_value
 log = structlog.get_logger("app.modules.guard.routers.events")
 
 
-def _trusted_cidrs() -> list[ipaddress._BaseNetwork]:
-    """Parsed TRUSTED_PROXY_CIDRS. Small enough to recompute per call — the
-    hot path here is DB-bound, not this.
-    """
+def _parse_cidrs(raw: str | None, label: str) -> list[ipaddress._BaseNetwork]:
     out: list[ipaddress._BaseNetwork] = []
-    for chunk in (settings.trusted_proxy_cidrs or "").split(","):
+    for chunk in (raw or "").split(","):
         chunk = chunk.strip()
         if not chunk:
             continue
         try:
             out.append(ipaddress.ip_network(chunk, strict=False))
         except ValueError:
-            log.warning("guard.events.trusted_proxy_cidr_invalid", cidr=chunk)
+            log.warning("guard.events.trusted_proxy_cidr_invalid", setting=label, cidr=chunk)
     return out
+
+
+def _trusted_cidrs() -> list[ipaddress._BaseNetwork]:
+    """Parsed TRUSTED_PROXY_CIDRS. Small enough to recompute per call — the
+    hot path here is DB-bound, not this.
+    """
+    return _parse_cidrs(settings.trusted_proxy_cidrs, "trusted_proxy_cidrs")
+
+
+def _parse_ip(value: str | None):
+    try:
+        return ipaddress.ip_address((value or "").strip())
+    except ValueError:
+        return None
+
+
+def _xff_hops(request: Request) -> list[str]:
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    return [h.strip() for h in xff.split(",") if h.strip()]
+
+
+def _cf_connecting_ip(request: Request, trusted: list) -> str | None:
+    """CF-Connecting-IP, honoured only from a trusted immediate peer.
+
+    The header is client-controlled unless the request really came through
+    Cloudflare, so: (1) the TCP peer must be in TRUSTED_PROXY_CIDRS; (2) when
+    CLOUDFLARE_PROXY_CIDRS is set, the right-most non-trusted X-Forwarded-For
+    hop (the address that connected to our proxy) must be a Cloudflare range.
+    """
+    peer = _parse_ip(request.client.host if request.client else None)
+    if peer is None or not any(peer in net for net in trusted):
+        return None
+    value = _parse_ip(request.headers.get("cf-connecting-ip"))
+    if value is None:
+        return None
+    cloudflare = _parse_cidrs(getattr(settings, "cloudflare_proxy_cidrs", ""), "cloudflare_proxy_cidrs")
+    if cloudflare:
+        edge = next((ip for hop in reversed(_xff_hops(request))
+                     if (ip := _parse_ip(hop)) is not None and not any(ip in n for n in trusted)), None)
+        if edge is None or not any(edge in net for net in cloudflare):
+            log.warning("guard.events.cf_connecting_ip_rejected", reason="edge_not_cloudflare")
+            return None
+    return str(value)
 
 
 def _client_ip_from(request: Request) -> str | None:
     """Extract the caller's IP, respecting only configured trusted proxies
     (audit S12 — same rule as /guard/trial/*).
 
-    Without TRUSTED_PROXY_CIDRS, ignore X-Forwarded-For entirely and use
-    request.client.host — blindly trusting the first XFF value lets any
-    anonymous caller forge the recorded session IP. With CIDRs set, walk
-    XFF right-to-left and return the first non-trusted hop.
+    Without TRUSTED_PROXY_CIDRS, ignore X-Forwarded-For and CF-Connecting-IP
+    entirely and use request.client.host — blindly trusting them lets any
+    anonymous caller forge the recorded IP. With CIDRs set, prefer a verified
+    CF-Connecting-IP, else walk XFF right-to-left and return the first
+    non-trusted hop.
     """
     trusted = _trusted_cidrs()
     if not trusted:
         return request.client.host if request.client else None
-    xff = (request.headers.get("x-forwarded-for") or "").strip()
-    if not xff:
+    cf_ip = _cf_connecting_ip(request, trusted)
+    if cf_ip:
+        return cf_ip
+    hops = _xff_hops(request)
+    if not hops:
         return request.client.host if request.client else None
-    hops = [h.strip() for h in xff.split(",") if h.strip()]
     for hop in reversed(hops):
-        try:
-            ip = ipaddress.ip_address(hop)
-        except ValueError:
+        ip = _parse_ip(hop)
+        if ip is None:
             continue
         if not any(ip in net for net in trusted):
             return hop
-    log.warning("guard.events.all_xff_hops_trusted", xff=xff)
-    return hops[0] if hops else (request.client.host if request.client else None)
+    log.warning("guard.events.all_xff_hops_trusted", xff=",".join(hops))
+    return hops[0]
 
 
 SSE_POLL_INTERVAL = 2    # seconds between DB polls
@@ -113,6 +155,9 @@ class HookEvent(BaseModel):
     blast_radius: dict | None = None
     os_info: str | None = None
     hostname: str | None = None
+    # Request origin (#origin): optional, untrusted, capped and sanitised at ingest.
+    device_id: str | None = None
+    client_version: str | None = None
     discovery_device_id: UUID | None = None
     discovery_installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     goal_id:   str | None = None
@@ -143,6 +188,11 @@ class UsageUpdate(BaseModel):
     result_summary: str | None = None
     # #2168/#2169 — gateway tool-call correlation id (16 hex); invalid values are ignored.
     correlation_id: str | None = Field(default=None, max_length=64)
+    # Origin fields the CLI also sends here; accepted so they are not silently dropped.
+    hostname: str | None = None
+    os_info: str | None = None
+    device_id: str | None = None
+    client_version: str | None = None
 
 
 class UsageOut(BaseModel):
@@ -156,6 +206,11 @@ class EventOut(BaseModel):
     clerk_user_id: str | None
     session_id: str | None
     hook_session_id: str | None = None
+    hostname: str | None = None
+    os_info: str | None = None
+    device_id: str | None = None
+    client_version: str | None = None
+    client_ip: str | None = None
     user_email: str | None
     ai_tool: str
     tool_call: str | None
@@ -255,6 +310,11 @@ def _event_to_dict(e: GuardAuditEvent) -> dict:
         "clerk_user_id": e.clerk_user_id,
         "session_id": str(e.session_id) if e.session_id else None,
         "hook_session_id": e.hook_session_id,
+        "hostname": e.hostname,
+        "os_info": e.os_info,
+        "device_id": e.device_id,
+        "client_version": e.client_version,
+        "client_ip": e.client_ip,
         "user_email": e.user_email,
         "ai_tool": e.ai_tool,
         "tool_call": e.tool_call,

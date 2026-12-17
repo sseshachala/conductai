@@ -145,6 +145,11 @@ class Settings(BaseSettings):
     # internal LB). If unset, X-Forwarded-For is ignored and request.client.host
     # is used. Never trust the *first* XFF value blindly — audit S12.
     trusted_proxy_cidrs: str = ""
+    # Cloudflare edge ranges (https://www.cloudflare.com/ips-v4 and /ips-v6, comma
+    # separated). Optional hardening for CF-Connecting-IP: when set, that header is
+    # honoured only if the hop that reached our proxy is a Cloudflare address, so a
+    # caller hitting the origin directly cannot forge it. Requires trusted_proxy_cidrs.
+    cloudflare_proxy_cidrs: str = ""
 
     # Hook journal authentication rollout. Deploy API support and the updated
     # CLI first, then set true after clients have upgraded.

@@ -199,6 +199,24 @@ def _estimate_input_tokens_bounded(body: dict) -> int | None:
     return est.input_tokens if est else None
 
 
+def _resolve_origin(db, workspace_id, origin):
+    """Request origin for a row about to be written; drops the IP when the
+    workspace turned off ``capture_client_ip``. Never raises."""
+    from app.modules.guard.request_origin import current_origin
+    resolved = origin or current_origin()
+    if not resolved.client_ip:
+        return resolved
+    try:
+        enabled = db.execute(
+            text("SELECT capture_client_ip FROM guard_config WHERE workspace_id = :ws"),
+            {"ws": workspace_id},
+        ).scalar()
+    except Exception:  # noqa: BLE001 -- origin is best-effort metadata
+        log.warning("guard.audit.capture_ip_lookup_failed")
+        return resolved.without_ip()
+    return resolved if enabled is not False else resolved.without_ip()
+
+
 # ─── Public API ───────────────────────────────────────────────────────────────
 
 def record(
@@ -224,6 +242,7 @@ def record(
     # Gateway traffic at query time. NULL for in-process callers.
     route: str | None = None,
     request_id: str | None = None,
+    origin=None,
 ) -> None:
     """Background task — best-effort audit write, never blocks the response.
 
@@ -281,9 +300,13 @@ def record(
         # Gateway rows join the workspace hash chain like hook/MCP rows. The
         # lock is taken last so it is held only for the insert + commit.
         policy_hash = get_policy_hash(db, ws_uuid)
+        origin = _resolve_origin(db, workspace_id, origin)
         ts, prev_hash = chain_begin(db, ws_uuid)
 
         params = {
+            "hostname": origin.hostname, "os_info": origin.os_info,
+            "client_ip": origin.client_ip, "device_id": origin.device_id,
+            "client_version": origin.client_version,
             "row_id": row_id,
             "request_id": request_id,
             "ws": workspace_id, "uid": clerk_user_id,
@@ -327,6 +350,8 @@ def record(
             "routing_meta": routing_meta if routing_meta else None,
             "share_token_hash": share_token_hash, "execution_status": execution_status,
             "result_summary": result_summary, "route": route,
+            # hostname / os_info are inside hash v3; the other origin columns are not.
+            "hostname": origin.hostname, "os_info": origin.os_info,
             "previous_hash": prev_hash, "policy_hash": policy_hash,
         })
         params["hash_version"] = HASH_VERSION
@@ -347,6 +372,7 @@ def record(
                   share_token_hash,
                   execution_status, result_summary,
                   route,
+                  hostname, os_info, client_ip, device_id, client_version,
                   previous_hash, entry_hash, policy_hash, hash_version
                 ) VALUES (
                   CAST(:row_id AS uuid), CAST(:request_id AS uuid),
@@ -363,6 +389,7 @@ def record(
                   :share_token_hash,
                   :execution_status, :result_summary,
                   :route,
+                  :hostname, :os_info, :client_ip, :device_id, :client_version,
                   :prev_hash, :entry_hash, :policy_hash, :hash_version
                 )
             """),
@@ -439,6 +466,7 @@ def insert_accepted(
     conductai_workflow: str | None = None,
     conductai_workflow_id: str | None = None,
     blast_radius: dict | None = None,
+    origin=None,
 ) -> str:
     """Write an 'accepted' row before inference. Returns the row id.
 
@@ -490,6 +518,7 @@ def insert_accepted(
     db = SessionLocal()
     try:
         set_workspace_rls(db, workspace_id)
+        origin = _resolve_origin(db, workspace_id, origin)
         db.execute(
             text("""
                 INSERT INTO guard_audit_events (
@@ -511,7 +540,8 @@ def insert_accepted(
                   conductai_run_id,
                   conductai_workflow,
                   conductai_workflow_id,
-                  blast_radius
+                  blast_radius,
+                  hostname, os_info, client_ip, device_id, client_version
                 ) VALUES (
                   CAST(:row_id AS uuid),
                   :ws, :uid, CAST(:agent_id AS uuid), :ai, NULL,
@@ -531,7 +561,8 @@ def insert_accepted(
                   :run_id,
                   :workflow,
                   :workflow_id,
-                  CAST(:blast_radius AS jsonb)
+                  CAST(:blast_radius AS jsonb),
+                  :hostname, :os_info, :client_ip, :device_id, :client_version
                 )
             """),
             {
@@ -557,6 +588,9 @@ def insert_accepted(
                 "workflow": conductai_workflow,
                 "workflow_id": conductai_workflow_id,
                 "blast_radius": json.dumps(blast_radius) if blast_radius else None,
+                "hostname": origin.hostname, "os_info": origin.os_info,
+                "client_ip": origin.client_ip, "device_id": origin.device_id,
+                "client_version": origin.client_version,
             },
         )
         db.commit()

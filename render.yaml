@@ -85,6 +85,13 @@ services:
         sync: false
       - key: MODAL_TOKEN_SECRET
         sync: false
+      # Client IP behind Render's load balancer: see docs/reference/audit-event-origin.md.
+      # TRUSTED_PROXY_CIDRS = the CIDR(s) Render's proxy connects from, as the app sees it.
+      # CLOUDFLARE_PROXY_CIDRS is only for a deployment that also fronts Render with Cloudflare.
+      - key: TRUSTED_PROXY_CIDRS
+        sync: false
+      - key: CLOUDFLARE_PROXY_CIDRS
+        sync: false
       # ── Feature flags (declared here so delegator-gateway can inherit via
       # ── fromService; blueprint sync refuses if any referenced key is
       # ── missing). Defaults are safe-off so the flip is opt-in. Change in
@@ -255,6 +262,13 @@ services:
       - key: MODAL_TOKEN_ID
         sync: false
       - key: MODAL_TOKEN_SECRET
+        sync: false
+      # Client IP behind Render's load balancer: see docs/reference/audit-event-origin.md.
+      # TRUSTED_PROXY_CIDRS = the CIDR(s) Render's proxy connects from, as the app sees it.
+      # CLOUDFLARE_PROXY_CIDRS is only for a deployment that also fronts Render with Cloudflare.
+      - key: TRUSTED_PROXY_CIDRS
+        sync: false
+      - key: CLOUDFLARE_PROXY_CIDRS
         sync: false
 
   # ── Worker (same image, different command) ────────────────────────────────

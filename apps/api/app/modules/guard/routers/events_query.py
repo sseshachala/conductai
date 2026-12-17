@@ -120,6 +120,8 @@ def list_events(
     offset: int = Query(default=0, ge=0),
     before: str | None = Query(default=None, description="Keyset cursor '<iso_ts>|<id>' from the last row; wins over offset"),
     hook_session_id: str | None = Query(default=None),
+    hostname: str | None = Query(default=None, max_length=255),
+    device_id: str | None = Query(default=None, max_length=64),
     agent_identity_id: str | None = Query(default=None),
     event_id: UUID | None = Query(default=None),
     user_id: str = Depends(get_user_id),
@@ -133,6 +135,10 @@ def list_events(
         q = restrict_event_query(q, db, workspace_id, user_id, event_id)
     if hook_session_id:
         q = q.filter(GuardAuditEvent.hook_session_id == hook_session_id)
+    if isinstance(hostname, str) and hostname:
+        q = q.filter(GuardAuditEvent.hostname == hostname)
+    if isinstance(device_id, str) and device_id:
+        q = q.filter(GuardAuditEvent.device_id == device_id)
     if agent_identity_id:
         q = q.filter(GuardAuditEvent.agent_identity_id == agent_identity_id)
     if decision:
