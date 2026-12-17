@@ -281,7 +281,9 @@ def _extract_stream_text(collected: bytes) -> str:
         m.encode("utf-8").decode("unicode_escape", errors="replace")
         for m in _STREAM_TEXT_RE.findall(text_str)
     ])
-    return "\n".join(parts)
+    # Deltas are token-sized fragments of one reply: join them without a
+    # separator so a response-rule pattern split across deltas still matches.
+    return "".join(parts)
 
 
 def _wrap_streaming_response(
