@@ -596,12 +596,12 @@ def update_usage(
     # the chain tail, then re-seal it so the stored record keeps matching entry_hash.
     # A later row links to this row's entry_hash, so a non-tail row cannot be re-sealed
     # without rewriting history; that case is logged (chain will report it) not hidden.
-    sealed = bool(event.entry_hash)
+    sealed = bool(getattr(event, "entry_hash", None))
     resealable = False
     if sealed:
         chain_begin(db, ws_uuid)
         tail = _chain_tail(db, ws_uuid)
-        resealable = tail is not None and tail.entry_hash == event.entry_hash
+        resealable = tail is not None and tail.entry_hash == getattr(event, "entry_hash", None)
         if not resealable:
             log.warning("guard.events.usage_backfill_on_sealed_row", event_id=str(event.id),
                         workspace_id=str(ws_uuid), chain_verifiable=False)

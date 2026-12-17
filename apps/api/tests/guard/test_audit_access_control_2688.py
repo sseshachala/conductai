@@ -57,9 +57,13 @@ def api(db_factory, monkeypatch, real_require_permission):  # noqa: F811
     app.dependency_overrides[auth._bearer] = lambda: None
     # The conftest installs a permissive factory at import time: swap each audit route's captured
     # dependency for the real permission check.
+    # FastAPI 0.141 nests included routers (``_IncludedRouter``), so scan the routers that own
+    # the audit routes rather than ``app.routes``.
+    from app.modules.guard.routers import events_export, events_query, verify
+
     overridden = []
-    for route in app.routes:
-        if getattr(route, "path", None) in (*VERIFY_PATHS, EXPORT_PATH):
+    for route in (*events_export.router.routes, *events_query.router.routes, *verify.router.routes):
+        if getattr(route, "path", "").endswith(("/verify/chain", "/audit/verify", "/events/export")):
             for dep in route.dependant.dependencies:
                 if getattr(dep.call, "__conduct_permission__", None) == PERMISSION:
                     app.dependency_overrides[dep.call] = auth.require_permission(PERMISSION)
