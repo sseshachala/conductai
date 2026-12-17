@@ -157,7 +157,9 @@ async def test_v1_non_streaming_happy_path(v1):
     assert [c.gate for c in v1.policy_ctx] == ["prompt", "response"]
     # Durable row opened inline; v1 finalize is a queued background task.
     assert len(v1.inserted) == 1
-    assert v1.inserted[0].kwargs["routing_meta"] == {"operation": "/v1/chat/completions"}
+    meta = dict(v1.inserted[0].kwargs["routing_meta"])
+    assert isinstance(meta.pop("decision_ms"), int)  # #2682: policy-phase time, nondeterministic
+    assert meta == {"operation": "/v1/chat/completions"}
     assert v1.finalized == []
     tasks = audit_tasks(background)
     assert len(tasks) == 1

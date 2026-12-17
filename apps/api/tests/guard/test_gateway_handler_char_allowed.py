@@ -58,7 +58,9 @@ async def test_allowed_non_streaming_happy_path(gw):
     assert accepted.kwargs["route"] == PATH
     assert accepted.kwargs["agent_identity_id"] == IDENTITY
     assert accepted.kwargs["user_email"] == "member@example.test"
-    assert accepted.kwargs["routing_meta"] == {"operation": "/v1/chat/completions", **_V2_META}
+    accepted_meta = dict(accepted.kwargs["routing_meta"])
+    assert isinstance(accepted_meta.pop("decision_ms"), int)  # #2682: policy-phase time, nondeterministic
+    assert accepted_meta == {"operation": "/v1/chat/completions", **_V2_META}
     assert len(gw.finalized) == 1
     row = gw.finalized[0]
     assert row["row_id"] == "row-1" and row["workspace_id"] == WS
@@ -68,6 +70,7 @@ async def test_allowed_non_streaming_happy_path(gw):
     assert row["model"] == "gpt-4o"
     assert json.loads(row["response_bytes"]) == CHAT
     # v2 coordinator overwrites routing_meta["operation"] (wire path -> v2 op).
+    assert isinstance(row["routing_meta"].pop("decision_ms"), int)
     assert row["routing_meta"] == {**_V2_META, "operation": "openai_chat_completions",
                                    "winning_target_id": "t0", "attempt_count": 1, "attempts": _WINNER}
     assert audit_tasks(background) == []

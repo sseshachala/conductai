@@ -12,6 +12,7 @@ from app.core.auth import (
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.workspace_context import set_workspace_rls
+from app.modules.guard.adoption_metrics_constants import DECISION_MS_KEY
 from app.modules.guard.audit_redaction import scrub_json, scrub_text
 from app.modules.guard.usage_fold import record_usage
 from app.modules.guard.models import (
@@ -361,6 +362,8 @@ def ingest_event(
                 **({"session_usage": body._session_usage} if body._session_usage else {}),
                 # #2384 — which content source carried the matched text
                 **({"content_source": body.content_source} if body.content_source else {}),
+                # #2682 — client-measured policy evaluation time (not tool duration)
+                **({DECISION_MS_KEY: body.decision_ms} if body.decision_ms is not None else {}),
                 **({VERIFICATION_META_KEY: {"installation_id": body.discovery_installation_id}}
                    if verification else {}),
             } or None

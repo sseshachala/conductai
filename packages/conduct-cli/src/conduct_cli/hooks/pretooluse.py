@@ -580,7 +580,9 @@ def main() -> None:
                    drain_via=_this_file, content_source="tool_result")
         sys.exit(2)
 
+    _decision_started = time.monotonic()
     _, action, rule_id, message = check_policy(tool_name, tool_input)
+    decision_ms = int((time.monotonic() - _decision_started) * 1000)
 
     if action == "block" and rule_id == "no-private-key":
         from conduct_cli.hooks.fixture_approval import consume
@@ -619,6 +621,7 @@ def main() -> None:
     post_event(
         tool_name, tool_input, decision, rule_id, message, session_id,
         drain_via=_this_file, receipt_id=receipt_id, tool_use_id=data.get("tool_use_id"),
+        decision_ms=decision_ms,
     )
 
     if action == "block":

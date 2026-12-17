@@ -8,6 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+- Hook events now report `decision_ms`, the time the pre-tool hook spent evaluating policy (#2682). It is kept apart from `duration_ms`, the tool's own run time, so Guard overhead can be measured on its own.
+
 ## [0.23.0] - 2026-12-17
 
 ### Changed

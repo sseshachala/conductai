@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL
 
 from app.modules.guard.adoption_metrics_constants import (
-    ACTOR_SQL, DEFAULT_WEEKS, ENFORCED_DECISIONS, ERROR_DECISION, FAILED_LIFECYCLE_STATES,
+    ACTOR_SQL, DECISION_MS_SQL, DEFAULT_WEEKS, ENFORCED_DECISIONS, ERROR_DECISION, FAILED_LIFECYCLE_STATES,
     FALSE_POSITIVE_REASON, MAX_WEEKS, METRICS_VERSION, OVERRIDE_DECISION, RETENTION_DAYS,
-    SYNTHETIC_PARAMS, SYNTHETIC_SQL,
+    SYNTHETIC_PARAMS, SYNTHETIC_SQL, UNAVAILABLE_RULE_ID,
 )
 
 log = structlog.get_logger("app.modules.guard.adoption_metrics")
@@ -102,22 +102,30 @@ def _funnel(db: Session, p: dict) -> dict:
 
 
 def _retention(db: Session, ws, until) -> dict:
-    """Cohort = agents by first live enforced week; retained = active in days 7-13 after first."""
+    """Cohort = agents by first live enforced event; retained = active in days 7-13 after the first.
+
+    One pass: a window function stamps each event with its agent's first timestamp, then a
+    single GROUP BY decides retention per agent. (A correlated EXISTS over the CTE was
+    quadratic in agents and took ~11 s on a 300k-event fixture.)
+    """
     row = db.execute(text(f"""
         WITH live AS (
             SELECT {ACTOR_SQL} AS actor, e.ai_tool, e.ts
             FROM guard_audit_events e
             WHERE e.workspace_id = :ws AND e.ts < :until AND NOT {SYNTHETIC_SQL}
               AND e.decision = ANY(:enforced) AND {ACTOR_SQL} IS NOT NULL),
-        firsts AS (SELECT actor, ai_tool, MIN(ts) AS first_ts FROM live GROUP BY actor, ai_tool),
-        mature AS (SELECT * FROM firsts WHERE first_ts + make_interval(days => :ret * 2) <= :until)
-        SELECT COUNT(*) AS cohort,
-               COUNT(*) FILTER (WHERE EXISTS (
-                   SELECT 1 FROM live l WHERE l.actor = mature.actor AND l.ai_tool = mature.ai_tool
-                     AND l.ts >= mature.first_ts + make_interval(days => :ret)
-                     AND l.ts <  mature.first_ts + make_interval(days => :ret * 2))) AS retained,
-               (SELECT COUNT(*) FROM firsts) - COUNT(*) AS immature
-        FROM mature"""), _params(ws, None, until, ret=RETENTION_DAYS)).one()
+        stamped AS (
+            SELECT actor, ai_tool, ts, MIN(ts) OVER (PARTITION BY actor, ai_tool) AS first_ts FROM live),
+        per_agent AS (
+            SELECT actor, ai_tool, first_ts,
+                   bool_or(ts >= first_ts + make_interval(days => :ret)
+                           AND ts < first_ts + make_interval(days => :ret * 2)) AS retained
+            FROM stamped GROUP BY actor, ai_tool, first_ts)
+        SELECT COUNT(*) FILTER (WHERE first_ts + make_interval(days => :ret * 2) <= :until) AS cohort,
+               COUNT(*) FILTER (WHERE retained
+                                AND first_ts + make_interval(days => :ret * 2) <= :until) AS retained,
+               COUNT(*) FILTER (WHERE first_ts + make_interval(days => :ret * 2) > :until) AS immature
+        FROM per_agent"""), _params(ws, None, until, ret=RETENTION_DAYS)).one()
     return {"window_days": RETENTION_DAYS, "mature_cohort_agents": row.cohort,
             "retained_agents": row.retained, "immature_agents_excluded": row.immature,
             "seven_day_retention": _rate(row.retained, row.cohort)}
@@ -139,16 +147,32 @@ def _false_positives(db: Session, p: dict) -> dict:
             "approved_overrides": ov.overrides, "override_rate_of_gated": _rate(ov.overrides, ov.gated)}
 
 
+def _percentiles(samples: int, p50, p95) -> dict:
+    return {"samples": samples, "p50_ms": round(float(p50), 1) if samples else None,
+            "p95_ms": round(float(p95), 1) if samples else None}
+
+
 def _latency(db: Session, p: dict) -> list[dict]:
+    """Per week and source, two separate distributions (never blended):
+
+    - decision_overhead_ms: Guard's own policy evaluation time (hook pre-tool decision,
+      gateway pre-dispatch policy phase), from routing_meta.decision_ms.
+    - tool_or_model_duration_ms: how long the tool or model call ran (duration_ms).
+    """
     rows = db.execute(text(f"""
-        SELECT e.source, COUNT(e.duration_ms) AS samples,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_ms) AS p50,
-               percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) AS p95
+        SELECT date_trunc('week', e.ts AT TIME ZONE 'UTC') AS wk, e.source,
+               COUNT({DECISION_MS_SQL}) AS d_n,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY {DECISION_MS_SQL}) AS d_p50,
+               percentile_cont(0.95) WITHIN GROUP (ORDER BY {DECISION_MS_SQL}) AS d_p95,
+               COUNT(e.duration_ms) AS t_n,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_ms) AS t_p50,
+               percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) AS t_p95
         FROM {FOLDED_EVENTS_SQL} e
-        WHERE {_BASE} AND NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced) AND e.duration_ms IS NOT NULL
-        GROUP BY e.source ORDER BY e.source"""), p).fetchall()
-    return [{"source": r.source, "samples": r.samples,
-             "p50_ms": round(float(r.p50), 1), "p95_ms": round(float(r.p95), 1)} for r in rows]
+        WHERE {_BASE} AND NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)
+        GROUP BY wk, e.source ORDER BY wk, e.source"""), p).fetchall()
+    return [{"week_start": r.wk.date().isoformat(), "source": r.source,
+             "decision_overhead_ms": _percentiles(r.d_n, r.d_p50, r.d_p95),
+             "tool_or_model_duration_ms": _percentiles(r.t_n, r.t_p50, r.t_p95)} for r in rows]
 
 
 def _reliability(db: Session, p: dict) -> dict:
@@ -156,14 +180,20 @@ def _reliability(db: Session, p: dict) -> dict:
         SELECT COUNT(*) FILTER (WHERE e.decision = ANY(:enforced)) AS enforced,
                COUNT(*) FILTER (WHERE e.decision = :err) AS errors,
                COUNT(*) FILTER (WHERE e.lifecycle_state IS NOT NULL) AS lifecycle_rows,
-               COUNT(*) FILTER (WHERE e.lifecycle_state = ANY(:failed)) AS lifecycle_failed
-        FROM guard_audit_events e WHERE {_BASE} AND NOT {SYNTHETIC_SQL}"""),
-        {**p, "err": ERROR_DECISION, "failed": list(FAILED_LIFECYCLE_STATES)}).one()
+               COUNT(*) FILTER (WHERE e.lifecycle_state = ANY(:failed)) AS lifecycle_failed,
+               COUNT(*) FILTER (WHERE e.rule_id = :unavailable) AS unavailable_blocks,
+               COUNT(*) FILTER (WHERE e.execution_status = 'timeout') AS timeouts
+        FROM {FOLDED_EVENTS_SQL} e WHERE {_BASE} AND NOT {SYNTHETIC_SQL}"""),
+        {**p, "err": ERROR_DECISION, "failed": list(FAILED_LIFECYCLE_STATES),
+         "unavailable": UNAVAILABLE_RULE_ID}).one()
     mode = db.execute(text("SELECT fail_mode FROM guard_config WHERE workspace_id = :ws"), p).scalar()
     return {"enforced_decisions": row.enforced, "error_decisions": row.errors,
             "error_rate": _rate(row.errors, row.enforced + row.errors),
             "durable_audit_rows": row.lifecycle_rows, "durable_audit_incomplete": row.lifecycle_failed,
             "durable_audit_incomplete_rate": _rate(row.lifecycle_failed, row.lifecycle_rows),
+            "fail_closed_unavailable_blocks": row.unavailable_blocks,
+            "tool_timeouts": row.timeouts,
+            "tool_timeout_rate": _rate(row.timeouts, row.enforced),
             "configured_fail_mode": mode}
 
 
