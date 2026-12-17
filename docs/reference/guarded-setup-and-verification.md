@@ -131,3 +131,48 @@ metrics should exclude them.
   never implies verification.
 - **Codex attribution:** hook events from Codex CLI now map to the `codex`
   installation, so observed and verified evidence link to the right inventory row.
+
+## Event origin (device, hostname, OS, client)
+
+Guard events and gateway requests say which machine and client produced them,
+so an admin can tell two sessions of the same user apart and find the device
+behind a block.
+
+**Hook events.** Every `POST /guard/events` and `/guard/events/usage` body carries:
+
+| Field | Example | Source |
+|---|---|---|
+| `hostname` | `dev-box.local` | the OS host name |
+| `os_info` | `macOS 15.5 arm64`, `Linux 6.8 x86_64`, `Windows 11` | the OS name, version and CPU |
+| `device_id` | random UUID | `~/.conduct/discovery-device-id`, the same id `conduct scan sync` uses; not a hardware or user id |
+| `client_version` | `0.22.0` | installed conduct-cli |
+
+The hook session id (`hook_session_id`) was already sent and is unchanged.
+
+**Gateway requests.** `conduct guard sync` and `conduct guard tool setup` add
+`x-conductai-device-id`, `x-conductai-hostname` and `x-conductai-os` to model
+requests:
+
+- **Claude Code:** a marked block in `~/.conduct/env` (`env.ps1` on Windows)
+  merges them into `ANTHROPIC_CUSTOM_HEADERS`. Header lines you set yourself
+  are kept; only these three are replaced, so sourcing the file again changes
+  nothing. Set your own headers before the file is sourced, or append to the
+  variable in `~/.conduct/env-override`; assigning it there replaces the
+  Conduct lines. `conduct guard tool remove --tool claude-code` turns the block
+  into one that only deletes the three Conduct lines.
+- **Codex:** `http_headers` on the managed `conduct` provider in
+  `~/.codex/config.toml`. Removing Codex deletes the provider and its headers.
+- **Copilot CLI:** not sent. Its `COPILOT_PROVIDER_*` settings have no
+  documented custom-header option.
+
+The API also stores the client IP address of hook events on the Guard session.
+
+**Sanitizing.** Control characters are removed and values are capped at 255
+(hostname) and 128 (OS) characters. Header values are also limited to
+printable ASCII, so an unusual host name cannot break model requests.
+
+**Personal data.** A host name often contains a person's name, and an IP
+address can identify a person. Both are stored with the audit event and the
+Guard session, and are kept and deleted under the workspace's audit retention
+settings ([Audit retention](audit-retention.md)). Include them in your privacy
+notice to developers.

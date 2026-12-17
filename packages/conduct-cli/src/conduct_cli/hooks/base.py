@@ -510,8 +510,7 @@ def post_event(
     workspace_id = cfg.get("workspace_id")
     if not workspace_id:
         return
-    import platform as _platform
-    _os_info = f"{_platform.system()} {_platform.release()} {_platform.machine()}".strip()
+    from conduct_cli.event_origin import event_fields
     # Read goal session fields directly from config — avoids circular import with guard.py
     import json as _json_gcfg, pathlib as _pl_gcfg
     _gcfg_path = _pl_gcfg.Path.home() / ".conduct" / "config.json"
@@ -538,8 +537,8 @@ def post_event(
         "rule_message":    message,
         "hook_session_id": session_id,
         "tool_use_id": tool_use_id,
-        "os_info":         _os_info,
-        "hostname":        _platform.node(),
+        # hostname, os_info, device_id, client_version (event origin contract)
+        **event_fields(),
         "blast_radius":    blast_radius,
         "goal_id":         _gcfg.get("current_goal_id") or None,
         "goal_name":       _gcfg.get("current_goal_name") or None,

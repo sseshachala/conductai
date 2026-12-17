@@ -195,6 +195,7 @@ def _compute_blast_radius(tool_name: str, tool_input: dict, tool_response: str) 
 
 def _post_usage(session_id, tool_name, tokens_input, tokens_output, duration_ms, blast_radius=None, execution_status=None, result_summary=None, tool_use_id=None, correlation_id=None) -> None:
     """Queue a PostToolUse update for the authenticated drain daemon."""
+    from conduct_cli.event_origin import event_fields
     cfg = load_config()
     workspace_id = cfg.get("workspace_id")
     if not workspace_id or not session_id:
@@ -213,6 +214,8 @@ def _post_usage(session_id, tool_name, tokens_input, tokens_output, duration_ms,
         "result_summary":   result_summary,
         # #2168 — joins this execution to the gateway's tool_call.generated row.
         "correlation_id":   correlation_id,
+        # Event origin contract: hostname, os_info, device_id, client_version.
+        **event_fields(),
     })
     api_url = deployment_api_url(cfg)
     journal_append(payload, api_url, endpoint="/guard/events/usage")
