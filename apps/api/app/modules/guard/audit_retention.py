@@ -234,6 +234,29 @@ def _complete_from(db, workspace_id):
         return None
 
 
+def _evidence_coverage(db, workspace_id, chained_total: int) -> dict:
+    """Say how much of the retained history the chain actually covers (#2688).
+
+    ``valid`` only means "no chained row failed". An empty workspace, or rows that
+    carry no chain fields (written before chaining), are missing evidence, not a
+    pass: ``evidence`` is ``none`` | ``partial`` | ``chained``. Rows still in flight
+    (accepted, sealed at finalize) are counted separately and are not a gap.
+    """
+    from sqlalchemy import func
+
+    try:
+        base = db.query(func.count(GuardAuditEvent.id)).filter(
+            GuardAuditEvent.workspace_id == workspace_id, GuardAuditEvent.archive_segment_id.is_(None),
+            GuardAuditEvent.entry_hash.is_(None))
+        in_flight = base.filter(GuardAuditEvent.lifecycle_state == "accepted").scalar() or 0
+        unchained = (base.scalar() or 0) - in_flight
+    except Exception:  # noqa: BLE001 - coverage is advisory; never fail verification over it
+        log.warning("guard.audit.evidence_coverage_failed")
+        return {"evidence": "unknown", "unchained_rows": None, "in_flight_rows": None}
+    evidence = "none" if chained_total == 0 and unchained == 0 else "partial" if unchained else "chained"
+    return {"evidence": evidence, "unchained_rows": unchained, "in_flight_rows": in_flight}
+
+
 def verify_audit_history(db, workspace_id, *, settings_obj=settings) -> dict:
     """Walk the retained chain. ``valid`` is False only for real breaks; pre-#2518
     append-race forks (every entry_hash correct) are reported under
@@ -247,7 +270,7 @@ def verify_audit_history(db, workspace_id, *, settings_obj=settings) -> dict:
     def races() -> dict:
         found = walker.known_append_races
         return {"known_append_races": len(found), "known_append_race_details": found[:KNOWN_RACE_DETAIL_LIMIT],
-                "chain_complete_from": _complete_from(db, workspace_id)}
+                "chain_complete_from": _complete_from(db, workspace_id), **_evidence_coverage(db, workspace_id, count)}
 
     try:
         _, walker.previous, _ = checkpoint_anchor(db, workspace_id, settings_obj, summary=summary)

@@ -11,7 +11,10 @@ from app.core.auth import (
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.workspace_context import set_workspace_rls
-from app.modules.guard.models import GuardAuditEvent, GuardConfig, GuardSession, chain_begin, chain_seal, get_policy_hash
+from app.modules.guard.audit_redaction import scrub_json, scrub_text
+from app.modules.guard.models import (
+    GuardAuditEvent, GuardConfig, GuardSession, _chain_tail, chain_begin, chain_seal, get_policy_hash,
+)
 from app.modules.guard.routers.events_common import (
     EventOut,
     HookEvent,
@@ -293,6 +296,9 @@ def ingest_event(
         raise HTTPException(status_code=404, detail="workspace_id not found in guard_config")
 
     now = _now()
+    # Redact server-side before anything is persisted, notified or returned: the
+    # CLI redacts locally, but the server does not rely on that (#2688).
+    rule_message = scrub_text(body.rule_message)
 
     # 1. Compute hash-chain + policy BOM fields before insert
     _chain_ts, prev_hash = chain_begin(db, ws_uuid)
@@ -313,11 +319,11 @@ def ingest_event(
         session_id=body.session_id,
         user_email=actor_email,
         ai_tool=body.ai_tool,
-        tool_call=body.tool_call,
-        input_summary=_decoded_input_summary(body),
+        tool_call=scrub_text(body.tool_call),
+        input_summary=scrub_text(_decoded_input_summary(body)),
         decision=body.decision,
         rule_id=body.rule_id,
-        rule_message=body.rule_message,
+        rule_message=rule_message,
         tokens_before=body.tokens_before,
         tokens_after=body.tokens_after,
         usage_source=client_usage_provenance(body.tokens_before, body.tokens_after)[0],
@@ -330,7 +336,7 @@ def ingest_event(
         duration_ms=body.duration_ms,
         tool_use_id=body.tool_use_id,
         hook_session_id=body.hook_session_id,
-        blast_radius=body.blast_radius,
+        blast_radius=scrub_json(body.blast_radius),
         ts=_chain_ts,
         previous_hash=prev_hash,
         policy_hash=policy_hash,
@@ -345,7 +351,7 @@ def ingest_event(
                    if verification else {}),
             } or None
         ),
-        evaluated_rules=body.evaluated_rules,
+        evaluated_rules=scrub_json(body.evaluated_rules),
         defense_score=body.defense_score,
     )
     db.add(chain_seal(event))
@@ -391,6 +397,10 @@ def ingest_event(
             db.flush()
             resolved_session_id = str(new_sess.id)
         event.session_id = uuid.UUID(resolved_session_id)
+        # session_id is a hashed column. The chain lock taken by chain_begin is still
+        # held and this row is the chain tail, so re-sealing here keeps entry_hash
+        # equal to the stored record (a stale seal reads as tampering to the verifier).
+        chain_seal(event)
         db.flush()
 
     if resolved_session_id:
@@ -429,7 +439,7 @@ def ingest_event(
         projection_message = persist_audit_event_projection(
             db,
             event,
-            evaluated_rules=body.evaluated_rules,
+            evaluated_rules=event.evaluated_rules,
             now=now,
         )
 
@@ -455,7 +465,7 @@ def ingest_event(
             clerk_user_id=actor_clerk_user_id,
             ai_tool=body.ai_tool,
             rule_id=body.rule_id,
-            rule_message=body.rule_message,
+            rule_message=rule_message,
         )
 
     # Spend budget check + security loop scan (background — non-fatal)
@@ -466,9 +476,9 @@ def ingest_event(
         automation_security_scan=bool(config.automation_security_scan),
         ai_tool=body.ai_tool,
         rule_id=body.rule_id,
-        rule_message=body.rule_message,
+        rule_message=rule_message,
         user_email=actor_email,
-        blast_radius=body.blast_radius,
+        blast_radius=event.blast_radius,
         event_id=str(event.id),
     )
 
@@ -581,6 +591,21 @@ def update_usage(
     cost_after = (0.0 if event.decision == "blocked" else cost_before) if cost_before is not None else None
     tokens_saved = body.tokens_input if event.decision == "blocked" else (0 if cost_before is not None else None)
 
+    # tokens/cost/duration/outcome/blast_radius/result_summary are hashed columns of an
+    # already-sealed row. Take the chain lock and only rewrite the row when it is still
+    # the chain tail, then re-seal it so the stored record keeps matching entry_hash.
+    # A later row links to this row's entry_hash, so a non-tail row cannot be re-sealed
+    # without rewriting history; that case is logged (chain will report it) not hidden.
+    sealed = bool(getattr(event, "entry_hash", None))
+    resealable = False
+    if sealed:
+        chain_begin(db, ws_uuid)
+        tail = _chain_tail(db, ws_uuid)
+        resealable = tail is not None and tail.entry_hash == getattr(event, "entry_hash", None)
+        if not resealable:
+            log.warning("guard.events.usage_backfill_on_sealed_row", event_id=str(event.id),
+                        workspace_id=str(ws_uuid), chain_verifiable=False)
+
     event.tokens_before   = body.tokens_input
     event.tokens_after    = body.tokens_output
     # #2069 — hook/CLI reports are client-reported, never provider-verified.
@@ -592,11 +617,13 @@ def update_usage(
     if body.duration_ms is not None:
         event.duration_ms = body.duration_ms
     if body.blast_radius is not None:
-        event.blast_radius = body.blast_radius
+        event.blast_radius = scrub_json(body.blast_radius)
     if body.execution_status is not None:
         event.execution_status = body.execution_status
     if body.result_summary is not None:
-        event.result_summary = body.result_summary
+        event.result_summary = scrub_text(body.result_summary)
+    if resealable:
+        chain_seal(event)
 
     db.commit()
 

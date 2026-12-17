@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_workspace_id, require_permission
 from app.core.database import get_db
+from app.modules.guard.audit_redaction import scrub_text
 from app.guard.receipts import build_receipt_url, hash_share_token, mint_share_token
 
 log = structlog.get_logger(__name__)
@@ -42,11 +43,11 @@ def _row_to_receipt(row) -> dict:
         "ts": row.ts.isoformat() if row.ts else None,
         "decision": row.decision,
         "rule_id": row.rule_id,
-        "rule_message": row.rule_message,
+        "rule_message": scrub_text(row.rule_message),
         "provider": row.provider,
         "model": row.model,
         "ai_tool": row.ai_tool,
-        "input_summary": row.input_summary,
+        "input_summary": scrub_text(row.input_summary),
         "evaluated_rules": row.evaluated_rules,
         "defense_score": row.defense_score,
         "conductai_run_id": row.conductai_run_id,

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, PrivateAttr, model_validator
 from app.modules.guard.session_usage import UsageSlice
 from app.core.config import settings
 from app.models.workspace import Workspace
+from app.modules.guard.audit_redaction import scrub_json, scrub_text
 from app.modules.guard.models import GuardAuditEvent
 
 log = structlog.get_logger("app.modules.guard.routers.events")
@@ -259,10 +260,10 @@ def _event_to_dict(e: GuardAuditEvent) -> dict:
         "source": e.source or "hook",
         "provider": e.provider,
         "model": e.model,
-        "input_summary": e.input_summary,
+        "input_summary": scrub_text(e.input_summary),
         "decision": e.decision,
         "rule_id": e.rule_id,
-        "rule_message": e.rule_message,
+        "rule_message": scrub_text(e.rule_message),
         "tokens_before": e.tokens_before,
         "tokens_after": e.tokens_after,
         "tokens_saved": e.tokens_saved,
@@ -273,8 +274,8 @@ def _event_to_dict(e: GuardAuditEvent) -> dict:
         "conductai_workflow_id": e.conductai_workflow_id,
         "duration_ms": e.duration_ms,
         "execution_status": e.execution_status,
-        "result_summary": e.result_summary,
-        "blast_radius": e.blast_radius,
+        "result_summary": scrub_text(e.result_summary),
+        "blast_radius": scrub_json(e.blast_radius),
         "ts": e.ts.isoformat(),
         "entry_hash": e.entry_hash,
         "evaluated_rules": e.evaluated_rules,

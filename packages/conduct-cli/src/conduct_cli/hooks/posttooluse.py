@@ -18,6 +18,7 @@ from conduct_cli.hooks.base import (
     record_hook_heartbeat,
     run_drain_daemon,
 )
+from conduct_cli.hooks.summary_redaction import redact_text
 from conduct_cli.tool_correlation import correlation_id_for_tool_use
 from conduct_cli.hooks.pretooluse import (
     _already_warned_this_session,
@@ -278,7 +279,7 @@ def main() -> None:
     _resp_str = str(tool_response)
     if data.get("error") or "Error" in _resp_str[:100]:
         execution_status = "error"
-        result_summary   = _resp_str[:200] or None
+        result_summary   = redact_text(_resp_str)[:200] or None  # redact, then bound
     else:
         execution_status = "success"
         result_summary   = None

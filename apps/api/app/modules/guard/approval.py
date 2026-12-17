@@ -20,6 +20,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from app.core.pii import redact_secrets
+from app.modules.guard.audit_redaction import scrub_text
 from app.modules.guard.models import GuardApprovalRequest, GuardAuditEvent, chain_begin, chain_seal, get_policy_hash
 
 log = structlog.get_logger(__name__)
@@ -143,8 +144,8 @@ def create_approval_request(
         workspace_id=ws,
         rule_id=str(rule.get("id") or rule.get("rule_id") or "unknown"),
         rule_pack=rule.get("pack") or rule.get("pack_slug"),
-        rule_message=rule.get("message"),
-        tool_name=tool_name,
+        rule_message=scrub_text(rule.get("message")),
+        tool_name=scrub_text(tool_name),
         tool_input=_snapshot_input(tool_input),
         requester_email=requester_email,
         requester_user_id=requester_user_id,
@@ -172,9 +173,9 @@ def create_approval_request(
         db.add(chain_seal(GuardAuditEvent(
             workspace_id=ws,
             ai_tool=surface or "unknown",
-            tool_call=tool_name,
+            tool_call=scrub_text(tool_name),
             source="hook" if surface != "workflow" else "workflow",
-            input_summary=(rule.get("message") or "")[:500],
+            input_summary=(scrub_text(rule.get("message")) or "")[:500],
             decision="approval_pending",
             rule_id=row.rule_id,
             rule_message=row.rule_message,

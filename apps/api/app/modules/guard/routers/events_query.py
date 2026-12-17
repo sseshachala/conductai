@@ -428,6 +428,7 @@ def ingest_batch(
 def verify_audit_chain(
     db: Session = Depends(get_db),
     workspace_id: str = Depends(get_workspace_id),
+    _: str = Depends(require_permission("platform.audit_log.view")),
 ):
     """Authenticate archived boundaries, then verify the retained chain."""
     from app.modules.guard.audit_retention import verify_audit_history
@@ -437,6 +438,9 @@ def verify_audit_chain(
         "known_append_races": result.get("known_append_races", 0),
         "known_append_race_details": result.get("known_append_race_details", []),
         "chain_complete_from": result.get("chain_complete_from"),
+        "evidence": result.get("evidence", "unknown"),
+        "unchained_rows": result.get("unchained_rows"),
+        "in_flight_rows": result.get("in_flight_rows"),
     }
 
 
