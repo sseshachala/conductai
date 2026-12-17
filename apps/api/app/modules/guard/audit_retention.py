@@ -16,6 +16,7 @@ from app.modules.guard.audit_archive import (
     persist_archive, read_verified_archive, verify_manifest,
 )
 from app.modules.guard.audit_chain import ChainBroken, ChainWalker
+from app.modules.guard.audit_chain_report import ChainCollector
 from app.modules.guard.audit_signing import verify_latest_checkpoint
 from app.modules.guard.models import (
     BudgetReservation, GuardAuditArchiveSegment, GuardAuditEvent, GuardAuditRetentionHold,
@@ -257,40 +258,88 @@ def _evidence_coverage(db, workspace_id, chained_total: int) -> dict:
     return {"evidence": evidence, "unchained_rows": unchained, "in_flight_rows": in_flight}
 
 
-def verify_audit_history(db, workspace_id, *, settings_obj=settings) -> dict:
-    """Walk the retained chain. ``valid`` is False only for real breaks; pre-#2518
-    append-race forks (every entry_hash correct) are reported under
-    ``known_append_races`` and do not invalidate the chain."""
+def _report_fields(collector: ChainCollector) -> dict:
+    segments = collector.finish()
+    return {
+        "breaks": collector.breaks, "breaks_total": collector.break_total,
+        "breaks_omitted": collector.break_total - len(collector.breaks),
+        "break_kinds": dict(collector.kind_counts),
+        "explained_breaks": collector.explained_breaks, "unexplained_breaks": collector.unexplained_breaks,
+        "segments": segments, "segments_total": collector.segments_total,
+        "segments_omitted": collector.segments_total - len(segments),
+        "verified_rows": collector.verified_rows,
+        "verified_continuously_since": collector.verified_continuously_since,
+    }
+
+
+def _checkpoint_start(db, workspace_id, checkpoint) -> tuple[str | None, object | None, str]:
+    """(head_entry_hash, head row, reason) to start from; head is None when it cannot be used."""
+    if checkpoint["status"] != "valid":
+        return None, None, f"latest checkpoint is {checkpoint['status']}"
+    from app.modules.guard.audit_signing import latest_checkpoint
+
+    head_hash = (latest_checkpoint(db, workspace_id) or {}).get("head_entry_hash")
+    head = db.query(GuardAuditEvent).filter(
+        GuardAuditEvent.workspace_id == workspace_id, GuardAuditEvent.entry_hash == head_hash,
+        GuardAuditEvent.archive_segment_id.is_(None)).first() if head_hash else None
+    return head_hash, head, "" if head is not None else "checkpoint head row is not in the retained chain"
+
+
+def verify_audit_history(db, workspace_id, *, settings_obj=settings, from_checkpoint=False) -> dict:
+    """Walk the whole retained chain and report every break (#2839).
+
+    ``valid`` is False when any break exists (explained or not) or the signed checkpoint
+    fails; pre-#2518 append-race forks (every entry_hash correct) are reported under
+    ``known_append_races`` and do not invalidate the chain. ``unexplained_breaks`` and
+    ``explained_breaks`` separate known post-seal mutations from everything else, and
+    ``segments`` / ``verified_continuously_since`` say which rows verified. With
+    ``from_checkpoint`` the walk starts after the latest valid signed checkpoint head, so an
+    older break cannot mask later segments; ``checkpoint_anchor`` says whether that was used.
+    Nothing here rewrites or repairs a stored row.
+    """
     workspace_id = UUID(str(workspace_id))
     first_ts = last_ts = broken_at = None
     count = 0
     summary = {"total": 0, "first_ts": None, "last_ts": None}
-    walker = ChainWalker()
+    collector = ChainCollector()
+    anchor = {"requested": bool(from_checkpoint), "used": False}
 
     def races() -> dict:
-        found = walker.known_append_races
+        found = collector.known_append_races
         return {"known_append_races": len(found), "known_append_race_details": found[:KNOWN_RACE_DETAIL_LIMIT],
-                "chain_complete_from": _complete_from(db, workspace_id), **_evidence_coverage(db, workspace_id, count)}
+                "chain_complete_from": _complete_from(db, workspace_id), "checkpoint_anchor": anchor,
+                **_evidence_coverage(db, workspace_id, count), **_report_fields(collector)}
 
     try:
-        _, walker.previous, _ = checkpoint_anchor(db, workspace_id, settings_obj, summary=summary)
+        _, collector.previous, _ = checkpoint_anchor(db, workspace_id, settings_obj, summary=summary)
         count, first_ts, last_ts = summary["total"], summary["first_ts"], summary["last_ts"]
+        checkpoint = verify_latest_checkpoint(db, workspace_id)
         query = db.query(GuardAuditEvent).filter(
-            GuardAuditEvent.workspace_id == workspace_id, GuardAuditEvent.archive_segment_id.is_(None),
-        ).order_by(GuardAuditEvent.ts, GuardAuditEvent.id).yield_per(100)
-        for row in query:
+            GuardAuditEvent.workspace_id == workspace_id, GuardAuditEvent.archive_segment_id.is_(None))
+        if from_checkpoint:
+            head_hash, head, reason = _checkpoint_start(db, workspace_id, checkpoint)
+            if head is None:
+                anchor["reason"] = reason
+            else:
+                anchor.update(used=True, checkpoint_ts=checkpoint["ts"], row_count=checkpoint["row_count"],
+                              head_entry_hash=head_hash)
+                collector.previous = head_hash
+                count, first_ts = 0, None  # rows up to the head are covered by the signature, not re-walked
+                query = query.filter(sa.tuple_(GuardAuditEvent.ts, GuardAuditEvent.id) > (head.ts, head.id))
+        for row in query.order_by(GuardAuditEvent.ts, GuardAuditEvent.id).yield_per(100):
             count += 1
             first_ts = first_ts or row.ts.isoformat()
             last_ts = row.ts.isoformat()
-            broken_at = last_ts
-            verify_event_rows([_snapshot(row)], walker=walker)
-        checkpoint = verify_latest_checkpoint(db, workspace_id)
+            before = collector.break_total
+            collector.feed(_snapshot(row))
+            if broken_at is None and collector.break_total > before:
+                broken_at = last_ts
         if checkpoint["status"] not in ("none", "valid"):
             return {"valid": False, "total": count, "verified_from": first_ts,
-                    "broken_at": "checkpoint_" + checkpoint["status"], "last_event": last_ts,
+                    "broken_at": broken_at or "checkpoint_" + checkpoint["status"], "last_event": last_ts,
                     "checkpoint": checkpoint, **races()}
-        return {"valid": True, "total": count, "verified_from": first_ts, "broken_at": None,
-                "last_event": last_ts, "checkpoint": checkpoint, **races()}
+        return {"valid": collector.break_total == 0, "total": count, "verified_from": first_ts,
+                "broken_at": broken_at, "last_event": last_ts, "checkpoint": checkpoint, **races()}
     except (ArchiveIntegrityError, KeyError, ValueError):
         return {"valid": False, "total": count, "verified_from": first_ts,
                 "broken_at": broken_at or "archive_checkpoint", "last_event": last_ts, **races()}

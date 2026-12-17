@@ -84,6 +84,9 @@ export interface ChainVerifyOut {
   first_event: string | null
   last_event: string | null
   verified_at: string
+  explained_breaks?: number
+  unexplained_breaks?: number
+  verified_continuously_since?: string | null
 }
 
 export interface KpisOut {

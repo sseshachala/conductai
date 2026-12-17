@@ -116,6 +116,12 @@ export function AuditIntegritySection({
                   {!chain.valid && chain.broken_at && (
                     <span style={{ fontSize: 12, color: "var(--err)" }}>First broken link: {new Date(chain.broken_at).toLocaleString()}</span>
                   )}
+                  {!chain.valid && chain.unexplained_breaks !== undefined && (
+                    <span style={{ fontSize: 12, color: "var(--text-3)" }}>
+                      {chain.unexplained_breaks.toLocaleString()} unexplained · {(chain.explained_breaks ?? 0).toLocaleString()} known historical defects
+                      {chain.verified_continuously_since && <> · verified continuously since {new Date(chain.verified_continuously_since).toLocaleString()}</>}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div style={{ fontSize: 12, color: "var(--text-3)" }}>

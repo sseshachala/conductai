@@ -121,16 +121,22 @@ def _is_archived(rec: dict) -> bool:
 
 def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
                  require_checkpoint: bool = False, bundled_keys=None) -> dict:
-    """Walk NDJSON lines. Returns {ok, rows, chained, anchor, versions, linkage_only,
-    known_append_races, checkpoint, broken}; ``broken`` is the first failure.
+    """Walk NDJSON lines past every break. Returns {ok, rows, chained, anchor, versions,
+    linkage_only, known_append_races, checkpoint, broken, breaks, ...}.
+
+    ``broken`` is the first break (kept for compatibility); ``breaks`` lists every break
+    with its kind and classification (``audit_report.py``), ``segments`` the verified runs
+    and ``explained_breaks`` / ``unexplained_breaks`` the counts. ``ok`` is False when any
+    break exists.
 
     A signed chain-head checkpoint (export trailer, or ``checkpoint``) is verified
     after the chain walk: signature, then that the export reaches its head and
     row_count. ``keys`` (key_id -> {alg, public_key}) are the independently
-    obtained verification keys; without them the keys bundled with the
-    checkpoint are used and reported as untrusted.
+    obtained verification keys; without them the keys bundled with the checkpoint are
+    used and reported as untrusted.
     """
     from conduct_cli import audit_checkpoint as _checkpoint
+    from conduct_cli import audit_report as _rep
 
     previous: str | None = None
     trailer = None  # (line_no, record) of the export's checkpoint trailer
@@ -141,12 +147,14 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
     versions: dict[int, int] = {}
     races: list[dict] = []
     children: dict[str, tuple[str, str]] = {}  # previous_hash -> (id, ts) of first child
+    pending_gaps: dict[str, dict | None] = {}
+    report = _rep.Report()
 
-    def broken(line_no, rec, reason, expected=None, actual=None):
-        return {"ok": False, "rows": rows, "chained": chained, "anchor": anchor,
-                "versions": versions, "linkage_only": linkage_only, "known_append_races": races,
-                "broken": {"line": line_no, "id": (rec or {}).get("id"), "reason": reason,
-                           "expected": expected, "actual": actual}}
+    def broken_result(**extra) -> dict:
+        report.finish()
+        return {"ok": False, "rows": rows, "chained": chained, "anchor": anchor, "versions": versions,
+                "linkage_only": linkage_only, "known_append_races": races, "broken": _brief(report.first),
+                **report.fields(), **extra}
 
     for line_no, raw in enumerate(lines, 1):
         if not raw.strip():
@@ -157,21 +165,33 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
             if not isinstance(rec, dict):
                 raise ValueError("not an object")
         except ValueError as exc:
-            return broken(line_no, None, f"invalid JSON: {exc}")
+            report.add_break(line_no, None, _rep.UNVERIFIABLE, f"invalid JSON: {exc}")
+            report.close()
+            continue
         if rec.get("kind") == _checkpoint.TRAILER_KIND and isinstance(rec.get("checkpoint"), dict):
             rows -= 1  # trailer, not an event
             trailer = (line_no, rec)
             continue
         if not rec.get("entry_hash"):
             continue  # not chained
+        prev = rec.get("previous_hash") or ""
+        position_now = chained + 1
+
+        def unverifiable(reason: str) -> None:
+            nonlocal previous, chained
+            report.add_break(line_no, rec, _rep.UNVERIFIABLE, reason, position=position_now)
+            report.close()
+            previous, chained = rec["entry_hash"], chained + 1  # keep walking from the stored hash
+
         missing = [k for k in _REQUIRED if k not in rec]
         if missing:
-            return broken(line_no, rec, f"missing fields: {', '.join(missing)}")
-        prev = rec.get("previous_hash") or ""
+            unverifiable(f"missing fields: {', '.join(missing)}")
+            continue
         try:
             version = int(rec.get("hash_version") or 1)
         except (TypeError, ValueError):
-            return broken(line_no, rec, f"invalid hash_version: {rec.get('hash_version')!r}")
+            unverifiable(f"invalid hash_version: {rec.get('hash_version')!r}")
+            continue
         if version == 1:
             expected = compute_entry_hash(rec["ts"], rec.get("tool_call"), rec["decision"], prev)
         elif version in (2, 3):
@@ -182,24 +202,47 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
                 try:
                     expected = compute_entry_hash_v2(rec, prev, version)
                 except KeyError as exc:
-                    return broken(line_no, rec, f"export lacks hashed field(s): {exc.args[0]}")
+                    unverifiable(f"export lacks hashed field(s): {exc.args[0]}")
+                    continue
                 except (ValueError, TypeError) as exc:
-                    return broken(line_no, rec, f"unparseable field: {exc}")
+                    unverifiable(f"unparseable field: {exc}")
+                    continue
         else:
-            return broken(line_no, rec, f"unknown hash_version {version}")
-        if expected is not None and rec["entry_hash"] != expected:
-            return broken(line_no, rec, "entry_hash does not match recomputed hash", expected, rec["entry_hash"])
+            unverifiable(f"unknown hash_version {version}")
+            continue
         try:
             ts = _format_ts(rec["ts"])
         except (ValueError, TypeError) as exc:
-            return broken(line_no, rec, f"unparseable ts: {exc}")
+            unverifiable(f"unparseable ts: {exc}")
+            continue
+        hash_ok = expected is None or rec["entry_hash"] == expected
+        if not hash_ok:
+            entry = report.add_break(line_no, rec, _rep.HASH_MISMATCH,
+                                     "entry_hash does not match recomputed hash", position=position_now,
+                                     expected=expected, actual=rec["entry_hash"])
+            fields = _rep.explain_mismatch(rec, prev, version, compute_entry_hash_v2, report.budget)
+            if fields:
+                report.explain(entry, fields)
+        link_ok = True
         if previous is None:
             anchor = prev
         elif not allow_gaps and prev != previous:
             sibling = children.get(prev)
-            if sibling is None or ts >= APPEND_RACE_FIXED_AT or sibling[1] >= APPEND_RACE_FIXED_AT:
-                return broken(line_no, rec, "previous_hash does not match prior row's entry_hash", previous, prev)
-            races.append({"line": line_no, "id": rec.get("id"), "sibling_id": sibling[0], "ts": ts})
+            if sibling is not None and ts < APPEND_RACE_FIXED_AT and sibling[1] < APPEND_RACE_FIXED_AT:
+                races.append({"line": line_no, "id": rec.get("id"), "sibling_id": sibling[0], "ts": ts})
+            else:
+                link_ok = False
+                kind = (_rep.LINK_MISMATCH if not prev else _rep.REORDER if prev in by_hash else _rep.GAP)
+                entry = report.add_break(line_no, rec, kind, "previous_hash does not match prior row's entry_hash",
+                                         position=position_now, expected=previous, actual=prev)
+                if kind == _rep.GAP:
+                    pending_gaps[prev] = entry if report.breaks and report.breaks[-1] is entry else None
+        if rec["entry_hash"] in pending_gaps:  # a displaced row reappears later: gap -> reorder
+            report.reclassify_gap(pending_gaps.pop(rec["entry_hash"]))
+        if hash_ok:
+            report.verified(line_no, rec.get("id"), ts, new=not link_ok or previous is None)
+        else:
+            report.close()
         children.setdefault(prev, (str(rec.get("id")), ts))
         if len(children) > _FORK_WINDOW:
             del children[next(iter(children))]
@@ -214,24 +257,33 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
         previous = rec["entry_hash"]
         chained += 1
     if chained == 0:
+        if report.break_total:
+            return broken_result()
         # Missing evidence is not a pass: an empty export, or one whose rows carry no chain
         # fields, verified nothing. (A signed checkpoint cannot rescue it: it has no rows to reach.)
-        return {"ok": False, "rows": rows, "chained": 0, "anchor": None, "versions": versions,
-                "linkage_only": linkage_only, "known_append_races": races,
-                "broken": {"line": 0, "id": None, "expected": None, "actual": None,
-                           "reason": "no chained audit rows in the export: nothing was verified "
-                                     "(empty export, or only rows written before chaining)"}}
+        report.add_break(0, None, _rep.UNVERIFIABLE,
+                         "no chained audit rows in the export: nothing was verified "
+                         "(empty export, or only rows written before chaining)")
+        return broken_result()
+    if report.break_total:
+        return broken_result(checkpoint={"status": "none", "reason": None, "trusted_keys": False})
+    report.finish()
     result = {"ok": True, "rows": rows, "chained": chained, "anchor": anchor, "versions": versions,
               "linkage_only": linkage_only, "known_append_races": races, "broken": None,
-              "checkpoint": {"status": "none", "reason": None, "trusted_keys": False}}
+              "checkpoint": {"status": "none", "reason": None, "trusted_keys": False}, **report.fields()}
     cp, bundled = checkpoint, {}
     cp_line = 0
     if cp is None and trailer is not None:
         cp_line, cp, bundled = trailer[0], trailer[1]["checkpoint"], trailer[1].get("keys") or {}
+
+    def fail(reason: str, line: int = 0) -> None:
+        entry = report.add_break(line, None, _rep.CHECKPOINT, reason)
+        result.update(ok=False, broken=_brief(entry), breaks=report.breaks, breaks_total=report.break_total,
+                      break_kinds=report.kinds, unexplained_breaks=report.unexplained)
+
     if cp is None:
         if require_checkpoint:
-            result.update(ok=False, broken={"line": 0, "id": None, "expected": None, "actual": None,
-                          "reason": "no signed checkpoint in the export (--require-checkpoint)"})
+            fail("no signed checkpoint in the export (--require-checkpoint)")
         return result
     use_keys = keys if keys is not None else (bundled or bundled_keys or {})
     result["checkpoint"] = {"status": "invalid", "reason": None, "trusted_keys": keys is not None,
@@ -243,9 +295,14 @@ def verify_lines(lines, *, allow_gaps: bool = False, checkpoint=None, keys=None,
     except _checkpoint.CheckpointError as exc:
         result["checkpoint"].update(status=exc.status, reason=exc.reason)
         if not (exc.status == "unverifiable" and allow_gaps):
-            result.update(ok=False, broken={"line": cp_line, "id": None, "expected": None, "actual": None,
-                                            "reason": "checkpoint: " + exc.reason})
+            fail("checkpoint: " + exc.reason, cp_line)
     return result
+
+
+def _brief(entry: dict | None) -> dict | None:
+    if entry is None:
+        return None
+    return {key: entry.get(key) for key in ("line", "id", "reason", "expected", "actual", "kind", "classification")}
 
 
 def cmd_audit(args) -> None:
@@ -289,10 +346,33 @@ def cmd_audit(args) -> None:
                   f"{APPEND_RACE_FIXED_AT[:10]} (concurrent writers linked to the same row; every entry "
                   f"hash is valid; not tampering): {ids}")
         return
+    _print_breaks(result, allow_known=getattr(args, "allow_known_defects", False))
+
+
+def _print_breaks(result: dict, *, allow_known: bool) -> None:
     b = result["broken"]
     print(f"BROKEN at line {b['line']} (id {b['id']}): {b['reason']}", file=sys.stderr)
     if b["expected"] is not None:
         print(f"  expected: {b['expected']}\n  actual:   {b['actual']}", file=sys.stderr)
+    unexplained, explained = result["unexplained_breaks"], result["explained_breaks"]
+    print(f"{result['breaks_total']} break(s): {unexplained} unexplained, {explained} explained "
+          "(known post-seal mutations: session_id set or usage backfilled after sealing)", file=sys.stderr)
+    for brk in result["breaks"]:
+        tail = f" fields={','.join(brk['fields'])}" if brk["fields"] else ""
+        print(f"  line {brk['line']} id {brk['id']} {brk['kind']} [{brk['classification']}]{tail}: "
+              f"{brk['reason']}", file=sys.stderr)
+    if result["breaks_omitted"]:
+        print(f"  ... {result['breaks_omitted']} more break(s) not listed (counts above are exact)", file=sys.stderr)
+    since = result.get("verified_continuously_since")
+    print(f"Verified {result['verified_rows']} of {result['chained']} chained row(s) in "
+          f"{result['segments_total']} segment(s)"
+          + (f"; verified continuously since {since}." if since else "; the newest row is not verified."),
+          file=sys.stderr)
+    print("Evidence is reported as recorded; nothing was repaired or rewritten.", file=sys.stderr)
+    if unexplained == 0 and result["checkpoint"].get("status") != "invalid" and allow_known:
+        print(f"OK with known defects: no unexplained break; {explained} known historical defect(s) "
+              "accepted by --allow-known-defects. No tampering was detected.")
+        return
     sys.exit(1)
 
 
@@ -323,6 +403,9 @@ def register_audit(sub) -> None:
                    "used and reported as untrusted")
     v.add_argument("--checkpoint", help="JSON file holding a checkpoint (an audit feed page or "
                    "{checkpoint, keys}) to check instead of the export's trailer")
+    v.add_argument("--allow-known-defects", action="store_true",
+                   help="Exit 0 when every break is a known post-seal mutation (session_id or usage fields "
+                   "changed after sealing). Any unexplained break still exits 1")
     v.add_argument("--require-checkpoint", action="store_true",
                    help="Fail when the export carries no signed checkpoint")
     from conduct_cli.commands.audit_feed import register_feed
