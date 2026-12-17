@@ -301,7 +301,7 @@ def register_guard_parser(sub):
     links_p.add_argument("--offset", type=int, default=0, help="Next page offset from list")
 
     # conduct guard watch
-    watch_p = guard_sub.add_parser("watch", help="Start background daemon — scans every 15 min, auto-pushes to Guard")
+    watch_p = guard_sub.add_parser("watch", help="Start consented background sync every 15 min (see: conduct scan sync --monitor)")
     watch_p.add_argument("--stop",   action="store_true", help="Stop the running watch daemon")
     watch_p.add_argument("--status", action="store_true", help="Show whether the watch daemon is running")
 

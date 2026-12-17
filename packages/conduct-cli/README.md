@@ -37,6 +37,21 @@ Unreadable or invalid configuration coverage is explicit. Exit codes: `0` scan c
 
 The report stays anonymous and local, including on a machine already signed in. Optional `conduct login --no-sync` connects an account separately; this scan does not upload or attach its report. See the [local scan and account handoff](https://github.com/sseshachala/conductai/blob/main/docs/reference/local-scan.md) for the implemented boundary and remaining account-sync work.
 
+### Optional dashboard sync (opt-in)
+
+`conduct scan` never uploads. To send this machine's configuration metadata to the Discovery page of your selected workspace, opt in separately:
+
+```bash
+conduct scan sync --preview   # list the exact fields and print the payload; sends nothing
+conduct scan sync             # asks for agreement once per workspace (or pass --yes), then syncs
+conduct scan sync --monitor   # sync now, then every 15 minutes in the background
+conduct scan sync --status    # consent, workspace, freshness, last drift; sends nothing
+conduct scan sync --stop      # withdraw consent and stop monitoring; sends nothing
+conduct scan sync --forget    # withdraw, stop and delete this machine's data from the workspace
+```
+
+Only sanitized inventory fields are sent: a random device ID, hashed installation IDs, tool names, detection type, evidence signals, true/false configuration flags, MCP entry shape (hashed ID, label, scope, transport) and drift counts. File contents, paths, command lines, environment values, URLs, tokens and the scan report itself stay local. Requests retry at most 3 times with backoff; a failed sync is recorded and the next one catches up. Agreement covers one workspace: after `conduct switch`, sync stops until you agree again. Data that stops updating is marked stale after 24 hours and removed after 90 days. `conduct guard watch` uses the same consent. Synced data is configuration observed, not proof of enforcement.
+
 ## Quick start with an account
 
 If an older Conduct setup copied tokens into MCP configuration, upgrade to 0.16.1 or later and migrate those entries:
@@ -74,6 +89,7 @@ conduct test --all
 | Command | Description |
 |---------|-------------|
 | `conduct scan` | Account-free local findings and explicit protection guidance; no network or configuration changes |
+| `conduct scan sync` | Opt-in upload of sanitized configuration metadata to the selected workspace, with monitoring, stop and forget |
 | `conduct login [--no-sync] [--token T] [--server URL]` | Sign in and save connection config to `~/.conduct/config.json`; runs `conduct guard sync` unless `--no-sync` |
 | `conduct switch [name]` | List workspaces or select one |
 | `conduct guard tool setup\|verify\|disable\|remove --tool T` | Reviewed per-client setup (`--dry-run`), harmless enforcement verification, safe removal |

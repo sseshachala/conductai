@@ -9,12 +9,18 @@ import { GuardList, GuardPageHeader, useCursorList } from "@/components/guard/co
 import { AskLensLink } from "@/components/glens/AskLensLink"
 import { useAuthFetch } from "@/hooks/useAuthFetch"
 import { API, guard } from "@/lib/api"
-import { discoveryLabel, discoveryTime, type DiscoveryAgent, type DiscoverySummary } from "@/lib/discovery"
+import {
+  discoveryLabel, discoveryTime, scanDriftLabel, scanSourceLabel,
+  type DiscoveryAgent, type DiscoverySummary, type ScanDrift,
+} from "@/lib/discovery"
 import { toolCatalog } from "@/lib/toolCatalog"
 import McpInventoryLinks from "@/components/guard/discovery/McpInventoryLinks"
 import { GuidedSteps, ProtectionStatus, VerifiedCell } from "@/components/guard/discovery/ProtectionStatus"
 
-type Scan = { id: string; status: string; triggered_by: string; started_at: string; agents_found: number; errors: string[] }
+type Scan = {
+  id: string; status: string; triggered_by: string; started_at: string; agents_found: number; errors: string[]
+  drift?: ScanDrift | null
+}
 const cell = "px-3 py-3 text-left align-top border-b border-stone-200 text-sm"
 
 function Evidence({ agent, workspaceId, close }: { agent: DiscoveryAgent; workspaceId: string; close: () => void }) {
@@ -136,6 +142,11 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loading && <p role="status">Loading discovery...</p>}
     {list.error && <p role="alert" className="text-red-700">Unable to load findings. Try again.</p>}
+    {summary && <p className="text-sm text-stone-600">
+      Configuration observed on synced machines. It is not proof that tool calls are governed or enforced.
+      {" "}Last successful scan: {discoveryTime(summary.last_successful_scan_at)}.
+      {summary.stale > 0 && ` ${summary.stale} stale (no update in 24 hours).`}
+    </p>}
     {summary && <dl className="grid grid-cols-2 gap-5 border-y border-stone-200 py-5 md:grid-cols-5">
       {[["Tool installations", summary.confirmed], ["Possible integrations", summary.possible_integrations],
         ["Recent hook activity", summary.recent_hook_evidence],
@@ -143,7 +154,9 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
         ["Needs review", summary.needs_attention]].map(([label, count]) =>
         <div key={label}><dt className="text-xs text-stone-500">{label}</dt><dd className="mt-1 text-2xl font-semibold">{count}</dd></div>)}
     </dl>}
-    {!loading && !error && summary?.total === 0 && <div className="py-8"><p>No discovery findings.</p><code className="text-sm">conduct guard discover</code></div>}
+    {!loading && !error && summary?.total === 0 && <div className="py-8"><p>No discovery findings.</p>
+      <p className="text-sm text-stone-600">Opt in from a machine to send its configuration metadata:</p>
+      <code className="text-sm">conduct scan sync</code></div>}
     {!!summary?.total && <>
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2"><Search size={16}/><input aria-label="Search tool or device" placeholder="Tool or device" value={query}
@@ -187,8 +200,9 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
     </details>
     {scans.length > 0 && <section className="border-t border-stone-200 pt-5">
       <h2 className="mb-3 text-base font-semibold">Recent scans</h2>
-      <div className="overflow-x-auto"><table className="w-full min-w-[600px]"><thead><tr>{["Started (UTC)", "Source", "Findings", "Status"].map(h => <th key={h} className={cell}>{h}</th>)}</tr></thead>
-        <tbody>{scans.map(s => <tr key={s.id}><td className={cell}>{discoveryTime(s.started_at)}</td><td className={cell}>{s.triggered_by}</td><td className={cell}>{s.agents_found}</td>
+      <div className="overflow-x-auto"><table className="w-full min-w-[600px]"><thead><tr>{["Started (UTC)", "Source", "Findings", "Drift", "Status"].map(h => <th key={h} className={cell}>{h}</th>)}</tr></thead>
+        <tbody>{scans.map(s => <tr key={s.id}><td className={cell}>{discoveryTime(s.started_at)}</td><td className={cell}>{scanSourceLabel(s.triggered_by)}</td><td className={cell}>{s.agents_found}</td>
+          <td className={cell}>{s.status === "deleted" ? "Machine data deleted" : scanDriftLabel(s.drift)}</td>
           <td className={cell}>{s.status}{s.errors?.length > 0 && <div className="text-xs text-amber-700">{s.errors.join(", ")}</div>}</td></tr>)}</tbody>
       </table></div>
     </section>}

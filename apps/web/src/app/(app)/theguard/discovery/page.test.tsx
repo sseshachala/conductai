@@ -204,3 +204,21 @@ describe("discovery evidence", () => {
     expect(state.agents).toHaveBeenCalledWith(state.fetch, 0, 100, "legacy")
   })
 })
+
+it("labels synced data as configuration observed and shows drift and withdrawals", async () => {
+  state.summary.mockResolvedValue({ total: 1, confirmed: 1, possible_integrations: 0, recent_hook_evidence: 1,
+    needs_attention: 0, legacy_unverified: 0, stale: 2, last_successful_scan_at: "2026-12-01T10:00:00Z" })
+  state.scans.mockResolvedValue([
+    { id: "s1", status: "complete", triggered_by: "watch", started_at: "2026-12-01T10:00:00Z", agents_found: 3, errors: [],
+      drift: { added: 1, removed: 2, changed: 0 } },
+    { id: "s2", status: "deleted", triggered_by: "forget", started_at: "2026-12-02T10:00:00Z", agents_found: 0, errors: [] },
+  ])
+  render(<DiscoveryPage />)
+  expect(await screen.findByText(/Configuration observed on synced machines\. It is not proof/)).toBeTruthy()
+  expect(screen.getByText(/2 stale \(no update in 24 hours\)/)).toBeTruthy()
+  expect(screen.queryByText(/protected/i)).toBeNull()
+  expect(screen.getByText("Monitoring")).toBeTruthy()
+  expect(screen.getByText("1 added, 2 removed, 0 changed")).toBeTruthy()
+  expect(screen.getByText("Sync withdrawn")).toBeTruthy()
+  expect(screen.getByText("Machine data deleted")).toBeTruthy()
+})

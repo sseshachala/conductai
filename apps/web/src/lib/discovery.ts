@@ -58,7 +58,20 @@ export interface DiscoverySummary {
   needs_attention: number
   stale: number
   legacy_unverified: number
+  last_successful_scan_at?: string | null
   verified_installations?: number
+}
+
+export type ScanDrift = { added: number; removed: number; changed: number }
+
+/** Recent-scan source and status, worded as configuration observed, never as protection. */
+export function scanSourceLabel(value: string): string {
+  return ({ cli: "CLI sync", watch: "Monitoring", forget: "Sync withdrawn" } as Record<string, string>)[value] ?? value
+}
+
+export function scanDriftLabel(drift: ScanDrift | null | undefined): string {
+  if (!drift) return "Baseline / not compared"
+  return `${drift.added} added, ${drift.removed} removed, ${drift.changed} changed`
 }
 
 export function discoveryLabel(value: string | null | undefined): string {
