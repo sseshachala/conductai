@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Changed
+- `conduct audit verify` (#2839) no longer stops at the first broken row. It reports every break with its kind (`entry_hash_mismatch`, `link_mismatch`, `gap`, `reorder`, `unverifiable`) and classifies hash mismatches as a known post-seal mutation (`session_id` or usage fields changed after sealing, with the field set) or unexplained, then lists the verified segments and "verified continuously since". It still exits 1 on any break; nothing is repaired or rewritten. The result gains `breaks`, `explained_breaks`, `unexplained_breaks`, `segments` and `verified_continuously_since`; `broken` remains the first break.
+
+### Added
+- `conduct audit verify --allow-known-defects` exits 0 when every break is a known post-seal mutation, and says so. Any unexplained break still exits 1.
+
 ## [0.22.0] - 2026-12-16
 
 ### Added

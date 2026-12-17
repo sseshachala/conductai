@@ -241,18 +241,34 @@ class ChainVerifyOut(BaseModel):
     evidence: str = "unknown"
     unchained_rows: Optional[int] = None
     in_flight_rows: Optional[int] = None
+    # #2839: every break, classified; verified segments. valid stays false while any break exists.
+    breaks: list[dict] = []
+    breaks_total: int = 0
+    breaks_omitted: int = 0
+    break_kinds: dict[str, int] = {}
+    explained_breaks: int = 0     # hash mismatches fully explained by known post-seal mutations
+    unexplained_breaks: int = 0   # everything else: investigate
+    segments: list[dict] = []
+    segments_total: int = 0
+    segments_omitted: int = 0
+    verified_rows: int = 0
+    verified_continuously_since: Optional[str] = None
+    checkpoint_anchor: Optional[dict] = None
 
 
 @router.get("/chain", response_model=ChainVerifyOut)
 def verify_chain(
     db: Session = Depends(get_db),
     workspace_id: str = Depends(get_workspace_id),
+    from_checkpoint: bool = Query(default=False, description="Start after the latest valid signed checkpoint"),
     _: str = Depends(require_permission("platform.audit_log.view")),
 ):
-    """Walk every audit event in insertion order and recompute the SHA-256 chain.
-    Returns valid=True only when every entry_hash matches its recomputed value."""
+    """Walk every audit event in order and recompute the SHA-256 chain, reporting every break.
+    Returns valid=True only when no break exists; breaks carry a classification and the
+    verified segments are listed."""
+    from app.modules.guard.audit_chain_report import report_view
     from app.modules.guard.audit_retention import verify_audit_history
-    result = verify_audit_history(db, workspace_id)
+    result = verify_audit_history(db, workspace_id, from_checkpoint=from_checkpoint)
     return ChainVerifyOut(
         valid=result["valid"],
         events_checked=result["total"],
@@ -266,6 +282,7 @@ def verify_chain(
         evidence=result.get("evidence", "unknown"),
         unchained_rows=result.get("unchained_rows"),
         in_flight_rows=result.get("in_flight_rows"),
+        **report_view(result),
     )
 
 
