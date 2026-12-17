@@ -17,8 +17,10 @@ SOURCE_ROLLBACK = "rollback"
 CONTENT_HASH_DOMAIN = "conduct.guard.policy.snapshot.v1"
 
 # Personas compared in diffs and warmed after publish. ``proxy`` is the legacy
-# name of ``gateway``; both resolve to the same rules.
+# name of ``gateway`` and the persona the gateway evaluates; custom gateway
+# rules are stored under it, so the gateway diff column includes its rules.
 DIFF_PERSONAS = ("agent", "gateway")
+GATEWAY_EVAL_PERSONA = "proxy"
 WARM_PERSONAS = ("agent", "proxy", "gateway")
 
 # Rule fields compared in a diff. Values appear only in the live draft diff;
