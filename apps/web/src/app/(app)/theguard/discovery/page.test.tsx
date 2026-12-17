@@ -123,6 +123,42 @@ describe("discovery evidence", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
+  it("shows configured, observed and verified separately with what the test proved (#2696)", async () => {
+    const protection = {
+      configured: { state: "configured", hooks: true, mcp: false, gateway: false, reported_at: "2026-10-02T12:21:00Z", proves: "Configuration alone does not show enforcement." },
+      observed: { state: "not_observed", last_observed_at: null, event_id: null, proves: "Hook ran, not that it blocks." },
+      verified: { state: "verified", synthetic: true as const, next_command: null, verified_at: "2026-10-02T12:30:00Z",
+        proves: "At 2026-10-02T12:30:00Z the hook blocked a synthetic canary.", rule_id: "conduct-verify-canary",
+        policy_hash: "hash16", allow_event_id: "allow-1", block_event_id: "block-1", identity: { kind: "user" } },
+    }
+    state.summary.mockResolvedValue({ total: 1, confirmed: 1, possible_integrations: 0, recent_hook_evidence: 0, needs_attention: 1, legacy_unverified: 0, verified_installations: 1 })
+    state.agents.mockResolvedValue([{ ...agent, hooks_status: "configured", protection, remediation: {
+      label: "Review and configure", command: "conduct guard tool setup --tool codex --dry-run", detail: "Review the planned edits.",
+      steps: [{ command: "conduct guard tool setup --tool codex --dry-run", description: "Review." },
+        { command: "conduct guard tool verify --tool codex", description: "Harmless canary." }] } }])
+    render(<DiscoveryPage />)
+    const table = await screen.findByRole("table", { name: "Discovered tool installations" })
+    expect(within(table).getAllByRole("cell").some(c => c.textContent?.startsWith("Verified"))).toBe(true)
+    expect(screen.getByText("Verified (synthetic test)")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Evidence" }))
+    const status = within(await screen.findByRole("region", { name: "Protection status" }))
+    expect(status.getByText("Not observed")).toBeInTheDocument()
+    expect(status.getByText(/blocked a synthetic canary/)).toBeInTheDocument()
+    expect(status.getByText("conduct-verify-canary")).toBeInTheDocument()
+    expect(status.getByRole("link", { name: "Blocked canary" })).toHaveAttribute("href", "/logs/guard?id=block-1")
+    const steps = within(screen.getByRole("list", { name: "Guided setup" }))
+    expect(steps.getByText("conduct guard tool verify --tool codex")).toBeInTheDocument()
+  })
+
+  it("never implies verification when the API does not report it", async () => {
+    render(<DiscoveryPage />)
+    const table = await screen.findByRole("table", { name: "Discovered tool installations" })
+    expect(within(table).getByText("Not reported")).toBeInTheDocument()
+    expect(screen.queryByText("Verified (synthetic test)")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Evidence" }))
+    expect(await screen.findByText(/does not report verification/)).toBeInTheDocument()
+  })
+
   it("filters loaded findings", async () => {
     render(<DiscoveryPage />)
     await screen.findByText("Codex")

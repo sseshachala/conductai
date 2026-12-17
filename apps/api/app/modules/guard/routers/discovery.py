@@ -14,6 +14,7 @@ from app.modules.guard.models import DiscoveredAgent, DiscoveryScan
 from app.modules.guard.discovery_inventory import (
     FRAMEWORKS, agent_view, clean_evidence, summarize, workspace_inventory, workspace_inventory_page,
 )
+from app.modules.guard.installation_protection import verified_count, with_protection
 from app.modules.guard.routers.mcp_reconciliation import router as mcp_reconciliation_router
 
 router = APIRouter(prefix="/guard/discover", tags=["guard"])
@@ -123,8 +124,10 @@ def list_scans(workspace_id: str = Depends(get_workspace_id), db: Session = Depe
 def list_agents(workspace_id: str = Depends(get_workspace_id), db: Session = Depends(get_db),
                 under_guard: bool | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                 inventory: Literal["all", "current", "legacy"] = "all"):
-    return workspace_inventory_page(db, workspace_id, inventory=inventory, under_guard=under_guard,
-                                    limit=limit, offset=offset)
+    agents = workspace_inventory_page(db, workspace_id, inventory=inventory, under_guard=under_guard,
+                                      limit=limit, offset=offset)
+    # Configured, observed and verified are reported separately (#2696).
+    return with_protection(db, workspace_id, agents)
 
 
 @router.post("/agents/{agent_id}/register")
@@ -138,7 +141,9 @@ def register_agent(agent_id: uuid.UUID, workspace_id: str = Depends(get_workspac
 
 @router.get("/summary")
 def discovery_summary(workspace_id: str = Depends(get_workspace_id), db: Session = Depends(get_db)):
-    result = summarize(workspace_inventory(db, workspace_id))
+    agents = with_protection(db, workspace_id, workspace_inventory(db, workspace_id))
+    result = summarize(agents)
+    result["verified_installations"] = verified_count(agents)
     latest = db.query(DiscoveryScan).filter(DiscoveryScan.workspace_id == uuid.UUID(workspace_id), DiscoveryScan.status == "complete").order_by(
         DiscoveryScan.completed_at.desc()).first()
     result["last_successful_scan_at"] = latest.completed_at if latest else None
