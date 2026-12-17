@@ -184,6 +184,32 @@ function ToolsSection() {
               <code className="font-mono text-xs text-stone-400 bg-stone-50 px-2 py-1 rounded">pip install conduct-cli</code>
             </div>
           </div>
+          {/* MCP Security Checker */}
+          <div className="rounded-2xl border border-stone-200 bg-white px-8 py-8 flex flex-col gap-5 hover:border-red-200 hover:shadow-sm transition-all">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-50 text-red-700 border border-red-100 px-2.5 py-1 rounded-full mb-3">
+                  Free · In your browser
+                </span>
+                <h2 className="text-2xl font-bold text-stone-900">MCP Security Checker</h2>
+                <p className="text-sm text-stone-500 mt-1">Check an MCP config before you trust it</p>
+              </div>
+              <span className="text-3xl font-black text-red-600">⚑</span>
+            </div>
+            <p className="text-sm text-stone-600 leading-relaxed">
+              Paste a Claude, Cursor, VS Code or Windsurf MCP configuration and get findings with masked evidence and a
+              manual fix. It runs in your browser: nothing is uploaded and no signup is needed.
+            </p>
+            <div className="mt-auto pt-4 border-t border-stone-100 flex items-center gap-3 flex-wrap">
+              <a
+                href="/tools/mcp-scanner"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors"
+              >
+                Check a config →
+              </a>
+              <code className="font-mono text-xs text-stone-400 bg-stone-50 px-2 py-1 rounded">conduct scan</code>
+            </div>
+          </div>
           {/* Session Report */}
           <div className="rounded-2xl border border-stone-200 bg-white px-8 py-8 flex flex-col gap-5 hover:border-amber-200 hover:shadow-sm transition-all">
             <div className="flex items-start justify-between">

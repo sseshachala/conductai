@@ -88,6 +88,7 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   route("/tools", 0.6),
   route("/tools/conduct-cli", 0.6),
   route("/tools/agent-booster", 0.6),
+  route("/tools/mcp-scanner", 0.6),
   route("/token-guardrails", 0.5),
   route("/blog", 0.8, "weekly"),
   ...BLOG_SLUGS.map((slug) => route(`/blog/${slug}`, 0.6)),
@@ -104,4 +105,4 @@ export const NON_INDEXED_ROUTES: Record<string, string> = {
  * Pages owned by other in-flight work. They may exist on disk without being listed
  * here yet; their owners add them to PUBLIC_ROUTES when they ship.
  */
-export const PENDING_OWNER_ROUTES: readonly string[] = ["/tools/mcp-scanner"]
+export const PENDING_OWNER_ROUTES: readonly string[] = []
