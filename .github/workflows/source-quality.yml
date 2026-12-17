@@ -31,7 +31,7 @@ jobs:
           python-version: "3.11"
       - name: Test the source-size checker
         working-directory: tools/source-quality
-        run: python -m unittest -v test_source_size
+        run: python -m unittest -v test_source_size test_code_quality
       - name: Check changed files against the merge base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -41,3 +41,12 @@ jobs:
           python tools/source-quality/check_source_size.py \
             --repo "$GITHUB_WORKSPACE" --base "$merge_base" --head "$HEAD_SHA" \
             > source-size-report.json
+      - name: Logging redaction and env-config checks (advisory)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          python tools/source-quality/check_code_quality.py \
+            --repo "$GITHUB_WORKSPACE" --base "$merge_base" --head "$HEAD_SHA" \
+            > code-quality-report.json
