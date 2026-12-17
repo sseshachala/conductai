@@ -18,6 +18,7 @@ export default function EnforcementPanel({
   const [denyOnError, setDenyOnError] = useState(true)
   const [notifyOnFailOpen, setNotifyOnFailOpen] = useState(true)
   const [argAnomalyEnabled, setArgAnomalyEnabled] = useState(false)
+  const [captureClientIp, setCaptureClientIp] = useState(true)
   const [enforcementError, setEnforcementError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -35,6 +36,7 @@ export default function EnforcementPanel({
       // arg_anomaly_enabled ships from #1715 — until that lands the API omits
       // the field and the toggle stays at its default of false.
       if (data.arg_anomaly_enabled !== undefined) setArgAnomalyEnabled(data.arg_anomaly_enabled)
+      if (data.capture_client_ip !== undefined) setCaptureClientIp(data.capture_client_ip)
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       if (msg.includes("404")) { setLoading(false); return }
@@ -246,6 +248,29 @@ export default function EnforcementPanel({
               rolling baselines. Numeric args use z-score, string args track
               never-seen hashes. Advisory audit events only — no enforcement.
               Thresholds (z-score, minimum samples) tuned via API PATCH.
+            </div>
+          </div>
+        </label>
+      </div>
+      <div className="card" style={{ padding: "18px 20px", minWidth: 0 }}>
+        <div className="eyebrow" style={{ marginBottom: 4 }}>Request origin</div>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
+          Each audit event records its session, device, hostname, OS and client version.
+        </div>
+        <label style={{ display: "flex", gap: 11, alignItems: "flex-start", cursor: isAdmin ? "pointer" : "default" }}
+          onClick={async () => {
+            if (!isAdmin) return
+            const next = !captureClientIp
+            setCaptureClientIp(next)
+            try { await patchConfig({ capture_client_ip: next }) }
+            catch { setCaptureClientIp(!next) }
+          }}>
+          <GuardToggle on={captureClientIp} onClick={() => {}} disabled={!isAdmin} />
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>Capture client IP</div>
+            <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
+              Store the caller&apos;s IP address on new audit events. Turn off to record no IP; events already
+              written keep theirs until retention clears them.
             </div>
           </div>
         </label>

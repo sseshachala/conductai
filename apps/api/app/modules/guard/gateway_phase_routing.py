@@ -178,7 +178,7 @@ async def parse_and_route(
             resolved_model=model,
             reason=_routing_meta.get("reason"),
         )
-    st.ai_tool = request.headers.get("x-conduct-ai-tool") or _infer_ai_tool(request)
+    st.ai_tool = (request.headers.get("x-conduct-ai-tool") or "").strip()[:50] or _infer_ai_tool(request)
     return None
 
 
@@ -209,7 +209,21 @@ async def load_request_context(st: GatewayCall) -> None:
     # from timestamps or client IP — attribution has to be honest.
     # Follow-up: signed session claims via Agent Identity (tracked
     # alongside #1968) will make this observable per-request.
-    st.hook_session_id = request.headers.get("x-conduct-session-id") or None
+    # Origin (session, host, OS, device, client version, IP) from the contract
+    # headers; values are untrusted and capped. Written by the audit writers via
+    # the request-scoped context, which also drops the IP when the workspace
+    # disabled capture_client_ip. x-conductai-session-id wins over the legacy
+    # x-conduct-session-id and Claude Code's own x-claude-code-session-id.
+    from app.modules.guard.request_origin import origin_from_headers, set_current_origin
+    from app.modules.guard.routers.events_common import _client_ip_from
+    origin = origin_from_headers(request.headers, _client_ip_from(request))
+    # Header NAMES only, never values: confirms in production which session headers a client sends.
+    log.debug("guard.gateway.request_header_names",
+              names=sorted({k.lower() for k in request.headers.keys()})[:60],
+              session_source=bool(origin.session_id))
+    set_current_origin(origin)
+    st.origin = origin
+    st.hook_session_id = origin.session_id
 
     # #1712 Track 1 — trial-plan lookup before policy eval so a BLOCK
     # response can carry an anonymous receipt URL. Cheap indexed read;

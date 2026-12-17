@@ -62,6 +62,11 @@ export interface BlockReceipt {
   defense_score: number | null
   conductai_run_id: string | null
   hook_session_id: string | null
+  // Request origin; absent on rows written before capture and on public receipts (no IP/host).
+  hostname?: string | null
+  os_info?: string | null
+  client_version?: string | null
+  client_ip?: string | null
   // PR-B: correlation to budget_reservations rows. Present on gateway rows
   // that reached the ledger; null on rows written before PR-A2b or when
   // BUDGET_LEDGER_ENABLED was off.

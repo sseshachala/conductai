@@ -21,6 +21,11 @@ export interface AuditEvent {
   goal_name?: string | null
   blast_radius?: { files: number; symbols?: number; tier: string } | null
   hostname?: string | null
+  // Request origin (where the call came from). Null on rows written before capture.
+  os_info?: string | null
+  device_id?: string | null
+  client_version?: string | null
+  client_ip?: string | null
   hook_session_id?: string | null
   session_id?: string | null
   agent_identity_id?: string | null

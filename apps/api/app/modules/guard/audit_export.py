@@ -49,13 +49,16 @@ SCALAR_FIELDS = (
     "tool_use_id", "os_info", "hostname", "share_token_hash", "lease_expires_at",
     "hash_version", "usage_source", "usage_status",
 )
+# Request origin outside the hash (client_ip, device_id, client_version); hostname and
+# os_info are above because hash v3 covers them. Null when capture is off or cleared.
+ORIGIN_FIELDS = ("client_ip", "device_id", "client_version")
 JSON_FIELDS = ("blast_radius", "evaluated_rules", "routing_meta")
 HASH_FIELDS = ("previous_hash", "entry_hash")
 # Append-only usage record for the event (#2837), not part of the hash: the hashed
 # usage columns above stay exactly as sealed so the row verifies offline, and the
 # usage that arrived afterwards is carried here (null when none has been recorded).
 APPENDED_FIELDS = ("usage",)
-EXPORT_FIELDS = SCALAR_FIELDS + JSON_FIELDS + HASH_FIELDS + APPENDED_FIELDS
+EXPORT_FIELDS = SCALAR_FIELDS + ORIGIN_FIELDS + JSON_FIELDS + HASH_FIELDS + APPENDED_FIELDS
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _CSV_TEXT_FIELDS = ("input_summary", "result_summary", "rule_message", "user_email", "goal_name")
 

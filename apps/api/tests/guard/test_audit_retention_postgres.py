@@ -138,6 +138,32 @@ def test_verified_prefix_keeps_receipts_spend_and_chain(archive_database, archiv
             migration.downgrade()
 
 
+def test_retention_clears_origin_personal_fields_but_archive_keeps_them(archive_database, archive_settings):
+    _, factory, workspace, *_ = archive_database
+    ids = seed(factory, workspace)
+    with factory() as db:
+        set_workspace_rls(db, workspace)
+        for value in ids:
+            row = db.get(GuardAuditEvent, value)
+            row.hostname, row.os_info, row.device_id = "Sudhi-MBP", "macOS 15", "dev-1"
+            row.client_ip, row.client_version = "73.1.2.3", "2.1.3"
+        db.commit()
+    store = MemoryStore()
+    archive_workspace_once(workspace, session_factory=factory, settings_obj=archive_settings, store=store, now=NOW)
+    with factory() as db:
+        set_workspace_rls(db, workspace)
+        archived = db.query(GuardAuditEvent).filter(GuardAuditEvent.archive_segment_id.isnot(None)).all()
+        assert archived
+        for row in archived:
+            assert (row.hostname, row.os_info, row.device_id, row.client_ip) == (None, None, None, None)
+            assert row.client_version == "2.1.3"
+        live = db.query(GuardAuditEvent).filter(GuardAuditEvent.archive_segment_id.is_(None)).all()
+        assert all(row.hostname == "Sudhi-MBP" and row.client_ip == "73.1.2.3" for row in live)
+        segment = db.query(GuardAuditArchiveSegment).filter(GuardAuditArchiveSegment.workspace_id == workspace).one()
+        full = read_verified_archive(segment.manifest, segment.signature, archive_settings, store, workspace_id=str(workspace))
+        assert full[0]["hostname"] == "Sudhi-MBP" and full[0]["client_ip"] == "73.1.2.3"
+
+
 def assert_pool_released(engine):
     assert engine.pool.checkedout() == 0
 

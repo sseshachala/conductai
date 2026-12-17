@@ -61,6 +61,7 @@ class GatewayCall:
     workflow_id: str | None = None
     environment_id: str | None = None
     hook_session_id: str | None = None
+    origin: object | None = None  # RequestOrigin (app.modules.guard.request_origin)
     is_trial: bool = False
 
     # ── prompt gate (gateway_phase_policy) ───────────────────────────

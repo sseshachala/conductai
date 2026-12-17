@@ -57,7 +57,12 @@ TEXT_FIELDS = (
 HASHED_FIELDS = tuple(sorted(
     TS_FIELDS + UUID_FIELDS + INT_FIELDS + FLOAT_FIELDS + JSON_FIELDS + TEXT_FIELDS))
 # Stored columns deliberately outside the v2 hash.
-UNHASHED_FIELDS = ("entry_hash", "archive_segment_id")
+# Request-origin columns added after v3 (#origin). Deliberately outside every hash version:
+# they are personal data that retention clears and capture_client_ip can switch off, so
+# they must stay editable without breaking verification. (hostname/os_info predate this and
+# remain hashed in v3; changing that would change v3 semantics.)
+UNHASHED_ORIGIN_FIELDS = ("client_ip", "device_id", "client_version")
+UNHASHED_FIELDS = ("entry_hash", "archive_segment_id") + UNHASHED_ORIGIN_FIELDS
 # v3 additionally leaves out share_token_hash (written after sealing by the receipt-share flow).
 UNHASHED_FIELDS_V3 = UNHASHED_FIELDS + ("share_token_hash",)
 HASHED_FIELDS_V3 = tuple(n for n in HASHED_FIELDS if n != "share_token_hash")

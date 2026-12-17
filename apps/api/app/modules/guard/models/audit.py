@@ -53,6 +53,12 @@ class GuardAuditEvent(Base):
     # Added by revision 0056 — model was missing these columns (#1284).
     os_info = Column(String(128), nullable=True)
     hostname = Column(String(255), nullable=True)
+    # Added by revision 0184 -- request origin. Deliberately NOT in the audit hash
+    # chain (see audit_chain.UNHASHED_ORIGIN_FIELDS): they are personal data that
+    # retention clears and the capture_client_ip setting can switch off.
+    client_ip = Column(String(64), nullable=True)
+    device_id = Column(String(64), nullable=True)
+    client_version = Column(String(64), nullable=True)
     ts = Column(
         DateTime(timezone=True),
         nullable=False,
@@ -135,6 +141,8 @@ class GuardAuditEvent(Base):
             postgresql_where=sa.text("provider IS NOT NULL"),
         ),
         Index("ix_guard_audit_events_entry_hash", "entry_hash"),
+        Index("ix_guard_audit_events_ws_hostname", "workspace_id", "hostname"),
+        Index("ix_guard_audit_events_ws_device", "workspace_id", "device_id"),
         Index(
             "ix_guard_audit_events_evaluated_rules_gin",
             "evaluated_rules",

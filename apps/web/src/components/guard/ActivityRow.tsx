@@ -24,6 +24,7 @@ import {
   isProxyEvent,
 } from "./activity-row/badges"
 import { SignatureTamperRow } from "./activity-row/SignatureTamperRow"
+import { HostCell, SessionCell, TextCell, activityHref, clientLabel, formatOriginLine } from "./activity-row/origin"
 
 import { AgentAvatar } from "./AgentAvatar"
 
@@ -287,6 +288,10 @@ export function ActivityRow({ ev, compact = false, isLast = false, visibleColumn
           )}
         </div>
       )}
+      {showCol.has("session") && <SessionCell id={ev.hook_session_id ?? ev.session_id} />}
+      {showCol.has("host") && <HostCell hostname={ev.hostname} />}
+      {showCol.has("os") && <TextCell value={ev.os_info} />}
+      {showCol.has("client") && <TextCell value={clientLabel(ev.ai_tool, ev.client_version)} />}
     </div>
     {open && (
       <div style={{
@@ -371,12 +376,20 @@ export function ActivityRow({ ev, compact = false, isLast = false, visibleColumn
             <span className="mono" style={{ color: "var(--err)" }}>{ev.rule_id}</span>
           </div>
         )}
-        {(ev.hostname || ev.hook_session_id) && (
+        {(ev.hostname || ev.hook_session_id || ev.client_ip || ev.os_info) && (
           <div style={{ gridColumn: "1 / -1" }}>
-            <span style={{ color: "var(--text-muted)", fontWeight: 600, marginRight: 6 }}>Session</span>
+            <span style={{ color: "var(--text-muted)", fontWeight: 600, marginRight: 6 }}>Origin</span>
             <span className="mono" style={{ color: "var(--text-2)" }}>
-              {ev.hostname && <>{ev.hostname} · </>}{ev.hook_session_id ?? ev.session_id ?? "—"}
+              {formatOriginLine(ev) ?? "—"}
             </span>
+            {ev.hook_session_id && (
+              <Link href={`/theguard/sessions/${encodeURIComponent(ev.hook_session_id)}`}
+                style={{ marginLeft: 8, color: "var(--accent-text)" }}>Session view</Link>
+            )}
+            {ev.device_id && (
+              <Link href={activityHref({ device_id: ev.device_id })}
+                style={{ marginLeft: 8, color: "var(--accent-text)" }} title={ev.device_id}>Device activity</Link>
+            )}
           </div>
         )}
       </div>
@@ -415,6 +428,10 @@ export function ActivityHeader({ compact = false, visibleColumns }: {
       {showCol.has("blast") && <div>Blast</div>}
       {showCol.has("lifecycle") && <div>Lifecycle</div>}
       {showCol.has("tokens") && <div style={{ textAlign: "right" }}>Tokens</div>}
+      {showCol.has("session") && <div>Session</div>}
+      {showCol.has("host") && <div>Host</div>}
+      {showCol.has("os") && <div>OS</div>}
+      {showCol.has("client") && <div>Client</div>}
     </div>
   )
 }

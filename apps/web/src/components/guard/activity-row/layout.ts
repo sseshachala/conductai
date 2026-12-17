@@ -14,6 +14,10 @@ export const COL_WEIGHTS: Record<ColumnKey, string> = {
   blast: "0.9fr",
   lifecycle: "0.9fr",
   tokens: "1fr",
+  session: "0.9fr",
+  host: "1.1fr",
+  os: "0.9fr",
+  client: "1.1fr",
 }
 
 export function buildGridTemplate(visible: readonly ColumnKey[]): string {

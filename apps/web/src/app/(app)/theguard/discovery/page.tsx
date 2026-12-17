@@ -16,6 +16,9 @@ import {
 import { toolCatalog } from "@/lib/toolCatalog"
 import McpInventoryLinks from "@/components/guard/discovery/McpInventoryLinks"
 import { GuidedSteps, ProtectionStatus, VerifiedCell } from "@/components/guard/discovery/ProtectionStatus"
+import { activityHref } from "@/components/guard/activity-row/origin"
+
+type DeviceOrigin = { device_id: string; hostname: string | null; os_info: string | null; last_seen: string }
 
 type Scan = {
   id: string; status: string; triggered_by: string; started_at: string; agents_found: number; errors: string[]
@@ -105,6 +108,16 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
   const [showMcp, setShowMcp] = useState(false)
   const inventory = filter === "legacy_unverified" ? "legacy" : filter === "all" ? "all" : "current"
   const [selected, setSelected] = useState<DiscoveryAgent | null>(null)
+  // Hostname / OS / last activity per device, from audit events that carry the same device id.
+  const [devices, setDevices] = useState<Record<string, DeviceOrigin>>({})
+  useEffect(() => {
+    let active = true
+    void authFetch(`${API}/guard/events/devices`)
+      .then(async response => response.ok ? response.json() : [])
+      .then((rows: unknown) => { if (active && Array.isArray(rows)) setDevices(Object.fromEntries((rows as DeviceOrigin[]).map(d => [d.device_id, d]))) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [authFetch, workspaceId, revision])
   useEffect(() => {
     let active = true
     void authFetch(`${API}/projects/${encodeURIComponent(workspaceId)}/my-role`)
@@ -172,6 +185,11 @@ function WorkspaceDiscovery({ workspaceId }: { workspaceId: string }) {
               title={`Device ${a.device_id ?? "not recorded"}; installation ${a.installation_id ?? "not recorded"}`}>
                 {a.device_id?.slice(0, 8) ?? "Legacy device"}{a.installation_id && ` / ${a.installation_id.slice(0, 8)}`}
               </div>
+              {a.device_id && devices[a.device_id] && <div className="text-xs text-stone-500" data-testid="device-origin">
+                {[devices[a.device_id].hostname, devices[a.device_id].os_info].filter(Boolean).join(" · ") || "Host unknown"}
+                {" · active "}{discoveryTime(devices[a.device_id].last_seen)}
+                {" · "}<Link className="underline" href={activityHref({ device_id: a.device_id })}>Device activity</Link>
+              </div>}
               {["cursor", "windsurf"].includes(a.framework ?? "") && toolCatalog.find(tool => tool.id === a.framework)?.live_acceptance === "pending" &&
                 <div className="text-xs text-stone-500">Live verification pending</div>}
             </td>

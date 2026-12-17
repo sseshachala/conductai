@@ -670,17 +670,7 @@ def _inject_guidance(body: dict, guidance: str, provider: str) -> dict:
 # ── ai_tool inference from request headers ───────────────────────────────────
 
 def _infer_ai_tool(request: Request) -> str:
-    """Best-effort AI tool detection from User-Agent / referer when the client
-    didn't send X-Conduct-AI-Tool. Helps the activity feed without forcing
-    clients to opt in to the header."""
-    ua = (request.headers.get("user-agent") or "").lower()
-    for marker, name in (
-        ("claude-code", "claude-code"),
-        ("anthropic", "anthropic-sdk"),
-        ("cursor", "cursor"),
-        ("codex", "codex"),
-        ("openai", "openai-sdk"),
-    ):
-        if marker in ua:
-            return name
-    return "unknown"
+    """Best-effort AI tool detection from the User-Agent when the client
+    didn't send X-Conduct-AI-Tool (claude-cli, codex, copilot, cursor, SDKs)."""
+    from app.modules.guard.request_origin import parse_user_agent
+    return parse_user_agent(request.headers.get("user-agent"))[0]

@@ -33,6 +33,12 @@ from app.modules.guard.routers.events_notify import (
     notify_guard_block,
 )
 
+from app.modules.guard.request_origin import clean as origin_clean
+from app.modules.guard.request_origin_constants import (
+    MAX_CLIENT_IP as ORIGIN_MAX_CLIENT_IP, MAX_CLIENT_VERSION as ORIGIN_MAX_CLIENT_VERSION,
+    MAX_DEVICE_ID as ORIGIN_MAX_DEVICE_ID, MAX_HOSTNAME as ORIGIN_MAX_HOSTNAME,
+    MAX_OS as ORIGIN_MAX_OS,
+)
 from app.modules.guard.verification import (
     ROUTING_META_KEY as VERIFICATION_META_KEY,
     is_verification_session,
@@ -338,6 +344,12 @@ def ingest_event(
         duration_ms=body.duration_ms,
         tool_use_id=body.tool_use_id,
         hook_session_id=body.hook_session_id,
+        hostname=origin_clean(body.hostname, ORIGIN_MAX_HOSTNAME),
+        os_info=origin_clean(body.os_info, ORIGIN_MAX_OS),
+        device_id=origin_clean(body.device_id, ORIGIN_MAX_DEVICE_ID),
+        client_version=origin_clean(body.client_version, ORIGIN_MAX_CLIENT_VERSION),
+        client_ip=(origin_clean(_client_ip_from(request), ORIGIN_MAX_CLIENT_IP)
+                   if getattr(config, "capture_client_ip", True) is not False else None),
         blast_radius=scrub_json(body.blast_radius),
         ts=_chain_ts,
         previous_hash=prev_hash,
@@ -425,12 +437,12 @@ def ingest_event(
             # Uses trusted-proxy-aware parsing (audit S12) — blindly reading
             # the first X-Forwarded-For hop let a caller forge the recorded
             # IP on their own session rows. See _client_ip_from above.
-            if not session.client_ip:
-                session.client_ip = _client_ip_from(request)
-            if not session.os_info and body.os_info:
-                session.os_info = body.os_info[:128]
-            if not session.hostname and body.hostname:
-                session.hostname = body.hostname[:255]
+            if not session.client_ip and event.client_ip:
+                session.client_ip = event.client_ip
+            if not session.os_info and event.os_info:
+                session.os_info = event.os_info
+            if not session.hostname and event.hostname:
+                session.hostname = event.hostname
 
     db.flush()
     db.refresh(event)
