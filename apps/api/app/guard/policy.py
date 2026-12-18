@@ -503,6 +503,34 @@ def _rule_matches(
     return False
 
 
+def _redacted_texts(redacted_body, new_body, redact_rules, with_sources):
+    """(prompt_text, source_texts, new_prompt_text, new_source_texts) of the redacted request."""
+    from app.guard.redaction import redact_body
+    full = flatten_prompt(redacted_body)
+    full_sources = content_source_texts(redacted_body, full) if with_sources else None
+    if new_body is None:
+        return full, full_sources, None, None
+    new_redacted = redact_body(new_body, redact_rules).body
+    new_text = flatten_prompt(new_redacted)
+    new_sources = content_source_texts(new_redacted, new_text) if with_sources else None
+    return full, full_sources, new_text, new_sources
+
+
+def _texts_for_rule(rule, prompt_text, source_texts, new_prompt_text, new_source_texts):
+    """Per-source text a rule scans: new content for block/approval, whole body otherwise."""
+    if new_prompt_text is None:
+        return prompt_text, source_texts
+    def _blocking(source: str) -> bool:
+        return effective_action(rule, source) in ("block", "approval")
+    chosen_prompt = new_prompt_text if _blocking("user") else prompt_text
+    if source_texts is None:
+        return chosen_prompt, None
+    mixed = {src: ((new_source_texts or {}).get(src, "") if _blocking(src) else text)
+             for src, text in source_texts.items()}
+    mixed["user"] = chosen_prompt
+    return chosen_prompt, mixed
+
+
 # ─── Evaluate (public API) ────────────────────────────────────────────────────
 
 def evaluate(
@@ -515,8 +543,15 @@ def evaluate(
     tool_names_offered: list[str] | None = None,
     tool_names_generated: list[str] | None = None,
     tool_names_supplied: list[str] | None = None,
+    new_content_body: dict | None = None,
 ) -> dict:
     """Pre-call Guard policy evaluation.
+
+    ``new_content_body`` (prompt gate): the part of ``body`` that is new in this
+    request (see ``app.guard.new_content``). Rules whose effective action for a
+    source is block/approval match against it; warn/audit rules keep scanning
+    the whole body. Rules with ``redact: true`` never block: their matches are
+    rewritten (``app.guard.redaction``) and returned under ``redaction``.
 
     Loads the workspace's compiled policy snapshot (from skill_packs via the
     existing engine) and applies any rule with proxy-applicable matchers:
@@ -569,6 +604,23 @@ def evaluate(
             r.get("match_content_source") is not None for r in rules
         ):
             source_texts = content_source_texts(body, prompt_text)
+        new_prompt_text = new_source_texts = None
+        if gate == "prompt" and new_content_body is not None:
+            new_prompt_text = flatten_prompt(new_content_body)
+            if source_texts is not None:
+                new_source_texts = content_source_texts(new_content_body, new_prompt_text)
+        redaction = None
+        _redacting_ids: set = set()
+        if gate == "prompt":
+            from app.guard.redaction import is_redact_rule, redact_body
+            from app.modules.guard.enforcement import rule_matches_gate
+            _redact_rules = [r for r in rules if _is_proxy_rule(r) and is_redact_rule(r)
+                             and rule_matches_gate(r, gate)]
+            if _redact_rules:
+                # RedactionResult (body + counts only). Popped by RulePolicySource so the
+                # decision dict that reaches audit never carries request text.
+                redaction = redact_body(body, _redact_rules)
+                _redacting_ids = {r.get("rule_id") or r.get("id") for r in _redact_rules}
         matched: list[dict] = []
         winner_full: dict | None = None
         winner_source: str | None = None
@@ -577,6 +629,15 @@ def evaluate(
         for r in rules:
             if not _is_proxy_rule(r):
                 continue
+            if (r.get("rule_id") or r.get("id")) in _redacting_ids:
+                # Redact rules still run the normal matcher, against the REDACTED body:
+                # what redaction cannot rewrite (e.g. unicode-obfuscated forms the matcher
+                # normalises) still blocks, with the same new-content semantics.
+                _rule_prompt, _rule_sources = _texts_for_rule(
+                    r, *_redacted_texts(redaction.body, new_content_body, _redact_rules, source_texts is not None))
+            else:
+                _rule_prompt, _rule_sources = _texts_for_rule(
+                    r, prompt_text, source_texts, new_prompt_text, new_source_texts)
             _hit_sources: list[str] = []
             _rid = r.get("rule_id") or r.get("id")
 
@@ -588,12 +649,12 @@ def evaluate(
                 return _seen_before((policy_ws_id, _rid, source, fingerprint))
 
             if not _rule_matches(
-                r, provider, model, prompt_text, gate=gate,
+                r, provider, model, _rule_prompt, gate=gate,
                 agent_risk_tier=agent_risk_tier,
                 tool_names_offered=tool_names_offered,
                 tool_names_generated=tool_names_generated,
                 tool_names_supplied=tool_names_supplied,
-                source_texts=source_texts,
+                source_texts=_rule_sources,
                 matched_source=_hit_sources,
                 source_hit_filter=_already_reported if gate == "prompt" else None,
             ):
@@ -629,6 +690,7 @@ def evaluate(
                 "guidance": None,
                 "matched_rules": matched,
                 "defense_score": score,
+                "redaction": redaction,
             }
 
         w_action = winner_action.upper()
@@ -654,6 +716,7 @@ def evaluate(
             "content_source": winner_source,
             "matched_rules": matched,
             "defense_score": score,
+            "redaction": redaction,
         }
     finally:
         db.close()

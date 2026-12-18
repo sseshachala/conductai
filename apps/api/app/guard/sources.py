@@ -33,6 +33,9 @@ class RulePolicySource:
 
     def evaluate(self, ctx: PolicyContext) -> PolicyDecision:
         evaluator = self._evaluator or self._default_evaluator()
+        extra_kwargs = {}
+        if ctx.new_content_body is not None:
+            extra_kwargs["new_content_body"] = ctx.new_content_body
         raw = evaluator(
             ctx.workspace_id, ctx.provider, ctx.model, ctx.body,
             gate=ctx.gate, agent_risk_tier=ctx.risk_tier,
@@ -40,7 +43,11 @@ class RulePolicySource:
             tool_names_offered=ctx.tool_names_offered,
             tool_names_generated=ctx.tool_names_generated,
             tool_names_supplied=ctx.tool_names_supplied,
+            **extra_kwargs,
         )
+        redaction = raw.pop("redaction", None)  # request text must not reach the audit decision
+        if redaction is not None and redaction.total:
+            ctx.extras["redaction"] = redaction
         action_str = (raw.get("action") or "ALLOW").upper()
         try:
             action = PolicyAction(action_str)

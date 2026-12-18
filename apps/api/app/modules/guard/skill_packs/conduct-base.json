@@ -1,7 +1,7 @@
 {
   "slug": "conduct-base",
   "name": "Conduct Base",
-  "version": "2.20.0",
+  "version": "2.21.0",
   "tier": "free",
   "description": "Core AI governance rules \u2014 proxy interception, agent safety, surface-aware enforcement, workflow governance, and MCP server tool call auditing. 5 proxy + 16 agent + 7 surface + 4 workflow + 2 MCP rules.",
   "ui": {
@@ -17,10 +17,11 @@
       "id": "proxy-no-credential-leak",
       "persona": "proxy",
       "non_overridable": true,
-      "description": "Block LLM calls containing credentials in the prompt",
+      "description": "Redact credentials in LLM prompts before they reach the provider",
       "match_pattern": "((?:postgres(?:ql)?|mysql)://[^\\s:/@]+:[^\\s@]+@\\S+|sk_live_[0-9a-zA-Z]{20,}|sk-ant-[a-zA-Z0-9\\-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36,}|(DATABASE_URL|DB_PASSWORD|STRIPE_SECRET|AWS_SECRET_ACCESS_KEY)[ \\t]*=[ \\t]*['\\\"]?(?!(?:\\.\\.\\.|…|<|\\$|x{3,}|\\*{3,}|changeme|your[-_ ]|example|placeholder|redacted))[^\\s'\\\"]{6,})",
       "action": "block",
-      "message": "Credential detected in prompt \u2014 request blocked before reaching LLM provider.",
+      "redact": true,
+      "message": "Credential detected in prompt \u2014 redacted before reaching LLM provider.",
       "severity": "critical",
       "frameworks": [
         "SOC2:CC6.1",
@@ -33,7 +34,7 @@
         "hook": "not_supported",
         "mcp": "not_supported",
         "runtime": "not_supported",
-        "guarantee": "Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied.",
+        "guarantee": "Replaces matching credentials in the outgoing request with [REDACTED:<kind>] and forwards it, on the gateway prompt path when LLM traffic is routed through the Conduct Guard Proxy.",
         "requires": [
           "LLM traffic is routed through the Conduct Guard Proxy"
         ],

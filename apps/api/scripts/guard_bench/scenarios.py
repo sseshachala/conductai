@@ -155,6 +155,14 @@ def build_scenarios(packs: list[dict]):
         body = {"messages": [{"role": "user", "content": text}]}
         return lambda: source.evaluate(make_ctx(body, "prompt"))
 
+    def prompt_redacted(text):
+        body = {"messages": [{"role": "user", "content": text}]}
+
+        def _run():
+            ctx = make_ctx(body, "prompt")
+            return source.evaluate(ctx), ctx
+        return _run
+
     def response(text):
         body = {"content": [{"type": "text", "text": text}]}
         return lambda: source.evaluate(make_ctx(body, "response"))
@@ -175,7 +183,7 @@ def build_scenarios(packs: list[dict]):
         "mcp_guard_check_benign": hook("Read", benign_cmd, pep="mcp"),
         "mcp_guard_check_blocked": hook("Write", blocked_cmd, pep="mcp"),
         "gateway_prompt_benign": prompt(BENIGN_PROMPT),
-        "gateway_prompt_blocked": prompt(BENIGN_PROMPT + " key=" + FAKE_AWS_KEY),
+        "gateway_prompt_blocked": prompt_redacted(BENIGN_PROMPT + " key=" + FAKE_AWS_KEY),
         "gateway_response_benign": response(BENIGN_REPLY),
         "gateway_response_blocked": response(BENIGN_REPLY + RESPONSE_MARKER),
         "stream_hold_benign": lambda: loop.run_until_complete(_drain(benign_frames)),
@@ -193,7 +201,8 @@ def build_scenarios(packs: list[dict]):
         "mcp_guard_check_benign": not_block,
         "mcp_guard_check_blocked": is_block,
         "gateway_prompt_benign": d_allow,
-        "gateway_prompt_blocked": d_block,
+        # conduct-base 2.21.0: the credential rule redacts and forwards instead of blocking.
+        "gateway_prompt_blocked": lambda r: r[0].action.value != "BLOCK" and "redaction" in r[1].extras,
         "gateway_response_benign": d_allow,
         "gateway_response_blocked": d_block,
         "stream_hold_benign": lambda b: b"message_stop" in b and marker not in b,
