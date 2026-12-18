@@ -19,6 +19,9 @@ from fastapi.testclient import TestClient
 from app.guard.policy_types import PolicyAction, PolicyDecision
 
 
+
+_TIMING_KEYS = ("decision_ms", "policy_load_ms", "session_lookup_ms", "redaction_ms", "queue_ms", "prep_ms", "budget_ms")
+
 @pytest.fixture
 def approved_client_gateway(client_and_capture, monkeypatch):
     from uuid import uuid4
@@ -262,7 +265,7 @@ def test_concrete_model_retains_operation_without_tier_metadata(client_and_captu
     )
     assert r.status_code == 200, r.text
     audit_args = forward_calls[0]["audit_args"]
-    assert {k: v for k, v in audit_args[15].items() if k != "decision_ms"} == {"operation": "/v1/chat/completions"}
+    assert {k: v for k, v in audit_args[15].items() if k not in _TIMING_KEYS} == {"operation": "/v1/chat/completions"}
 
 
 def test_anthropic_token_count_forwards_headers_and_is_non_billable(client_and_capture):
@@ -286,7 +289,7 @@ def test_anthropic_token_count_forwards_headers_and_is_non_billable(client_and_c
     assert call["extra_headers"]["anthropic-version"] == "2023-06-01"
     assert call["extra_headers"]["anthropic-beta"] == "context-management-2025-06-27"
     assert "authorization" not in call["extra_headers"]
-    assert {k: v for k, v in call["audit_args"][15].items() if k != "decision_ms"} == {
+    assert {k: v for k, v in call["audit_args"][15].items() if k not in _TIMING_KEYS} == {
         "operation": "token_count",
         "billable": False,
     }
