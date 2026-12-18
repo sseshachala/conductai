@@ -158,6 +158,19 @@ class GuardAuditEvent(Base):
                 "agent_identity_id IS NOT NULL AND hook_session_id IS NOT NULL AND hook_session_id <> ''"
             ),
         ),
+        # #2682 — narrow, index-only read for the adoption metrics; marker rows found without detoasting.
+        Index(
+            "ix_guard_audit_events_adoption_cover",
+            "workspace_id", "ts",
+            postgresql_include=["id", "agent_identity_id", "clerk_user_id", "ai_tool", "source", "decision",
+                                "hook_session_id", "rule_id", "lifecycle_state", "execution_status",
+                                "duration_ms"],
+        ),
+        Index(
+            "ix_guard_audit_events_verification_marker",
+            "workspace_id", "id",
+            postgresql_where=sa.text("routing_meta ? 'verification'"),
+        ),
         Index("ix_guard_audit_events_ws_rule_ts","workspace_id", "rule_id", "ts"),
         Index("ix_guard_audit_events_ws_decision_ts", "workspace_id", "decision", "ts"),
         Index("ix_guard_audit_events_unarchived", "workspace_id", "ts", "id",

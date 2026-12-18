@@ -3,24 +3,31 @@
 Read-only, metadata-only: counts and percentiles over existing audit rows. No
 identifiers, emails or content leave this module. Definitions live in
 docs/reference/adoption-metrics.md; constants in adoption_metrics_constants.py.
+
+All SQL is built with SQLAlchemy Core over the narrow projection in adoption_metrics_scan.py; there is
+no string-built SQL. Each section logs its wall time (ms) and result size, never workspace data.
 """
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import sqlalchemy as sa
 import structlog
-from sqlalchemy import text
 from sqlalchemy.orm import Session
-from app.modules.guard.usage_fold import FOLDED_EVENTS_SQL
 
 from app.modules.guard.adoption_metrics_constants import (
-    ACTOR_SQL, DECISION_MS_SQL, DEFAULT_WEEKS, ENFORCED_DECISIONS, ERROR_DECISION, FAILED_LIFECYCLE_STATES,
-    FALSE_POSITIVE_REASON, MAX_WEEKS, METRICS_VERSION, OVERRIDE_DECISION, RETENTION_DAYS,
-    SYNTHETIC_PARAMS, SYNTHETIC_SQL, UNAVAILABLE_RULE_ID,
+    ADOPTION_SECTION_LOG_EVENT, DECISION_SAMPLE_LIMIT, DEFAULT_WEEKS, ENFORCED_DECISIONS, ERROR_DECISION,
+    FAILED_LIFECYCLE_STATES, FALSE_POSITIVE_REASON, MAX_WEEKS, METRICS_VERSION, OVERRIDE_DECISION,
+    RETENTION_DAYS, SAMPLE_BUCKETS, UNAVAILABLE_RULE_ID,
+)
+from app.modules.guard.adoption_metrics_scan import (
+    CONFIG, EV, INBOX, MEMBERS, WORKSPACES, decision_ms_expr, scan_cte,
 )
 
 log = structlog.get_logger("app.modules.guard.adoption_metrics")
+_f = sa.func
 
 
 def _week_start(moment: datetime) -> datetime:
@@ -36,115 +43,127 @@ def _rate(num: int, den: int):
     return round(num / den, 4) if den else None
 
 
-def _params(ws, since, until, **extra) -> dict:
-    return {"ws": str(ws), "since": since, "until": until,
-            "enforced": list(ENFORCED_DECISIONS), **SYNTHETIC_PARAMS, **extra}
+def _week(ts):
+    return _f.date_trunc("week", _f.timezone("UTC", ts))
 
 
-_BASE = "e.workspace_id = :ws AND e.ts >= :since AND e.ts < :until"
+class _Ctx:
+    """Window, workspace and the shared per-request scan for one computation."""
+
+    def __init__(self, ws, since, until):
+        self.ws, self.since, self.until = ws, since, until
+        self.s = scan_cte(ws, since, until).c
+        self.live = sa.and_(~self.s.synthetic, self.s.decision.in_(ENFORCED_DECISIONS))
+        self.window = sa.and_(self.s.ts >= since, self.s.ts < until)
 
 
-def _weekly_active(db: Session, p: dict) -> list[dict]:
-    rows = db.execute(text(f"""
-        SELECT date_trunc('week', e.ts AT TIME ZONE 'UTC') AS wk,
-               COUNT(DISTINCT ({ACTOR_SQL}, e.ai_tool)) FILTER (
-                   WHERE NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)
-                         AND {ACTOR_SQL} IS NOT NULL) AS protected_agents,
-               COUNT(DISTINCT ({ACTOR_SQL}, e.ai_tool)) FILTER (
-                   WHERE {SYNTHETIC_SQL} AND {ACTOR_SQL} IS NOT NULL) AS synthetic_only_agents,
-               COUNT(*) FILTER (WHERE NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)
-                                AND {ACTOR_SQL} IS NULL) AS unattributed_events
-        FROM guard_audit_events e WHERE {_BASE}
-        GROUP BY wk ORDER BY wk"""), p).fetchall()
+def _weekly_active(db: Session, x: _Ctx) -> list[dict]:
+    s = x.s
+    agent = sa.distinct(sa.tuple_(s.actor, s.ai_tool))
+    wk = _week(s.ts)
+    stmt = (sa.select(
+        wk.label("wk"),
+        _f.count(agent).filter(sa.and_(x.live, s.actor.is_not(None))).label("protected_agents"),
+        _f.count(agent).filter(sa.and_(s.synthetic, s.actor.is_not(None))).label("synthetic_agents"),
+        _f.count().filter(sa.and_(x.live, s.actor.is_(None))).label("unattributed_events"))
+        .where(x.window).group_by(wk).order_by(wk))
     return [{"week_start": r.wk.date().isoformat(), "protected_agents": r.protected_agents,
-             "synthetic_agents": r.synthetic_only_agents, "unattributed_events": r.unattributed_events}
-            for r in rows]
+             "synthetic_agents": r.synthetic_agents, "unattributed_events": r.unattributed_events}
+            for r in db.execute(stmt)]
 
 
-def _first_result(db: Session, ws, until) -> dict:
-    created = db.execute(text("SELECT created_at FROM workspaces WHERE id = :ws"), {"ws": str(ws)}).scalar()
-    row = db.execute(text(f"""
-        SELECT MIN(e.ts) FILTER (WHERE {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)) AS first_verified,
-               MIN(e.ts) FILTER (WHERE NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)) AS first_enforced,
-               MIN(e.ts) FILTER (WHERE NOT {SYNTHETIC_SQL} AND e.decision = 'blocked') AS first_block
-        FROM guard_audit_events e WHERE e.workspace_id = :ws AND e.ts < :until"""),
-        _params(ws, None, until)).one()
+def _totals(db: Session, x: _Ctx) -> dict:
+    """First result, window reliability and approval overrides in one pass."""
+    s, in_win = x.s, x.window
+    live_win = sa.and_(~s.synthetic, in_win)
+    stmt = sa.select(
+        _f.min(s.ts).filter(sa.and_(s.synthetic, s.decision.in_(ENFORCED_DECISIONS))).label("first_verified"),
+        _f.min(s.ts).filter(x.live).label("first_enforced"),
+        _f.min(s.ts).filter(sa.and_(~s.synthetic, s.decision == "blocked")).label("first_block"),
+        _f.count().filter(sa.and_(live_win, s.decision.in_(ENFORCED_DECISIONS))).label("enforced"),
+        _f.count().filter(sa.and_(live_win, s.decision == ERROR_DECISION)).label("errors"),
+        _f.count().filter(sa.and_(live_win, s.lifecycle_state.is_not(None))).label("lifecycle_rows"),
+        _f.count().filter(sa.and_(live_win, s.lifecycle_state.in_(FAILED_LIFECYCLE_STATES))).label("lifecycle_failed"),
+        _f.count().filter(sa.and_(live_win, s.rule_id == UNAVAILABLE_RULE_ID)).label("unavailable_blocks"),
+        _f.count().filter(sa.and_(live_win, s.execution_status == "timeout")).label("timeouts"),
+        _f.count().filter(sa.and_(live_win, s.decision == OVERRIDE_DECISION)).label("overrides"),
+        _f.count().filter(sa.and_(live_win, s.decision.in_(("blocked", "approved", "rejected")))).label("gated"),
+    )
+    t = db.execute(stmt).one()
+    created = db.execute(sa.select(WORKSPACES.c.created_at).where(WORKSPACES.c.id == x.ws)).scalar()
+    mode = db.execute(sa.select(CONFIG.c.fail_mode).where(CONFIG.c.workspace_id == x.ws)).scalar()
 
     def delta(moment):
         return int((moment - created).total_seconds()) if created and moment else None
-    return {"workspace_created_at": _iso(created), "first_verification_at": _iso(row.first_verified),
-            "first_enforced_at": _iso(row.first_enforced), "first_block_at": _iso(row.first_block),
-            "seconds_to_first_verification": delta(row.first_verified),
-            "seconds_to_first_enforced": delta(row.first_enforced),
-            "seconds_to_first_block": delta(row.first_block)}
+    first = {"workspace_created_at": _iso(created), "first_verification_at": _iso(t.first_verified),
+             "first_enforced_at": _iso(t.first_enforced), "first_block_at": _iso(t.first_block),
+             "seconds_to_first_verification": delta(t.first_verified),
+             "seconds_to_first_enforced": delta(t.first_enforced),
+             "seconds_to_first_block": delta(t.first_block)}
+    reliability = {
+        "enforced_decisions": t.enforced, "error_decisions": t.errors,
+        "error_rate": _rate(t.errors, t.enforced + t.errors),
+        "durable_audit_rows": t.lifecycle_rows, "durable_audit_incomplete": t.lifecycle_failed,
+        "durable_audit_incomplete_rate": _rate(t.lifecycle_failed, t.lifecycle_rows),
+        "fail_closed_unavailable_blocks": t.unavailable_blocks, "tool_timeouts": t.timeouts,
+        "tool_timeout_rate": _rate(t.timeouts, t.enforced), "configured_fail_mode": mode}
+    return {"first_result": first, "reliability": reliability, "overrides": t.overrides, "gated": t.gated}
 
 
-def _funnel(db: Session, p: dict) -> dict:
+def _funnel(db: Session, x: _Ctx) -> dict:
     """Member funnel: signed up -> installed (any hook event) -> protected (live enforcement)."""
-    row = db.execute(text(f"""
-        WITH members AS (
-            SELECT clerk_user_id FROM guard_member_config WHERE workspace_id = :ws AND active),
-        per AS (
-            SELECT e.clerk_user_id,
-                   bool_or(e.decision <> 'verify_run' AND e.source = 'hook') AS installed,
-                   bool_or(NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)) AS protected
-            FROM guard_audit_events e
-            WHERE e.workspace_id = :ws AND e.ts < :until AND e.clerk_user_id IS NOT NULL
-            GROUP BY e.clerk_user_id)
-        SELECT (SELECT COUNT(*) FROM members) AS signed_up,
-               COUNT(*) FILTER (WHERE per.installed) AS installed,
-               COUNT(*) FILTER (WHERE per.protected) AS protected
-        FROM members LEFT JOIN per ON per.clerk_user_id = members.clerk_user_id"""), p).one()
+    s = x.s
+    members = (sa.select(MEMBERS.c.clerk_user_id)
+               .where(MEMBERS.c.workspace_id == x.ws, MEMBERS.c.active).subquery("members"))
+    per = (sa.select(s.clerk_user_id,
+                     _f.bool_or(sa.and_(s.decision != "verify_run", s.source == "hook")).label("installed"),
+                     _f.bool_or(x.live).label("protected"))
+           .where(s.clerk_user_id.is_not(None)).group_by(s.clerk_user_id).subquery("per"))
+    stmt = (sa.select(sa.select(_f.count()).select_from(members).scalar_subquery().label("signed_up"),
+                      _f.count().filter(per.c.installed).label("installed"),
+                      _f.count().filter(per.c.protected).label("protected"))
+            .select_from(members.outerjoin(per, per.c.clerk_user_id == members.c.clerk_user_id)))
+    row = db.execute(stmt).one()
     signed, installed, protected = row.signed_up, row.installed, row.protected
     return {"signed_up": signed, "installed": installed, "protected": protected,
             "signup_to_install": _rate(installed, signed), "install_to_protected": _rate(protected, installed),
             "signup_to_protected": _rate(protected, signed)}
 
 
-def _retention(db: Session, ws, until) -> dict:
-    """Cohort = agents by first live enforced event; retained = active in days 7-13 after the first.
-
-    One pass: a window function stamps each event with its agent's first timestamp, then a
-    single GROUP BY decides retention per agent. (A correlated EXISTS over the CTE was
-    quadratic in agents and took ~11 s on a 300k-event fixture.)
-    """
-    row = db.execute(text(f"""
-        WITH live AS (
-            SELECT {ACTOR_SQL} AS actor, e.ai_tool, e.ts
-            FROM guard_audit_events e
-            WHERE e.workspace_id = :ws AND e.ts < :until AND NOT {SYNTHETIC_SQL}
-              AND e.decision = ANY(:enforced) AND {ACTOR_SQL} IS NOT NULL),
-        stamped AS (
-            SELECT actor, ai_tool, ts, MIN(ts) OVER (PARTITION BY actor, ai_tool) AS first_ts FROM live),
-        per_agent AS (
-            SELECT actor, ai_tool, first_ts,
-                   bool_or(ts >= first_ts + make_interval(days => :ret)
-                           AND ts < first_ts + make_interval(days => :ret * 2)) AS retained
-            FROM stamped GROUP BY actor, ai_tool, first_ts)
-        SELECT COUNT(*) FILTER (WHERE first_ts + make_interval(days => :ret * 2) <= :until) AS cohort,
-               COUNT(*) FILTER (WHERE retained
-                                AND first_ts + make_interval(days => :ret * 2) <= :until) AS retained,
-               COUNT(*) FILTER (WHERE first_ts + make_interval(days => :ret * 2) > :until) AS immature
-        FROM per_agent"""), _params(ws, None, until, ret=RETENTION_DAYS)).one()
+def _retention(db: Session, x: _Ctx) -> dict:
+    """Cohort = agents by first live enforced event; retained = active in days 7-13 after the first."""
+    s = x.s
+    first_ts = _f.min(s.ts).over(partition_by=[s.actor, s.ai_tool]).label("first_ts")
+    stamped = (sa.select(s.actor, s.ai_tool, s.ts, first_ts)
+               .where(x.live, s.actor.is_not(None)).subquery("stamped"))
+    lo, hi = timedelta(days=RETENTION_DAYS), timedelta(days=RETENTION_DAYS * 2)
+    per_agent = (sa.select(
+        stamped.c.first_ts,
+        _f.bool_or(sa.and_(stamped.c.ts >= stamped.c.first_ts + lo,
+                           stamped.c.ts < stamped.c.first_ts + hi)).label("retained"))
+        .group_by(stamped.c.actor, stamped.c.ai_tool, stamped.c.first_ts).subquery("per_agent"))
+    mature = per_agent.c.first_ts + hi <= x.until
+    stmt = sa.select(_f.count().filter(mature).label("cohort"),
+                     _f.count().filter(sa.and_(mature, per_agent.c.retained)).label("retained"),
+                     _f.count().filter(~mature).label("immature")).select_from(per_agent)
+    row = db.execute(stmt).one()
     return {"window_days": RETENTION_DAYS, "mature_cohort_agents": row.cohort,
             "retained_agents": row.retained, "immature_agents_excluded": row.immature,
             "seven_day_retention": _rate(row.retained, row.cohort)}
 
 
-def _false_positives(db: Session, p: dict) -> dict:
-    row = db.execute(text("""
-        SELECT COUNT(*) AS findings,
-               COUNT(*) FILTER (WHERE status = 'resolved') AS resolved,
-               COUNT(*) FILTER (WHERE status = 'resolved' AND resolved_reason = :fp) AS false_positive
-        FROM guard_inbox WHERE workspace_id = :ws AND first_seen_at >= :since AND first_seen_at < :until"""),
-        {**p, "fp": FALSE_POSITIVE_REASON}).one()
-    ov = db.execute(text(f"""
-        SELECT COUNT(*) FILTER (WHERE e.decision = :ov) AS overrides,
-               COUNT(*) FILTER (WHERE e.decision IN ('blocked', 'approved', 'rejected')) AS gated
-        FROM guard_audit_events e WHERE {_BASE} AND NOT {SYNTHETIC_SQL}"""), {**p, "ov": OVERRIDE_DECISION}).one()
-    return {"findings": row.findings, "resolved": row.resolved, "marked_false_positive": row.false_positive,
-            "false_positive_rate_of_resolved": _rate(row.false_positive, row.resolved),
-            "approved_overrides": ov.overrides, "override_rate_of_gated": _rate(ov.overrides, ov.gated)}
+def _false_positives(db: Session, x: _Ctx, overrides: int, gated: int) -> dict:
+    seen = sa.and_(INBOX.c.workspace_id == x.ws, INBOX.c.first_seen_at >= x.since,
+                   INBOX.c.first_seen_at < x.until)
+    resolved = INBOX.c.status == "resolved"
+    row = db.execute(sa.select(
+        _f.count().label("findings"),
+        _f.count().filter(resolved).label("resolved"),
+        _f.count().filter(sa.and_(resolved, INBOX.c.resolved_reason == FALSE_POSITIVE_REASON)).label("fp"),
+    ).where(seen)).one()
+    return {"findings": row.findings, "resolved": row.resolved, "marked_false_positive": row.fp,
+            "false_positive_rate_of_resolved": _rate(row.fp, row.resolved),
+            "approved_overrides": overrides, "override_rate_of_gated": _rate(overrides, gated)}
 
 
 def _percentiles(samples: int, p50, p95) -> dict:
@@ -152,49 +171,55 @@ def _percentiles(samples: int, p50, p95) -> dict:
             "p95_ms": round(float(p95), 1) if samples else None}
 
 
-def _latency(db: Session, p: dict) -> list[dict]:
-    """Per week and source, two separate distributions (never blended):
+def _latency(db: Session, x: _Ctx) -> list[dict]:
+    """Per week and source, two separate distributions, never blended.
 
-    - decision_overhead_ms: Guard's own policy evaluation time (hook pre-tool decision,
-      gateway pre-dispatch policy phase), from routing_meta.decision_ms.
-    - tool_or_model_duration_ms: how long the tool or model call ran (duration_ms).
+    - tool_or_model_duration_ms: the tool or model call's own run time (duration_ms), every live event.
+    - decision_overhead_ms: Guard's policy evaluation time (routing_meta.decision_ms). It needs the wide
+      row, so it is computed over a deterministic hash sample of at most DECISION_SAMPLE_LIMIT live
+      events (``sampled`` is true when the window held more than that).
     """
-    rows = db.execute(text(f"""
-        SELECT date_trunc('week', e.ts AT TIME ZONE 'UTC') AS wk, e.source,
-               COUNT({DECISION_MS_SQL}) AS d_n,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY {DECISION_MS_SQL}) AS d_p50,
-               percentile_cont(0.95) WITHIN GROUP (ORDER BY {DECISION_MS_SQL}) AS d_p95,
-               COUNT(e.duration_ms) AS t_n,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY e.duration_ms) AS t_p50,
-               percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) AS t_p95
-        FROM {FOLDED_EVENTS_SQL} e
-        WHERE {_BASE} AND NOT {SYNTHETIC_SQL} AND e.decision = ANY(:enforced)
-        GROUP BY wk, e.source ORDER BY wk, e.source"""), p).fetchall()
-    return [{"week_start": r.wk.date().isoformat(), "source": r.source,
-             "decision_overhead_ms": _percentiles(r.d_n, r.d_p50, r.d_p95),
-             "tool_or_model_duration_ms": _percentiles(r.t_n, r.t_p50, r.t_p95)} for r in rows]
+    s = x.s
+    live_win = sa.and_(x.live, x.window)
+    wk = _week(s.ts)
+    tool = db.execute(
+        sa.select(wk.label("wk"), s.source, _f.count().label("events"), _f.count(s.duration_ms).label("n"),
+                  _f.percentile_cont(0.5).within_group(s.duration_ms).label("p50"),
+                  _f.percentile_cont(0.95).within_group(s.duration_ms).label("p95"))
+        .where(live_win).group_by(wk, s.source)).fetchall()
+    total = sum(r.events for r in tool)
+    keep = SAMPLE_BUCKETS if total <= DECISION_SAMPLE_LIMIT else max(1, SAMPLE_BUCKETS * DECISION_SAMPLE_LIMIT // total)
+    picked = (sa.select(s.id, s.source, wk.label("wk")).where(live_win, s.bucket < keep)
+              .cte("picked").prefix_with("MATERIALIZED"))
+    dms = decision_ms_expr()
+    decision = db.execute(
+        sa.select(picked.c.wk, picked.c.source, _f.count(dms).label("n"),
+                  _f.percentile_cont(0.5).within_group(dms).label("p50"),
+                  _f.percentile_cont(0.95).within_group(dms).label("p95"))
+        .select_from(picked.join(EV, EV.c.id == picked.c.id))
+        .group_by(picked.c.wk, picked.c.source)).fetchall()
+    sampled = keep < SAMPLE_BUCKETS
+    merged: dict = {(r.wk, r.source): [r, None] for r in tool}
+    for r in decision:
+        merged.setdefault((r.wk, r.source), [None, None])[1] = r
+    out = []
+    for (week, source), (t, d) in sorted(merged.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        out.append({
+            "week_start": week.date().isoformat(), "source": source,
+            "decision_overhead_ms": {**(_percentiles(d.n, d.p50, d.p95) if d else _percentiles(0, 0, 0)),
+                                     "sampled": sampled},
+            "tool_or_model_duration_ms": _percentiles(t.n, t.p50, t.p95) if t else _percentiles(0, 0, 0)})
+    return out
 
 
-def _reliability(db: Session, p: dict) -> dict:
-    row = db.execute(text(f"""
-        SELECT COUNT(*) FILTER (WHERE e.decision = ANY(:enforced)) AS enforced,
-               COUNT(*) FILTER (WHERE e.decision = :err) AS errors,
-               COUNT(*) FILTER (WHERE e.lifecycle_state IS NOT NULL) AS lifecycle_rows,
-               COUNT(*) FILTER (WHERE e.lifecycle_state = ANY(:failed)) AS lifecycle_failed,
-               COUNT(*) FILTER (WHERE e.rule_id = :unavailable) AS unavailable_blocks,
-               COUNT(*) FILTER (WHERE e.execution_status = 'timeout') AS timeouts
-        FROM {FOLDED_EVENTS_SQL} e WHERE {_BASE} AND NOT {SYNTHETIC_SQL}"""),
-        {**p, "err": ERROR_DECISION, "failed": list(FAILED_LIFECYCLE_STATES),
-         "unavailable": UNAVAILABLE_RULE_ID}).one()
-    mode = db.execute(text("SELECT fail_mode FROM guard_config WHERE workspace_id = :ws"), p).scalar()
-    return {"enforced_decisions": row.enforced, "error_decisions": row.errors,
-            "error_rate": _rate(row.errors, row.enforced + row.errors),
-            "durable_audit_rows": row.lifecycle_rows, "durable_audit_incomplete": row.lifecycle_failed,
-            "durable_audit_incomplete_rate": _rate(row.lifecycle_failed, row.lifecycle_rows),
-            "fail_closed_unavailable_blocks": row.unavailable_blocks,
-            "tool_timeouts": row.timeouts,
-            "tool_timeout_rate": _rate(row.timeouts, row.enforced),
-            "configured_fail_mode": mode}
+def _timed(section: str, ws, fn, *args):
+    """Run one section and log its wall time (ms) and result size. Timings and counts only."""
+    started = time.monotonic()
+    result = fn(*args)
+    size = len(result) if isinstance(result, (list, dict)) else None
+    log.info(ADOPTION_SECTION_LOG_EVENT, section=section, workspace_id=str(ws),
+             ms=int((time.monotonic() - started) * 1000), result_size=size)
+    return result
 
 
 def compute_adoption_metrics(db: Session, workspace_id, *, weeks: int = DEFAULT_WEEKS,
@@ -202,22 +227,27 @@ def compute_adoption_metrics(db: Session, workspace_id, *, weeks: int = DEFAULT_
     """All adoption measures for one workspace over the last ``weeks`` whole ISO weeks plus the current one."""
     weeks = max(1, min(int(weeks), MAX_WEEKS))
     ws = uuid.UUID(str(workspace_id))
-    now = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    until = now
-    since = _week_start(now) - timedelta(weeks=weeks - 1)
-    p = _params(ws, since, until)
+    until = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    since = _week_start(until) - timedelta(weeks=weeks - 1)
+    x = _Ctx(ws, since, until)
+    started = time.monotonic()
+    # Fixed statement, transaction-scoped: keeps the hash joins and percentile sorts in memory.
+    db.execute(sa.text("SET LOCAL work_mem = '32MB'"))
+    totals = _timed("totals", ws, _totals, db, x)
     out = {
         "metrics_version": METRICS_VERSION,
         "window": {"since": since.isoformat(), "until": until.isoformat(), "weeks": weeks},
-        "weekly_active_protected_agents": _weekly_active(db, p),
-        "first_result": _first_result(db, ws, until),
-        "conversion": _funnel(db, p),
-        "retention": _retention(db, ws, until),
-        "false_positives": _false_positives(db, p),
-        "latency": _latency(db, p),
-        "reliability": _reliability(db, p),
+        "weekly_active_protected_agents": _timed("weekly_active", ws, _weekly_active, db, x),
+        "first_result": totals["first_result"],
+        "conversion": _timed("conversion", ws, _funnel, db, x),
+        "retention": _timed("retention", ws, _retention, db, x),
+        "false_positives": _timed("false_positives", ws, _false_positives, db, x,
+                                  totals["overrides"], totals["gated"]),
+        "latency": _timed("latency", ws, _latency, db, x),
+        "reliability": totals["reliability"],
     }
-    log.info("guard.adoption_metrics.computed", workspace_id=str(ws), weeks=weeks)
+    log.info("guard.adoption_metrics.computed", workspace_id=str(ws), weeks=weeks,
+             total_ms=int((time.monotonic() - started) * 1000))
     return out
 
 

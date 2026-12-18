@@ -37,7 +37,22 @@ Consent: these figures come from the workspace's own enforcement audit rows, whi
 
 ## Performance
 
-`weeks=8` on a 300k-event, 6,000-user, 24,000-agent local fixture: 14.1 s before, 2.3 s after. The seven-day retention query was quadratic (a correlated `EXISTS` per agent) and is now one window-function pass. No new index or rollup table was needed: the planner scans most of the table for an 8-week window, so an index does not help that case.
+Every section reads one narrow projection of the workspace's events (`adoption_metrics_scan.py`), built with SQLAlchemy Core (no string-built SQL). Migration 0185 adds two indexes so that read is index-only and never detoasts the wide JSONB columns:
+
+- `ix_guard_audit_events_adoption_cover` on `(workspace_id, ts)` including the projected columns.
+- `ix_guard_audit_events_verification_marker`, a partial index on rows carrying the `routing_meta` verification marker, so synthetic rows are found without reading `routing_meta` for every row.
+
+`decision_overhead_ms` needs `routing_meta.decision_ms`, which means fetching the wide row. It is computed over a deterministic hash sample of at most 5,000 live events in the window; `sampled` is true when the window held more. `tool_or_model_duration_ms` is exact.
+
+Fixture (250k events, 1.6 GB table with several KB of JSONB on a share of rows, dead tuples, usage rows, 3,000 members, no new indexes versus 0185 applied):
+
+| | weeks=1 | weeks=8 |
+|---|---|---|
+| before this change (merged code, no indexes) | 58 s | 68 to 77 s |
+| new code, no indexes | 42 s | 36 to 89 s |
+| new code with 0185 | 2.8 s | 2.8 to 3.8 s |
+
+Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`) and a `guard.adoption_metrics.computed` line with `total_ms`. No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
 
 ## Known gaps
 
