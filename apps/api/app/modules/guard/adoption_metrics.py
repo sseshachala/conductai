@@ -22,6 +22,10 @@ from app.modules.guard.adoption_metrics_constants import (
     FAILED_LIFECYCLE_STATES, FALSE_POSITIVE_REASON, MAX_WEEKS, METRICS_VERSION, OVERRIDE_DECISION,
     RETENTION_DAYS, SAMPLE_BUCKETS, UNAVAILABLE_RULE_ID,
 )
+from app.core.config import settings
+from app.modules.guard import adoption_metrics_rollup_read as rollup
+from app.modules.guard.adoption_metrics_rollup_read import rollup_ready
+from app.modules.guard.adoption_metrics_util import iso, rate, utc_day, week_start
 from app.modules.guard.adoption_metrics_scan import (
     CONFIG, EV, INBOX, MEMBERS, WORKSPACES, decision_ms_expr, scan_cte,
 )
@@ -30,17 +34,7 @@ log = structlog.get_logger("app.modules.guard.adoption_metrics")
 _f = sa.func
 
 
-def _week_start(moment: datetime) -> datetime:
-    day = moment.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    return day - timedelta(days=day.weekday())
-
-
-def _iso(value):
-    return value.isoformat() if value else None
-
-
-def _rate(num: int, den: int):
-    return round(num / den, 4) if den else None
+_week_start, _iso, _rate = week_start, iso, rate
 
 
 def _week(ts):
@@ -131,18 +125,17 @@ def _funnel(db: Session, x: _Ctx) -> dict:
 
 
 def _retention(db: Session, x: _Ctx) -> dict:
-    """Cohort = agents by first live enforced event; retained = active in days 7-13 after the first."""
+    """Cohort = agents by first live UTC day; retained = active on a UTC day 7 to 13 after it."""
     s = x.s
-    first_ts = _f.min(s.ts).over(partition_by=[s.actor, s.ai_tool]).label("first_ts")
-    stamped = (sa.select(s.actor, s.ai_tool, s.ts, first_ts)
+    day = utc_day(s.ts)
+    first_day = _f.min(day).over(partition_by=[s.actor, s.ai_tool]).label("first_day")
+    stamped = (sa.select(s.actor, s.ai_tool, day.label("day"), first_day)
                .where(x.live, s.actor.is_not(None)).subquery("stamped"))
-    lo, hi = timedelta(days=RETENTION_DAYS), timedelta(days=RETENTION_DAYS * 2)
-    per_agent = (sa.select(
-        stamped.c.first_ts,
-        _f.bool_or(sa.and_(stamped.c.ts >= stamped.c.first_ts + lo,
-                           stamped.c.ts < stamped.c.first_ts + hi)).label("retained"))
-        .group_by(stamped.c.actor, stamped.c.ai_tool, stamped.c.first_ts).subquery("per_agent"))
-    mature = per_agent.c.first_ts + hi <= x.until
+    per_agent = (sa.select(stamped.c.first_day, _f.bool_or(sa.and_(
+        stamped.c.day >= stamped.c.first_day + RETENTION_DAYS,
+        stamped.c.day < stamped.c.first_day + RETENTION_DAYS * 2)).label("retained"))
+        .group_by(stamped.c.actor, stamped.c.ai_tool, stamped.c.first_day).subquery("per_agent"))
+    mature = per_agent.c.first_day + RETENTION_DAYS * 2 <= x.until.date()
     stmt = sa.select(_f.count().filter(mature).label("cohort"),
                      _f.count().filter(sa.and_(mature, per_agent.c.retained)).label("retained"),
                      _f.count().filter(~mature).label("immature")).select_from(per_agent)
@@ -223,8 +216,12 @@ def _timed(section: str, ws, fn, *args):
 
 
 def compute_adoption_metrics(db: Session, workspace_id, *, weeks: int = DEFAULT_WEEKS,
-                             as_of: datetime | None = None) -> dict:
-    """All adoption measures for one workspace over the last ``weeks`` whole ISO weeks plus the current one."""
+                             as_of: datetime | None = None, use_rollup: bool | None = None) -> dict:
+    """All adoption measures for one workspace over the last ``weeks`` whole ISO weeks plus the current one.
+
+    ``use_rollup`` None follows GUARD_ADOPTION_ROLLUP_ENABLED; the rollup is only used when every closed day
+    has been finalised for the workspace, otherwise the raw path answers. ``data_source`` says which ran.
+    """
     weeks = max(1, min(int(weeks), MAX_WEEKS))
     ws = uuid.UUID(str(workspace_id))
     until = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -233,20 +230,27 @@ def compute_adoption_metrics(db: Session, workspace_id, *, weeks: int = DEFAULT_
     started = time.monotonic()
     # Fixed statement, transaction-scoped: keeps the hash joins and percentile sorts in memory.
     db.execute(sa.text("SET LOCAL work_mem = '32MB'"))
-    totals = _timed("totals", ws, _totals, db, x)
+    wanted = settings.guard_adoption_rollup_enabled if use_rollup is None else use_rollup
+    rolled = bool(wanted and rollup_ready(db, ws, until))
+    if wanted and not rolled:
+        log.info(ADOPTION_SECTION_LOG_EVENT, section="rollup_fallback", workspace_id=str(ws), ms=0, result_size=None)
+    weekly, funnel, retention = ((rollup.weekly_active, rollup.funnel, rollup.retention) if rolled
+                                 else (_weekly_active, _funnel, _retention))
+    totals = _timed("totals", ws, rollup.totals if rolled else _totals, db, x)
     out = {
         "metrics_version": METRICS_VERSION,
+        "data_source": "rollup" if rolled else "raw",
         "window": {"since": since.isoformat(), "until": until.isoformat(), "weeks": weeks},
-        "weekly_active_protected_agents": _timed("weekly_active", ws, _weekly_active, db, x),
+        "weekly_active_protected_agents": _timed("weekly_active", ws, weekly, db, x),
         "first_result": totals["first_result"],
-        "conversion": _timed("conversion", ws, _funnel, db, x),
-        "retention": _timed("retention", ws, _retention, db, x),
+        "conversion": _timed("conversion", ws, funnel, db, x),
+        "retention": _timed("retention", ws, retention, db, x),
         "false_positives": _timed("false_positives", ws, _false_positives, db, x,
                                   totals["overrides"], totals["gated"]),
         "latency": _timed("latency", ws, _latency, db, x),
         "reliability": totals["reliability"],
     }
-    log.info("guard.adoption_metrics.computed", workspace_id=str(ws), weeks=weeks,
+    log.info("guard.adoption_metrics.computed", workspace_id=str(ws), weeks=weeks, data_source=out["data_source"],
              total_ms=int((time.monotonic() - started) * 1000))
     return out
 

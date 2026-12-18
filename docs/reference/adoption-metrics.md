@@ -1,6 +1,6 @@
 # Adoption and protected-agent metrics
 
-Story #2682 (`metrics_version` 2). Computed server-side from existing audit rows by
+Story #2682 (`metrics_version` 3). Computed server-side from existing audit rows by
 `apps/api/app/modules/guard/adoption_metrics.py`; constants in
 `adoption_metrics_constants.py`. Read-only, metadata-only: the output holds counts,
 rates and percentiles, never user ids, emails, identity ids or content.
@@ -20,7 +20,7 @@ Weeks are ISO weeks (Monday start, UTC).
 - **Weekly active protected agents**: agents with at least one non-synthetic enforced decision in the week, counted once per week. `synthetic_agents` reports agents seen only through synthetic events, so verification is visible but never inflates usage.
 - **First result**: seconds from workspace creation to the first synthetic verification, first live enforced decision and first live block.
 - **Conversion** (members): `signed_up` = active member configs; `installed` = members with any hook event (synthetic included); `protected` = members with a live enforced decision. Rates are stage ratios, null when the denominator is 0.
-- **Seven-day retention**: cohort = agents by first live enforced event; retained = active again in days 7 to 13 after the first event. Only mature cohorts (first event at least 14 days before the window end) count; the rest are reported as `immature_agents_excluded`.
+- **Seven-day retention** (UTC-day based since `metrics_version` 3): cohort = agents by the UTC day of their first live enforced event; retained = active again on a UTC day 7 to 13 days after that day. Only mature cohorts (first day at least 14 days before the window's last day) count; the rest are reported as `immature_agents_excluded`. Before version 3 the same rule was applied to exact timestamps, so figures can differ slightly from earlier baselines.
 - **False positives**: of inbox findings first seen in the window, the share resolved with reason `false_positive`. Also `approved_overrides` over blocked/approved/rejected decisions.
 - **Latency** (`latency`, one row per week and source). Two distributions, never blended, each with `samples`, `p50_ms`, `p95_ms` (null when there are no samples):
   - `decision_overhead_ms`: Guard's own policy evaluation time. Hook: the CLI pre-tool hook times `check_policy` and posts `decision_ms` (the CLI release that follows 0.23.0; older CLIs contribute no sample). Gateway: the pre-dispatch prompt policy phase, measured server-side. Both are stored in `routing_meta.decision_ms`. Excludes network, approval waits and model dispatch.
@@ -59,6 +59,14 @@ Responses are cached for 900 s per workspace and `weeks` (Redis when reachable, 
 A worker job (`adoption_metrics_prewarm.py`) recomputes the cache every 10 minutes for weeks 1 and 8, for each workspace with guard events in the last 7 days, one workspace at a time with workspace RLS set. A Redis lock keeps it to one instance per interval, and an error in one workspace is logged (`guard.adoption_metrics.prewarm`, with `workspace_id`, `outcome`, `total_ms`) and skipped. Pages read the prewarmed entry; a workspace outside the active set, or another `weeks` value, is computed on demand.
 
 Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`), a `guard.adoption_metrics.computed` line with `total_ms`, and a `guard.adoption_metrics.cache` line with `outcome` (`hit`, `miss`, `redis_unavailable`). No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
+
+## Daily rollup (off by default)
+
+Tables `guard_adoption_daily` (per workspace, UTC day, actor, surface, source: counts and first-event timestamps), `guard_adoption_user_daily` (funnel facts per member per day) and `guard_adoption_rollup_state` (backfill cursor). All three have row level security forced with the workspace policy. They are derived data and can be rebuilt from events.
+
+- A worker job (`adoption_metrics_rollup_job.py`, Redis-locked, every 5 minutes) finalises closed UTC days from the cursor up to yesterday, at most 30 days per tick in total, committing the cursor after each day (resumable; finalising a day is delete-then-insert, so it is idempotent). Once per UTC day after 01:00 UTC it re-derives the last 2 closed days so late usage rows are picked up.
+- With `GUARD_ADOPTION_ROLLUP_ENABLED=true` and the workspace caught up through yesterday, the weekly active, conversion, retention, first-result, reliability and override figures read the rollup for closed days plus a raw aggregate of today's partial day. Latency and the inbox figures stay raw. If the cursor is behind, the raw path answers (`data_source` says which ran).
+- Enable: roll out with the flag off and let the worker backfill (check `guard.adoption_metrics.rollup` lines, `days` per workspace). Run `python -m app.modules.guard.adoption_metrics_rollup_parity <workspace_uuid> 8` against the live database; it must print `parity OK`. Then set `GUARD_ADOPTION_ROLLUP_ENABLED=true` on the API and restart. Roll back by unsetting it.
 
 ## Known gaps
 

@@ -7,6 +7,9 @@ package imports every submodule, so all mappers register on ``Base``.
 import hashlib
 from datetime import datetime
 
+from app.modules.guard.models.adoption_rollup import (  # noqa: F401 — re-exports
+    GuardAdoptionDaily, GuardAdoptionRollupState, GuardAdoptionUserDaily,
+)
 from app.modules.guard.models.config import (  # noqa: F401 — re-exports
     GuardConfig, GuardMemberConfig, GuardNotificationChannel, GuardSession,
 )

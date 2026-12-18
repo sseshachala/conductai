@@ -17,7 +17,8 @@ OTHER = uuid.uuid4()
 CANARY = "c0de5afe-1a2b-4c3d-9e4f-0123456789ab"
 AS_OF = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)  # Wednesday
 TABLES = ("guard_audit_events", "workspaces", "guard_member_config", "guard_inbox", "guard_config",
-          "telemetry_events")
+          "telemetry_events", "guard_event_usage", "guard_adoption_daily", "guard_adoption_user_daily",
+          "guard_adoption_rollup_state")
 
 
 def test_endpoint_requires_view_all_permission_and_workspace():
@@ -46,7 +47,7 @@ def db():
     try:
         with engine.begin() as conn:
             for table in TABLES:
-                conn.execute(text(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)"))
+                conn.execute(text(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS INCLUDING INDEXES)"))
         session = sessionmaker(bind=engine)()
         session.execute(text("INSERT INTO workspaces (id, name, created_at, updated_at, is_approved, plan) "
                              "VALUES (:i, 'a', :c, :c, true, 'free')"),
@@ -262,8 +263,11 @@ def test_decision_overhead_is_sampled_beyond_the_limit_and_flagged(db, monkeypat
 
 def test_adoption_sql_is_not_string_built():
     import inspect
-    from app.modules.guard import adoption_metrics, adoption_metrics_scan
-    for module in (adoption_metrics, adoption_metrics_scan):
+    from app.modules.guard import (
+        adoption_metrics, adoption_metrics_rollup_job, adoption_metrics_rollup_read, adoption_metrics_rollup_write,
+        adoption_metrics_scan, adoption_metrics_util)
+    for module in (adoption_metrics, adoption_metrics_scan, adoption_metrics_rollup_job,
+                   adoption_metrics_rollup_read, adoption_metrics_rollup_write, adoption_metrics_util):
         source = inspect.getsource(module)
         # The only raw text is one fixed, parameterless SET LOCAL; everything else is SQLAlchemy Core.
         raw = [line for line in source.splitlines() if "sa.text(" in line]
@@ -272,11 +276,16 @@ def test_adoption_sql_is_not_string_built():
         assert "import text" not in source and 'f"""' not in source
 
 
-def test_section_timings_are_logged_without_workspace_data(db):
-    from structlog.testing import capture_logs
+def test_section_timings_are_logged_without_workspace_data(db, monkeypatch):
+    from app.modules.guard import adoption_metrics
+    logs = []
+
+    class _Log:
+        def info(self, event, **fields):
+            logs.append({"event": event, **fields})
+    monkeypatch.setattr(adoption_metrics, "log", _Log())
     _ev(db, user="logged-user@example.test", days_ago=0.1)
-    with capture_logs() as logs:
-        _compute(db)
+    _compute(db)
     sections = {e["section"]: e for e in logs if e.get("event") == "guard.adoption_metrics.section"}
     assert set(sections) == {"totals", "weekly_active", "conversion", "retention", "false_positives", "latency"}
     assert all(isinstance(e["ms"], int) for e in sections.values())

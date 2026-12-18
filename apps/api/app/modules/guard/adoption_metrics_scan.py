@@ -27,8 +27,11 @@ INBOX = sa.table("guard_inbox", sa.column("workspace_id"), sa.column("status"),
 CONFIG = sa.table("guard_config", sa.column("workspace_id"), sa.column("fail_mode"))
 
 
-def scan_cte(workspace_id, since, until) -> sa.CTE:
-    """Narrow per-request projection of the workspace's events up to ``until`` (materialized so the synthetic flag is computed once per row)."""
+def scan_cte(workspace_id, since, until, from_ts=None) -> sa.CTE:
+    """Materialized projection of the workspace's events in [``from_ts`` or all history, ``until``).
+
+    Materialized so the synthetic flag is computed once per row, not once per aggregate.
+    """
     marked = (sa.select(EV.c.id).where(EV.c.workspace_id == workspace_id,
                                        EV.c.routing_meta.has_key(VERIFICATION_MARKER_KEY))
               .subquery("marked"))
@@ -54,6 +57,8 @@ def scan_cte(workspace_id, since, until) -> sa.CTE:
                      .outerjoin(marked, marked.c.id == EV.c.id))
         .where(EV.c.workspace_id == workspace_id, EV.c.ts < until)
     )
+    if from_ts is not None:
+        query = query.where(EV.c.ts >= from_ts)
     return query.cte("scan").prefix_with("MATERIALIZED")
 
 
