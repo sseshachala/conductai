@@ -9,7 +9,7 @@ DESCRIPTIONS = {
     "mcp_guard_check_benign": "MCP `guard_check` (same matcher, `pep=mcp`), no blocking rule",
     "mcp_guard_check_blocked": "MCP `guard_check`, credential in a `Write` call, blocked",
     "gateway_prompt_benign": "Gateway prompt gate, ~1.9 KB prompt, no rule fires",
-    "gateway_prompt_blocked": "Gateway prompt gate, credential in prompt, blocked",
+    "gateway_prompt_blocked": "Gateway prompt gate, credential in prompt, redacted",
     "gateway_response_benign": "Gateway response gate, ~3 KB reply, no rule fires",
     "gateway_response_blocked": "Gateway response gate, blocking response rule fires",
     "stream_hold_benign": "Streamed reply held, checked, released (SSE, ~120 chunks)",

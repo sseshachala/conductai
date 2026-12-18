@@ -41,10 +41,19 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
         from app.core.database import SessionLocal as _SL
         from app.core.workspace_context import set_workspace_rls
         from app.guard.policy import evaluate_composed as _eval_composed
+        from app.guard.new_content import new_content_body, session_has_prior_gateway_request
         from app.guard.policy_types import PolicyContext as _PolicyContext
         _db_local = _SL()
         try:
             set_workspace_rls(_db_local, workspace_id)
+            # Block/approval rules scan only content new in this request, except on the
+            # first gateway request of a session, which is scanned whole once.
+            _new_body = None
+            try:
+                if session_has_prior_gateway_request(_db_local, workspace_id, st.hook_session_id):
+                    _new_body = new_content_body(body)
+            except Exception as exc:  # noqa: BLE001 - unknown history = scan everything
+                log.warning("guard.proxy.session_history_lookup_failed", error_type=type(exc).__name__)
             _ctx = _PolicyContext(
                 workspace_id=workspace_id,
                 clerk_user_id=clerk_user_id,
@@ -54,6 +63,7 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
                 body=body,
                 input_tokens=_estimate_tokens(body).input_tokens,
                 db=_db_local,
+                new_content_body=_new_body,
                 gate="prompt",
                 risk_tier=st.agent_risk_tier,
                 ai_tool=ai_tool or None,
@@ -63,12 +73,12 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
                 tool_names_offered=st.tools_offered or None,
                 tool_names_supplied=st.tool_names_supplied or None,
             )
-            return _eval_composed(_ctx)
+            return _eval_composed(_ctx), _ctx.extras.get("redaction"), _new_body is not None
         finally:
             _db_local.close()
 
     _decision_started = time.monotonic()
-    _pd = await run_in_threadpool(_eval_prompt_policy_owned)
+    _pd, _redaction, _new_only = await run_in_threadpool(_eval_prompt_policy_owned)
     # #2682 — policy evaluation time only (excludes model dispatch); read by adoption metrics.
     st.routing_meta = {**(st.routing_meta or {}),
                        DECISION_MS_KEY: int((time.monotonic() - _decision_started) * 1000)}
@@ -122,7 +132,24 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
     # Map internal action to audit decision string
     st.audit_decision = "warned" if _action == "WARN" else "allowed"
     st.audit_rule_id = decision["rule_id"] if _action == "WARN" else None
+    if _redaction is not None:
+        _apply_redaction(st, _redaction, warned=_action == "WARN")
     return None
+
+
+def _apply_redaction(st: GatewayCall, redaction, *, warned: bool) -> None:
+    """Forward the redacted body; audit rule ids and counts per kind, never the text."""
+    from app.guard import redaction_constants as RC
+    from app.guard.policy import flatten_prompt as _flatten_prompt
+
+    st.body = redaction.body
+    st.prompt_summary = _flatten_prompt(st.body)[:200]  # summary must not carry the secret
+    st.routing_meta = {**(st.routing_meta or {}), RC.ROUTING_META_KEY: redaction.counts}
+    if not warned:
+        st.audit_decision = RC.AUDIT_DECISION_REDACTED
+        st.audit_rule_id = redaction.rule_ids[0]
+    log.info("guard.proxy.credential_redacted", workspace_id=st.workspace_id,
+             rule_ids=redaction.rule_ids, counts=redaction.counts, total=redaction.total)
 
 
 def record_failure(st: GatewayCall, status: int, message: str, *, rule_id: str | None = None) -> None:
