@@ -3,7 +3,7 @@
 import { apiUrl } from "@/lib/auth/runtime"
 
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react"
 import { useAuth, useUser } from "@/lib/auth/client"
 import { useWorkspace } from "./WorkspaceContext"
 import { cachedGet } from "./api/sharedCache"
@@ -65,13 +65,68 @@ interface GuardRoleState {
   role: GuardRole | null
   permissions: GuardPermissions
   loading: boolean
+  /** True when the permissions fetch failed after retries. Permissions stay VIEWER (fail closed). */
+  error: boolean
+  /** Re-run the permissions fetch (used by the "Retry" button). */
+  refetch: () => void
 }
+
+const noop = () => {}
 
 const GuardRoleContext = createContext<GuardRoleState>({
   role: null,
   permissions: VIEWER_PERMISSIONS,
   loading: true,
+  error: false,
+  refetch: noop,
 })
+
+/** Waits between attempts: 3 attempts over roughly 10 s. */
+export const PERMISSIONS_RETRY_DELAYS_MS = [3000, 7000]
+const PERMISSIONS_TIMEOUT_MS = 8000
+const PERMISSIONS_TTL_MS = 30_000
+
+class PermissionsHttpError extends Error {
+  constructor(readonly status: number) { super(`permissions ${status}`) }
+}
+
+/** Timeouts, network errors and 5xx/408/429 are transient; other 4xx (401/403...) are not. */
+function isTransient(err: unknown): boolean {
+  if (err instanceof PermissionsHttpError) {
+    return err.status >= 500 || err.status === 408 || err.status === 429
+  }
+  return true
+}
+
+type PermissionsPayload = { role: string; permissions: string[] }
+
+async function fetchPermissionsWithRetry(
+  url: string,
+  token: string,
+  isCancelled: () => boolean,
+): Promise<PermissionsPayload> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // cachedGet never caches a rejected load, so each attempt really refetches.
+      return await cachedGet(url, async () => {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), PERMISSIONS_TIMEOUT_MS)
+        try {
+          const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+          if (!res.ok) throw new PermissionsHttpError(res.status)
+          return (await res.json()) as PermissionsPayload
+        } finally {
+          clearTimeout(timeout)
+        }
+      }, PERMISSIONS_TTL_MS)
+    } catch (err) {
+      const delay = PERMISSIONS_RETRY_DELAYS_MS[attempt]
+      if (delay === undefined || !isTransient(err) || isCancelled()) throw err
+      await new Promise(resolve => setTimeout(resolve, delay))
+      if (isCancelled()) throw err
+    }
+  }
+}
 
 // Only mount this inside ClerkProvider (i.e. AppShellInnerWithAuth)
 export function GuardRoleClerkProvider({ children }: { children: ReactNode }) {
@@ -84,6 +139,9 @@ export function GuardRoleClerkProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<GuardRole | null>(null)
   const [permissions, setPermissions] = useState<GuardPermissions>(VIEWER_PERMISSIONS)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const refetch = useCallback(() => setReloadKey(k => k + 1), [])
 
   useEffect(() => {
     if (!workspaceId || !isLoaded || !isSignedIn) { setLoading(false); return }
@@ -97,24 +155,16 @@ export function GuardRoleClerkProvider({ children }: { children: ReactNode }) {
         const params = new URLSearchParams({ workspace_id: workspaceId! })
         if (email) params.set("email", email)
         const url = `${apiUrl()}/me/permissions?${params}`
-        // Short TTL: role changes must surface quickly. Key includes workspace + email.
-        const data = await cachedGet(url, async () => {
-          const controller = new AbortController()
-          const timeout = setTimeout(() => controller.abort(), 8000)
-          try {
-            const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
-            if (!res.ok) throw new Error(`permissions ${res.status}`)
-            return (await res.json()) as { role: string; permissions: string[] }
-          } finally {
-            clearTimeout(timeout)
-          }
-        }, 30_000)
+        const data = await fetchPermissionsWithRetry(url, token, () => cancelled)
         if (!cancelled) {
           setRole(data.role as GuardRole)
           setPermissions(data.permissions.length > 0 ? permissionsFromList(data.permissions) : VIEWER_PERMISSIONS)
+          setError(false)
         }
       } catch {
-        // degrade to viewer
+        // Fail closed: keep viewer permissions, but flag the error so pages
+        // can say "couldn't load" instead of implying the user lacks access.
+        if (!cancelled) { setRole(null); setPermissions(VIEWER_PERMISSIONS); setError(true) }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -122,10 +172,18 @@ export function GuardRoleClerkProvider({ children }: { children: ReactNode }) {
 
     fetch_()
     return () => { cancelled = true }
-  }, [workspaceId, isLoaded, isSignedIn, getToken, email])
+  }, [workspaceId, isLoaded, isSignedIn, getToken, email, reloadKey])
+
+  // While in the error state, refetch when the tab regains focus.
+  useEffect(() => {
+    if (!error) return
+    const onFocus = () => refetch()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [error, refetch])
 
   return (
-    <GuardRoleContext.Provider value={{ role, permissions, loading }}>
+    <GuardRoleContext.Provider value={{ role, permissions, loading, error, refetch }}>
       {children}
     </GuardRoleContext.Provider>
   )
@@ -133,7 +191,7 @@ export function GuardRoleClerkProvider({ children }: { children: ReactNode }) {
 
 export function GuardRoleAdminProvider({ children }: { children: ReactNode }) {
   return (
-    <GuardRoleContext.Provider value={{ role: "admin", permissions: ADMIN_PERMISSIONS, loading: false }}>
+    <GuardRoleContext.Provider value={{ role: "admin", permissions: ADMIN_PERMISSIONS, loading: false, error: false, refetch: noop }}>
       {children}
     </GuardRoleContext.Provider>
   )
