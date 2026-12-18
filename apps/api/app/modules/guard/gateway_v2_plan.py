@@ -273,6 +273,7 @@ def _build_policy_check(
     body: dict,
     risk_tier: str | None,
     ai_tool: str | None,
+    new_content_body: dict | None = None,
 ):
     """Build the per-target policy re-eval closure (X1).
 
@@ -285,6 +286,10 @@ def _build_policy_check(
     request-scoped ``db`` has already been closed by the time the
     coordinator runs. Cost: one indexed query against the composed
     policy engine per target attempt.
+
+    ``body`` is the post-redaction body and ``new_content_body`` the ingress
+    decision (None = first request of the session, scanned whole), so block and
+    approval rules see exactly what ingress saw; only model/provider differ.
     """
     from app.core.database import SessionLocal
     from app.core.workspace_context import set_workspace_rls
@@ -328,6 +333,7 @@ def _build_policy_check(
                 body=body,
                 input_tokens=_estimate_tokens(body).input_tokens,
                 db=_db,
+                new_content_body=new_content_body,
                 gate="prompt",
                 risk_tier=risk_tier,
                 ai_tool=ai_tool or None,

@@ -8,3 +8,14 @@ The gateway sees the full replayed conversation on every request. To avoid a per
 Code: `apps/api/app/guard/redaction.py`, `apps/api/app/guard/new_content.py`, `apps/api/app/modules/guard/gateway_phase_policy.py`. Rule reference: `docs/reference/guard-rule-packs.md`.
 
 Redact rules are re-evaluated by the normal matcher on the redacted body (new-content semantics); unicode-obfuscated credentials that redaction cannot rewrite therefore still block.
+
+## Per-target re-check (X1)
+
+After ingress, the v2 dispatcher re-evaluates prompt rules once per routing target so rules keyed on the real target model or provider still apply (`_build_policy_check` in `apps/api/app/modules/guard/gateway_v2_plan.py`). That check uses the same inputs as ingress, with only model and provider differing:
+
+- Body: `st.body` after redaction, so redact rules see already-rewritten content.
+- Content scope: `st.new_content_body`, stored at ingress together with the first-request decision (`None` = first request, scanned whole). After redaction it is re-derived from the redacted body. The session lookup is not repeated per target.
+
+Before this, the per-target check scanned the whole replayed body, so a credential in old history produced a 451 from every target ("All Gateway v2 targets refused") even though ingress had allowed the request.
+
+Other prompt-rule evaluations after ingress, for reference: the stream tool-call check (`_build_stream_tool_policy_check`) and the response gate use `gate="response"` over the model reply only, so they never see request history. Federation `delegated_policy_check` rechecks the delegation, not prompt rules. The in-process `guarded_completion` helpers in `apps/api/app/guard/gateway.py` and `gateway_stream.py` build a fresh single-call body with no session history.

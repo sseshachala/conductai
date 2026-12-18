@@ -96,6 +96,8 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
             _db_local.close()
 
     _pd, _redaction, _new_only, _phase_ms = await run_in_threadpool(_eval_prompt_policy_owned)
+    # Same new-content decision for the per-target check (no second session lookup).
+    st.new_content_body = _new_content_for(body) if _new_only else None
     # #2682 — decision_ms is policy evaluation only (rule matching), read by adoption metrics.
     # Policy load, session lookup, redaction, threadpool queueing, budget reads and request
     # prep are recorded separately so the overhead is attributable.
@@ -171,12 +173,20 @@ def _phase_timings_summary(sink: dict, *, queue_ms: float, session_lookup_ms: fl
     }
 
 
+def _new_content_for(body):
+    from app.guard.new_content import new_content_body
+
+    return new_content_body(body)
+
+
 def _apply_redaction(st: GatewayCall, redaction, *, warned: bool) -> None:
     """Forward the redacted body; audit rule ids and counts per kind, never the text."""
     from app.guard import redaction_constants as RC
     from app.guard.policy import flatten_prompt as _flatten_prompt
 
     st.body = redaction.body
+    if st.new_content_body is not None:  # per-target check sees the redacted new content
+        st.new_content_body = _new_content_for(st.body)
     st.prompt_summary = _flatten_prompt(st.body)[:200]  # summary must not carry the secret
     st.routing_meta = {**(st.routing_meta or {}), RC.ROUTING_META_KEY: redaction.counts}
     if not warned:

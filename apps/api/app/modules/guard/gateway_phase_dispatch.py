@@ -148,6 +148,7 @@ def v2_dispatch_inputs(st: GatewayCall):
         body=st.body,
         risk_tier=st.agent_risk_tier,
         ai_tool=st.ai_tool,
+        new_content_body=st.new_content_body,
     )
     # X7 — vendor-specific client headers (``anthropic-beta``,
     # ``openai-organization``, ...) reach v2 targets via a
