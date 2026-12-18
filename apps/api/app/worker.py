@@ -499,6 +499,8 @@ def main() -> None:
     alert_checks.start()
     from app.modules.guard.adoption_metrics_prewarm import adoption_prewarm_loop
     threading.Thread(target=adoption_prewarm_loop, daemon=True, name="adoption-metrics-prewarm").start()
+    from app.modules.guard.adoption_metrics_rollup_job import adoption_rollup_loop
+    threading.Thread(target=adoption_rollup_loop, daemon=True, name="adoption-metrics-rollup").start()
     guard_inbox_auto_close.start()
     durable_audit_reconciler.start()
     durable_audit_alerter.start()

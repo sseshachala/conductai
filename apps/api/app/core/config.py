@@ -377,6 +377,10 @@ class Settings(BaseSettings):
     # local dev or when the trial worker is the only workload.
     guard_durable_audit_reconciler_seconds: int = 120
 
+    # #2682 - read the adoption metrics from the daily rollup tables instead of raw events.
+    # Off until the backfill is verified against the raw path (see docs/reference/adoption-metrics.md).
+    guard_adoption_rollup_enabled: bool = False
+
     # #1996 — Slack alerter for durable-audit failures. Watches the
     # GUARD_AUDIT_FAILED counter and posts to Conduct's internal ops
     # Slack channel when a per-reason delta crosses threshold. Setting

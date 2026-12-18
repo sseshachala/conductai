@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app.modules.guard.verification import VERIFY_SESSION_PATTERN
 
-METRICS_VERSION = 2
+METRICS_VERSION = 3
 DEFAULT_WEEKS = 8
 MAX_WEEKS = 26
 RETENTION_DAYS = 7
@@ -52,3 +52,14 @@ PREWARM_WEEKS = (1, 8)
 PREWARM_ACTIVE_DAYS = 7
 PREWARM_LOCK_KEY = "guard:adoption_metrics:prewarm:lock"
 PREWARM_LOG_EVENT = "guard.adoption_metrics.prewarm"
+
+# Daily rollup (#2682). Unattributed events (no actor) roll up under this sentinel actor.
+UNATTRIBUTED_ACTOR = ""
+ROLLUP_TICK_SECONDS = 300
+ROLLUP_INITIAL_DELAY_SECONDS = 60
+ROLLUP_MAX_DAYS_PER_TICK = 30          # total day-finalisations per tick across workspaces
+ROLLUP_REFINALISE_DAYS = 2             # nightly pass re-derives the last N closed days (late usage rows)
+ROLLUP_NIGHTLY_AFTER_HOUR_UTC = 1
+ROLLUP_ACTIVE_DAYS = 7
+ROLLUP_LOCK_KEY = "guard:adoption_metrics:rollup:lock"
+ROLLUP_LOG_EVENT = "guard.adoption_metrics.rollup"
