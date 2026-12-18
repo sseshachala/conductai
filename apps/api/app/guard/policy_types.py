@@ -37,6 +37,9 @@ class PolicyContext:
     agent_identity_id: str | None = None
     input_tokens: int = 0
     db: "Session | None" = None
+    # Prompt gate: the part of ``body`` that is new in this request. Block and
+    # approval rules scan this; None = scan the whole body (first request).
+    new_content_body: dict | None = None
     extras: dict[str, Any] = field(default_factory=dict)
     # #1733: which enforcement gate this context represents. Locked enum
     # ("action", "prompt", "response") per Guard architecture doc §3.

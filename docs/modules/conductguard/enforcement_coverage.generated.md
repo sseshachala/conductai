@@ -203,7 +203,7 @@ Rule status meanings:
 - `advisory`: the surface warns or records evidence but does not prevent the action.
 - `not_supported`: the current enforcer cannot evaluate the required content or semantics.
 
-### Conduct Base (`conduct-base` 2.20.0)
+### Conduct Base (`conduct-base` 2.21.0)
 
 | Rule | Proxy | Hook | MCP | Runtime | Guarantee |
 |---|---|---|---|---|---|
@@ -234,7 +234,7 @@ Rule status meanings:
 | `no-weak-crypto` | not_supported | advisory | advisory | advisory | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: A supported pre-tool hook is installed, synced, and invoked before the action; The agent invokes MCP guard_check with accurate tool_name and tool_input before acting; Conduct workflow runtime Guard is enabled and matching content is present in workflow state. Limitations: Hook enforcement depends on the AI tool emitting supported structured hook events; MCP cannot enforce actions the agent does not submit to guard_check; Runtime evaluates serialized workflow state, not every external tool or model interaction. |
 | `proxy-audit-vision-input` | not_supported | not_supported | not_supported | not_supported | Records an audit signal when detectable image or document metadata matches; it does not inspect visual content. Limitations: The proxy skips tool-semantic rules and cannot inspect this matcher shape; Image, scanned-document, OCR, and handwritten content are not inspected. |
 | `proxy-fix-this-code-intent` | advisory | not_supported | not_supported | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |
-| `proxy-no-credential-leak` | hard | not_supported | not_supported | not_supported | Blocks the matching action only on surfaces marked hard or conditional when their listed dependencies are satisfied. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |
+| `proxy-no-credential-leak` | hard | not_supported | not_supported | not_supported | Replaces matching credentials in the outgoing request with [REDACTED:<kind>] and forwards it, on the gateway prompt path when LLM traffic is routed through the Conduct Guard Proxy. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |
 | `proxy-no-pii-prompt` | advisory | not_supported | not_supported | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |
 | `proxy-request-fake-credential` | advisory | not_supported | not_supported | not_supported | Annotates the matching action only on surfaces marked advisory or hard when their listed dependencies are satisfied. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |
 | `proxy-restricted-model-mythos-fable` | advisory | not_supported | not_supported | not_supported | Records or warns on a matching action on advisory surfaces; it does not claim prevention. Requires: LLM traffic is routed through the Conduct Guard Proxy. Limitations: Only request text exposed to the proxy matcher is inspected. |

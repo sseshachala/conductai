@@ -42,7 +42,7 @@ Core AI governance rules — proxy interception, agent safety, surface-aware enf
 
 | Rule ID | Action | Severity | Frameworks | Description |
 |---|---|---|---|---|
-| `proxy-no-credential-leak` | `block` | critical | SOC2:CC6.1, ISO_42001:6.1 | Block LLM calls containing credentials in the prompt |
+| `proxy-no-credential-leak` | `block` + `redact` | critical | SOC2:CC6.1, ISO_42001:6.1 | Redact credentials in LLM prompts before they reach the provider (see Redact rules) |
 | `proxy-no-pii-prompt` | `warn` | high | GDPR:Art32, HIPAA:164.514 | Warn when LLM prompt contains PII |
 | `proxy-audit-vision-input` | `audit` | medium | ISO_42001:6.1, NIST_AI_RMF:GOVERN-1.2 | Audit LLM calls that include inline image data — text-based policy rules cannot inspect image contents |
 | `audit-image-file-read` | `audit` | low | ISO_42001:6.1 | Audit when agent reads image or scanned document files — content is not inspectable by text-based policy rules |
@@ -424,3 +424,24 @@ Rules are plain JSON objects. Each rule declares `id`, `persona` (surface), `act
 Full schema reference: [Policy pack schema (ADR-0002)](../adr/ADR-0002-policy-pack-schema-and-applicability-contract.md).
 
 Enforcement coverage matrix (auto-generated): [enforcement_coverage.generated.md](../modules/conductguard/enforcement_coverage.generated.md).
+
+
+## Redact rules and new-content evaluation (gateway prompt path)
+
+Chat clients resend the whole conversation on every request. Two rules keep one bad turn from locking a session forever.
+
+### `redact: true`
+
+A `block` or `approval` rule with `"redact": true` does not refuse the request. Every match of its `match_pattern` in the outgoing body (system, user and assistant text, `tool_result` content, `tool_use` input, OpenAI chat and Responses items) is replaced with `[REDACTED:<kind>]` and the request is forwarded. Kinds: `postgres_url`, `mysql_url`, `aws_access_key`, `github_token`, `anthropic_key`, `stripe_live_key`, `env_assignment` (fallback `credential`). The result depends only on the input text, so the same history redacts identically on every request and provider prompt caching stays stable. The full history is redacted on every request; that is safe to repeat.
+
+Audit: decision `redacted` (or `warned` when a warn rule also fired), `rule_id`, and `routing_meta.redaction = {rule_id: {kind: count}}`. The matched text is never written to the audit row, the prompt summary or logs. Streaming responses are unaffected (redaction is request-side only). A workspace override that relaxes the rule to `warn`/`audit` turns redaction off and the rule is evaluated as an ordinary warn/audit rule. Clients on an API version without redact support see the rule as plain `block` (fail-safe). `proxy-no-credential-leak` is a redact rule from `conduct-base` 2.21.0.
+
+### Block and approval rules scan only new content
+
+For a `block`/`approval` outcome the prompt gate evaluates only the content new in this request:
+
+- Anthropic and OpenAI chat: every message after the last `assistant` message (the final user turn including its `tool_result` blocks, plus trailing `tool` messages).
+- OpenAI Responses: input items after the last assistant, `function_call` or `reasoning` item.
+- `system` and `instructions` are not scanned for block/approval. `tools` descriptions still are, for rules that opt into `match_content_source: tool_description`.
+- Exception: the first gateway request seen for a session (no earlier non-blocked gateway audit row for the `x-conductai-session-id` / `hook_session_id`, or no session id at all) is evaluated whole, once. Blocked rows do not count, so a refused first request cannot be retried past the check.
+- `warn`/`audit` rules, and `action_by_source` sources set to warn/audit, keep scanning the whole body.
