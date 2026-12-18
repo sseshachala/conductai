@@ -39,3 +39,8 @@ SAMPLE_BUCKETS = 1000
 DECISION_SAMPLE_LIMIT = 5_000
 
 ADOPTION_SECTION_LOG_EVENT = "guard.adoption_metrics.section"
+
+# Response cache (#2682): the computation is heavy and the figures move slowly.
+CACHE_TTL_SECONDS = 600
+CACHE_KEY_PREFIX = "guard:adoption_metrics"
+CACHE_LOG_EVENT = "guard.adoption_metrics.cache"

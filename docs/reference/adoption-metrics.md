@@ -52,7 +52,11 @@ Fixture (250k events, 1.6 GB table with several KB of JSONB on a share of rows, 
 | new code, no indexes | 42 s | 36 to 89 s |
 | new code with 0185 | 2.8 s | 2.8 to 3.8 s |
 
-Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`) and a `guard.adoption_metrics.computed` line with `total_ms`. No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
+The scan CTE is `MATERIALIZED`, so the synthetic flag (session-prefix test, then the canary regex only on matching rows, the tool and decision lists and the marker join) is computed once per row instead of once per aggregate. On a production-sized workspace this cut the totals statement from 12.7 s to 4.3 s.
+
+Responses are cached for 600 s per workspace and `weeks` (Redis when reachable, otherwise in-process). The response carries `computed_at` (when the figures were computed) and `cached` (true when served from the cache). The permission check runs before the cache lookup and the key includes the workspace id, so a tenant never reads another's entry. Redis failures are logged and treated as a miss.
+
+Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`), a `guard.adoption_metrics.computed` line with `total_ms`, and a `guard.adoption_metrics.cache` line with `outcome` (`hit`, `miss`, `redis_unavailable`). No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
 
 ## Known gaps
 
