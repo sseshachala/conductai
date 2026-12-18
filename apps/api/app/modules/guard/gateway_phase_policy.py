@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.modules.guard.adoption_metrics_constants import DECISION_MS_KEY
 from app.modules.guard.gateway_request_state import GatewayCall
 
 log = structlog.get_logger(__name__)
@@ -66,7 +67,11 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
         finally:
             _db_local.close()
 
+    _decision_started = time.monotonic()
     _pd = await run_in_threadpool(_eval_prompt_policy_owned)
+    # #2682 — policy evaluation time only (excludes model dispatch); read by adoption metrics.
+    st.routing_meta = {**(st.routing_meta or {}),
+                       DECISION_MS_KEY: int((time.monotonic() - _decision_started) * 1000)}
     decision = st.decision = _pd.extras.get("raw") or {
         "action": _pd.action.value,
         "rule_id": _pd.rule_id,

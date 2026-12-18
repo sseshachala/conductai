@@ -163,7 +163,8 @@ def test_false_positive_override_latency_reliability(db):
     assert out["false_positives"]["false_positive_rate_of_resolved"] == 0.5
     assert out["false_positives"]["approved_overrides"] == 1
     lat = out["latency"][0]
-    assert lat["samples"] == 3 and lat["p50_ms"] == 20.0
+    assert lat["tool_or_model_duration_ms"] == {"samples": 3, "p50_ms": 20.0, "p95_ms": 29.0}
+    assert lat["decision_overhead_ms"] == {"samples": 0, "p50_ms": None, "p95_ms": None}
     rel = out["reliability"]
     assert rel["error_decisions"] == 1 and rel["error_rate"] == round(1 / 6, 4)
 
@@ -183,3 +184,64 @@ def test_telemetry_opt_out_does_not_affect_metrics(db):
     db.execute(text("DELETE FROM telemetry_events"))
     db.commit()
     assert _active(_compute(db))["2026-12-14"]["protected_agents"] == 1
+
+
+def test_decision_overhead_is_reported_separately_from_tool_duration(db):
+    for ms, dur in ((5, 9000), (15, 100), (25, 100), ("junk", 100)):
+        _ev(db, user=f"u{ms}", meta={"decision_ms": ms}, dur=dur, days_ago=0.5)
+    _ev(db, user="old", meta={"decision_ms": 400}, dur=7, days_ago=8)            # previous week
+    _ev(db, user="canary", session=CANARY, meta={"decision_ms": 1}, days_ago=0.5)  # synthetic: excluded
+    rows = {r["week_start"]: r for r in _compute(db)["latency"]}
+    cur, prev = rows["2026-12-14"], rows["2026-12-07"]
+    assert cur["decision_overhead_ms"] == {"samples": 3, "p50_ms": 15.0, "p95_ms": 24.0}  # "junk" ignored
+    assert cur["tool_or_model_duration_ms"]["samples"] == 4 and cur["tool_or_model_duration_ms"]["p95_ms"] > 5000
+    assert prev["decision_overhead_ms"]["p50_ms"] == 400.0 and prev["source"] == "hook"
+
+
+def test_reliability_counts_unavailable_blocks_and_tool_timeouts(db):
+    from app.modules.guard.models import GuardAuditEvent
+    db.add(GuardAuditEvent(id=uuid.uuid4(), workspace_id=WS, ai_tool="claude-code", source="hook",
+                           decision="blocked", rule_id="guard-unavailable", clerk_user_id="a",
+                           execution_status="timeout", ts=AS_OF - timedelta(days=1)))
+    db.commit()
+    _ev(db, user="b", days_ago=1)
+    rel = _compute(db)["reliability"]
+    assert rel["fail_closed_unavailable_blocks"] == 1 and rel["tool_timeouts"] == 1
+    assert rel["tool_timeout_rate"] == 0.5
+
+
+def test_empty_workspace_returns_nulls_not_zero_rates(db):
+    out = _compute(db)
+    assert out["weekly_active_protected_agents"] == [] and out["latency"] == []
+    assert out["conversion"]["signup_to_protected"] is None
+    assert out["reliability"]["error_rate"] is None and out["false_positives"]["override_rate_of_gated"] is None
+    assert out["first_result"]["seconds_to_first_enforced"] is None
+
+
+def test_telemetry_rows_and_opt_out_never_change_metrics(db):
+    _ev(db, days_ago=0.1)
+    before = _compute(db)
+    db.execute(text("INSERT INTO telemetry_events (workspace_id, tool, version, event_type, message) "
+                    "VALUES (:w, 'conduct-cli', '1', 'info', 'm')"), {"w": str(WS)})
+    db.commit()
+    assert _compute(db) == before   # opted-in telemetry is ignored; opting out cannot remove evidence
+
+
+def test_metrics_read_no_content_columns():
+    import inspect
+    from app.modules.guard import adoption_metrics, adoption_metrics_constants
+    source = inspect.getsource(adoption_metrics) + inspect.getsource(adoption_metrics_constants)
+    for column in ("input_summary", "rule_message", "result_summary", "blast_radius", "user_email",
+                   "evaluated_rules", "tool_call", "telemetry_events"):
+        assert column not in source, column
+
+
+def test_hook_event_decision_ms_is_bounded():
+    from pydantic import ValidationError
+    from app.modules.guard.routers.events_common import HookEvent
+    base = {"workspace_id": str(WS), "ai_tool": "claude-code", "tool_call": "Bash", "decision": "allowed"}
+    assert HookEvent(**base, decision_ms=12).decision_ms == 12
+    assert HookEvent(**base).decision_ms is None
+    for bad in (-1, 10**9):
+        with pytest.raises(ValidationError):
+            HookEvent(**base, decision_ms=bad)

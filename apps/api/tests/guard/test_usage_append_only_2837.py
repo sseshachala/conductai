@@ -221,8 +221,12 @@ def test_spend_budget_trend_and_latency_match_legacy_in_place_backfill(env):
     assert new_s.events_today == old_s.events_today  # usage records are not extra events
     assert new_b == pytest.approx(old_b) == pytest.approx(3 * cost)
     assert sum(b["claude"] for b in new_t) == pytest.approx(sum(b["claude"] for b in old_t)) == pytest.approx(3 * cost, abs=1e-3)
-    assert [(r["source"], r["samples"], r["p50_ms"]) for r in new_l] == [(r["source"], r["samples"], r["p50_ms"]) for r in old_l]
-    assert new_l and new_l[0]["samples"] == 3 and new_l[0]["p50_ms"] == 250.0
+    def _tool_view(rows):
+        return [(r["source"], r["tool_or_model_duration_ms"]["samples"], r["tool_or_model_duration_ms"]["p50_ms"])
+                for r in rows]
+    assert _tool_view(new_l) == _tool_view(old_l)
+    assert new_l and new_l[0]["tool_or_model_duration_ms"]["samples"] == 3
+    assert new_l[0]["tool_or_model_duration_ms"]["p50_ms"] == 250.0
 
 
 def test_event_with_legacy_in_place_usage_and_a_usage_row_counts_once(env):

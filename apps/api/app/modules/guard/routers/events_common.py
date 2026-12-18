@@ -7,6 +7,7 @@ from typing import Literal
 import structlog
 from fastapi import Request
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from app.modules.guard.adoption_metrics_constants import DECISION_MS_MAX
 from app.modules.guard.session_usage import UsageSlice
 from app.core.config import settings
 from app.models.workspace import Workspace
@@ -172,6 +173,9 @@ class HookEvent(BaseModel):
     receipt_id: str | None = None
     # #2384 — set by the CLI PostToolUse scan; stored in routing_meta.content_source.
     content_source: Literal["user", "tool_result", "tool_description"] | None = None
+    # #2682 — milliseconds the hook spent evaluating policy before the tool ran. Distinct from
+    # duration_ms (the tool's own run time, reported after execution).
+    decision_ms: int | None = Field(default=None, ge=0, le=DECISION_MS_MAX)
 
 
 class UsageUpdate(BaseModel):
