@@ -445,3 +445,7 @@ For a `block`/`approval` outcome the prompt gate evaluates only the content new 
 - `system` and `instructions` are not scanned for block/approval. `tools` descriptions still are, for rules that opt into `match_content_source: tool_description`.
 - Exception: the first gateway request seen for a session (no earlier non-blocked gateway audit row for the `x-conductai-session-id` / `hook_session_id`, or no session id at all) is evaluated whole, once. Blocked rows do not count, so a refused first request cannot be retried past the check.
 - `warn`/`audit` rules, and `action_by_source` sources set to warn/audit, keep scanning the whole body.
+
+### Limitations of redaction
+
+Redaction rewrites text matched by the rule regex on the raw text. Forms the block matcher only catches after unicode normalisation (homoglyphs, zero-width characters, fullwidth characters) are not rewritten. So after redaction, a redact rule is still evaluated by the normal matcher against the redacted body, with the same new-content semantics as block rules (whole body on the first request of a session). Anything that still matches blocks, citing the same rule. A plainly written credential is fully redacted, does not match again, and is forwarded.

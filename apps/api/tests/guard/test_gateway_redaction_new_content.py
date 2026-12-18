@@ -250,3 +250,41 @@ async def test_prompt_gate_end_to_end_forwards_redacted_body(snapshot, monkeypat
     assert st.audit_decision == "redacted"
     assert st.routing_meta["redaction"]["proxy-no-credential-leak"] == {"postgres_url": 1}
     assert "s3cretPw99" not in json.dumps(st.routing_meta) + st.prompt_summary
+
+
+# ── redact rules still block what redaction cannot rewrite (unicode-obfuscated) ──
+
+ZW_AWS = "AK​IA" + "IOSFODNN7EXAMPLE"          # zero-width space inside the prefix
+FW_AWS = "AKIA" + "".join(chr(ord(c) + 0xFEE0) for c in "IOSFODNN7EXAMPLE")  # fullwidth
+
+
+@pytest.mark.parametrize("secret", [ZW_AWS, FW_AWS])
+def test_obfuscated_credential_in_new_turn_blocks(snapshot, secret):
+    snapshot.append(_cred_rule())
+    body = {"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},
+                         {"role": "user", "content": f"key {secret}"}]}
+    decision, ctx = _run(body, new_content.new_content_body(body))
+    assert decision.action == PolicyAction.BLOCK and decision.rule_id == "proxy-no-credential-leak"
+
+
+def test_obfuscated_credential_in_old_turn_is_forwarded(snapshot):
+    snapshot.append(_cred_rule())
+    body = {"messages": [{"role": "user", "content": f"key {ZW_AWS}"}, {"role": "assistant", "content": "b"},
+                         {"role": "user", "content": "benign"}]}
+    decision, _ = _run(body, new_content.new_content_body(body))
+    assert decision.action == PolicyAction.ALLOW
+
+
+def test_obfuscated_credential_on_first_request_blocks(snapshot):
+    snapshot.append(_cred_rule())
+    body = {"messages": [{"role": "user", "content": f"key {ZW_AWS}"}, {"role": "assistant", "content": "b"},
+                         {"role": "user", "content": "benign"}]}
+    assert _run(body, None)[0].action == PolicyAction.BLOCK
+
+
+def test_plain_credential_is_redacted_not_blocked(snapshot):
+    snapshot.append(_cred_rule())
+    body = {"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},
+                         {"role": "user", "content": f"key {AWS}"}]}
+    decision, ctx = _run(body, new_content.new_content_body(body))
+    assert decision.action == PolicyAction.ALLOW and ctx.extras["redaction"].total == 1

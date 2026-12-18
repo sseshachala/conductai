@@ -503,6 +503,19 @@ def _rule_matches(
     return False
 
 
+def _redacted_texts(redacted_body, new_body, redact_rules, with_sources):
+    """(prompt_text, source_texts, new_prompt_text, new_source_texts) of the redacted request."""
+    from app.guard.redaction import redact_body
+    full = flatten_prompt(redacted_body)
+    full_sources = content_source_texts(redacted_body, full) if with_sources else None
+    if new_body is None:
+        return full, full_sources, None, None
+    new_redacted = redact_body(new_body, redact_rules).body
+    new_text = flatten_prompt(new_redacted)
+    new_sources = content_source_texts(new_redacted, new_text) if with_sources else None
+    return full, full_sources, new_text, new_sources
+
+
 def _texts_for_rule(rule, prompt_text, source_texts, new_prompt_text, new_source_texts):
     """Per-source text a rule scans: new content for block/approval, whole body otherwise."""
     if new_prompt_text is None:
@@ -617,9 +630,14 @@ def evaluate(
             if not _is_proxy_rule(r):
                 continue
             if (r.get("rule_id") or r.get("id")) in _redacting_ids:
-                continue  # handled by redaction, never blocks
-            _rule_prompt, _rule_sources = _texts_for_rule(
-                r, prompt_text, source_texts, new_prompt_text, new_source_texts)
+                # Redact rules still run the normal matcher, against the REDACTED body:
+                # what redaction cannot rewrite (e.g. unicode-obfuscated forms the matcher
+                # normalises) still blocks, with the same new-content semantics.
+                _rule_prompt, _rule_sources = _texts_for_rule(
+                    r, *_redacted_texts(redaction.body, new_content_body, _redact_rules, source_texts is not None))
+            else:
+                _rule_prompt, _rule_sources = _texts_for_rule(
+                    r, prompt_text, source_texts, new_prompt_text, new_source_texts)
             _hit_sources: list[str] = []
             _rid = r.get("rule_id") or r.get("id")
 
