@@ -27,7 +27,7 @@ _WINNER = [{"target_id": "t0", "transport": "native_http", "provider_or_integrat
 
 
 
-_TIMING_KEYS = ("decision_ms", "policy_load_ms", "session_lookup_ms", "redaction_ms", "queue_ms", "prep_ms", "budget_ms")
+from app.guard.phase_timings_constants import ROUTING_META_TIMING_KEYS as _TIMING_KEYS
 
 
 def _pop_timings(meta: dict) -> None:

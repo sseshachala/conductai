@@ -8,6 +8,12 @@ QUEUE_MS_KEY = "queue_ms"                  # wait for a threadpool worker
 PREP_MS_KEY = "prep_ms"                    # DB session + RLS + new-content slicing + token estimate
 BUDGET_MS_KEY = "budget_ms"                # spend-cap / throughput sources (DB reads)
 
+# Every timing key the gate writes to routing_meta (tests exclude these from exact comparisons).
+ROUTING_META_TIMING_KEYS = (
+    "decision_ms", POLICY_LOAD_MS_KEY, SESSION_LOOKUP_MS_KEY, REDACTION_MS_KEY,
+    QUEUE_MS_KEY, PREP_MS_KEY, BUDGET_MS_KEY,
+)
+
 # Sink-only keys, consumed to derive decision_ms.
 RULE_ENGINE_MS_KEY = "_rule_engine_ms"
 OTHER_SOURCES_MS_KEY = "_other_sources_ms"

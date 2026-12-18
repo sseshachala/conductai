@@ -20,7 +20,7 @@ from app.guard.policy_types import PolicyAction, PolicyDecision
 
 
 
-_TIMING_KEYS = ("decision_ms", "policy_load_ms", "session_lookup_ms", "redaction_ms", "queue_ms", "prep_ms", "budget_ms")
+from app.guard.phase_timings_constants import ROUTING_META_TIMING_KEYS as _TIMING_KEYS
 
 @pytest.fixture
 def approved_client_gateway(client_and_capture, monkeypatch):
