@@ -26,7 +26,7 @@ def cache_key(workspace_id, weeks: int) -> str:
     return f"{CACHE_KEY_PREFIX}:v{METRICS_VERSION}:{workspace_id}:{int(weeks)}"
 
 
-def _redis():
+def redis_client():
     import redis as _redis_lib
     return _redis_lib.Redis.from_url(settings.redis_url, decode_responses=True,
                                      socket_connect_timeout=1, socket_timeout=1)
@@ -35,7 +35,7 @@ def _redis():
 def get(workspace_id, weeks: int) -> dict | None:
     key = cache_key(workspace_id, weeks)
     try:
-        raw = _redis().get(key)
+        raw = redis_client().get(key)
     except Exception as exc:  # noqa: BLE001 - cache must never fail the request
         log.warning(CACHE_LOG_EVENT, outcome="redis_unavailable", error=type(exc).__name__)
         raw = None
@@ -46,14 +46,17 @@ def get(workspace_id, weeks: int) -> dict | None:
     return json.loads(raw) if raw else None
 
 
-def put(workspace_id, weeks: int, value: dict) -> None:
+def put(workspace_id, weeks: int, value: dict) -> bool:
+    """Store ``value``; True when it reached Redis, False when only the in-process fallback holds it."""
     key, raw = cache_key(workspace_id, weeks), json.dumps(value)
     try:
-        _redis().setex(key, CACHE_TTL_SECONDS, raw)
+        redis_client().setex(key, CACHE_TTL_SECONDS, raw)
+        return True
     except Exception as exc:  # noqa: BLE001
         log.warning(CACHE_LOG_EVENT, outcome="redis_unavailable", error=type(exc).__name__)
         with _lock:
             _local[key] = (time.monotonic() + CACHE_TTL_SECONDS, raw)
+        return False
 
 
 def clear_local_for_tests() -> None:

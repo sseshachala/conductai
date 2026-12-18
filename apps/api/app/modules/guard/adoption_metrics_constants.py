@@ -41,6 +41,14 @@ DECISION_SAMPLE_LIMIT = 5_000
 ADOPTION_SECTION_LOG_EVENT = "guard.adoption_metrics.section"
 
 # Response cache (#2682): the computation is heavy and the figures move slowly.
-CACHE_TTL_SECONDS = 600
+CACHE_TTL_SECONDS = 900  # just above the prewarm interval so pages never miss between refreshes
 CACHE_KEY_PREFIX = "guard:adoption_metrics"
 CACHE_LOG_EVENT = "guard.adoption_metrics.cache"
+
+# Prewarm job (#2682): the worker recomputes the cache for recently active workspaces.
+PREWARM_INTERVAL_SECONDS = 600
+PREWARM_INITIAL_DELAY_SECONDS = 30
+PREWARM_WEEKS = (1, 8)
+PREWARM_ACTIVE_DAYS = 7
+PREWARM_LOCK_KEY = "guard:adoption_metrics:prewarm:lock"
+PREWARM_LOG_EVENT = "guard.adoption_metrics.prewarm"
