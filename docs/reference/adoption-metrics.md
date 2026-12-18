@@ -54,7 +54,9 @@ Fixture (250k events, 1.6 GB table with several KB of JSONB on a share of rows, 
 
 The scan CTE is `MATERIALIZED`, so the synthetic flag (session-prefix test, then the canary regex only on matching rows, the tool and decision lists and the marker join) is computed once per row instead of once per aggregate. On a production-sized workspace this cut the totals statement from 12.7 s to 4.3 s.
 
-Responses are cached for 600 s per workspace and `weeks` (Redis when reachable, otherwise in-process). The response carries `computed_at` (when the figures were computed) and `cached` (true when served from the cache). The permission check runs before the cache lookup and the key includes the workspace id, so a tenant never reads another's entry. Redis failures are logged and treated as a miss.
+Responses are cached for 900 s per workspace and `weeks` (Redis when reachable, otherwise in-process). The response carries `computed_at` (when the figures were computed) and `cached` (true when served from the cache). The permission check runs before the cache lookup and the key includes the workspace id, so a tenant never reads another's entry. Redis failures are logged and treated as a miss.
+
+A worker job (`adoption_metrics_prewarm.py`) recomputes the cache every 10 minutes for weeks 1 and 8, for each workspace with guard events in the last 7 days, one workspace at a time with workspace RLS set. A Redis lock keeps it to one instance per interval, and an error in one workspace is logged (`guard.adoption_metrics.prewarm`, with `workspace_id`, `outcome`, `total_ms`) and skipped. Pages read the prewarmed entry; a workspace outside the active set, or another `weeks` value, is computed on demand.
 
 Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`), a `guard.adoption_metrics.computed` line with `total_ms`, and a `guard.adoption_metrics.cache` line with `outcome` (`hit`, `miss`, `redis_unavailable`). No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
 

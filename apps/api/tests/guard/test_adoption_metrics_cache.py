@@ -19,7 +19,7 @@ class _FakeRedis:
         return self.store.get(key)
 
     def setex(self, key, ttl, value):
-        assert ttl == 600
+        assert ttl == 900
         self.store[key] = value
 
 
@@ -31,7 +31,7 @@ def api(monkeypatch):
     from app.modules.guard.routers import adoption_metrics as module
 
     _FakeRedis.store = {}
-    monkeypatch.setattr(cache, "_redis", lambda: _FakeRedis())
+    monkeypatch.setattr(cache, "redis_client", lambda: _FakeRedis())
     calls = []
     monkeypatch.setattr(module, "compute_adoption_metrics",
                         lambda db, ws, weeks: calls.append((str(ws), weeks)) or {"metrics_version": 2, "ws": str(ws)})
@@ -86,7 +86,7 @@ def test_falls_back_to_in_process_cache_when_redis_is_down(api, monkeypatch):
 
     def down():
         raise ConnectionError("down")
-    monkeypatch.setattr(cache, "_redis", down)
+    monkeypatch.setattr(cache, "redis_client", down)
     assert client.get("/guard/metrics/adoption").json()["cached"] is False
     assert client.get("/guard/metrics/adoption").json()["cached"] is True and len(calls) == 1
     cache.clear_local_for_tests()
