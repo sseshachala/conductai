@@ -39,7 +39,7 @@ export function useGuardDashboard() {
   const { user } = useUser()
   const { teamId, loading: teamLoading } = useGuardTeam()
   const { activeWorkspace } = useWorkspace()
-  const { permissions, loading: permissionsLoading } = useGuardRole(teamId, activeWorkspace?.id ?? null)
+  const { permissions, loading: permissionsLoading, error: permissionsError, refetch: refetchPermissions } = useGuardRole(teamId, activeWorkspace?.id ?? null)
   const { savings, loading: savingsLoading } = useGuardSavings(teamId)
   const { guardrails } = useTokenGuardrails(
     !teamLoading && teamId === activeWorkspace?.id ? teamId : null,
@@ -316,6 +316,8 @@ export function useGuardDashboard() {
     activeWorkspace,
     permissions,
     permissionsLoading,
+    permissionsError,
+    refetchPermissions,
     savings,
     savingsLoading,
     guardrails,

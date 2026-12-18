@@ -8,6 +8,7 @@ import { useUser } from "@/lib/auth/client"
 import AppShell from "@/components/AppShell"
 import ToolActivityTable from "@/components/guard/ToolActivityTable"
 import { useGuardTeam } from "@/hooks/useGuardTeam"
+import { PermissionsScopeNotice } from "@/components/guard/common/PermissionsScopeNotice"
 import { useGuardRole } from "@/hooks/useGuardRole"
 import { useWorkspace } from "@/lib/WorkspaceContext"
 import { useAuthFetch } from "@/hooks/useAuthFetch"
@@ -67,7 +68,7 @@ function ActivityContent() {
   const { user } = useUser()
   const { teamId, loading: teamLoading } = useGuardTeam()
   const { activeWorkspace } = useWorkspace()
-  const { permissions, loading: permissionsLoading } = useGuardRole(teamId, activeWorkspace?.id ?? null)
+  const { permissions, loading: permissionsLoading, error: permissionsError, refetch: refetchPermissions } = useGuardRole(teamId, activeWorkspace?.id ?? null)
   const [activeView, _setActiveView] = useState<"events" | "sessions" | "tools" | "session_reports">("events")
   // #1990 item D — drift between server clock and browser clock. When a
   // SSE payload carries server_time, we recompute (client_now - server_now).
@@ -209,21 +210,7 @@ function ActivityContent() {
   return (
     <GuardShell live={live} lastFetched={lastUpdated} advisory={advisoryMode}>
       {/* Viewer-scoped notice */}
-      {!permissionsLoading && !permissions.canViewAllActivity && (
-        <div
-          style={{
-            borderRadius: 8,
-            border: "1px solid var(--warn-bd)",
-            background: "var(--warn-bg)",
-            padding: "8px 16px",
-            fontSize: 12,
-            color: "var(--warn)",
-            marginBottom: 16,
-          }}
-        >
-          You can view your own activity only. Contact your admin to request broader access.
-        </div>
-      )}
+      <PermissionsScopeNotice loading={permissionsLoading} error={permissionsError} canViewAll={permissions.canViewAllActivity} onRetry={refetchPermissions} />
 
       <GuardPageHeader
         title="Activity"

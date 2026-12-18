@@ -3,6 +3,7 @@
 import Link from "next/link"
 import AppShell from "@/components/AppShell"
 import { GuardShell } from "@/components/guard/GuardShell"
+import { PermissionsScopeNotice } from "@/components/guard/common/PermissionsScopeNotice"
 import { OverviewHero } from "@/components/guard/overview/OverviewHero"
 import { SpendGlance } from "@/features/guard/spend/SpendGlance"
 import { CostTrendChart, ByToolTable } from "./_components/widgets"
@@ -23,6 +24,8 @@ function GuardDashboard() {
     teamLoading,
     permissions,
     permissionsLoading,
+    permissionsError,
+    refetchPermissions,
     events,
     stats,
     loading,
@@ -123,18 +126,8 @@ function GuardDashboard() {
       )}
 
       {/* Viewer-scoped notice */}
-      {!loading && !permissionsLoading && !permissions.canViewAllActivity && (
-        <div style={{
-          borderRadius: 8,
-          border: "1px solid var(--warn-bd)",
-          background: "var(--warn-bg)",
-          padding: "10px 16px",
-          fontSize: 12,
-          color: "var(--warn)",
-          marginBottom: 16,
-        }}>
-          You can view your own activity only. Contact your admin to request broader access.
-        </div>
+      {!loading && (
+        <PermissionsScopeNotice loading={permissionsLoading} error={permissionsError} canViewAll={permissions.canViewAllActivity} onRetry={refetchPermissions} padding="10px 16px" />
       )}
 
       {/* ── View toggle — in-page tabs: Overview | Spend at a glance ── */}

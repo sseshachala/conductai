@@ -8,6 +8,7 @@ import { teamMemory } from "@/lib/api"
 import { GuardShell } from "@/components/guard/GuardShell"
 import { GuardList } from "@/components/guard/common"
 import { useGuardTeam } from "@/hooks/useGuardTeam"
+import { PermissionsScopeNotice } from "@/components/guard/common/PermissionsScopeNotice"
 import { useGuardRole } from "@/hooks/useGuardRole"
 import { useWorkspace } from "@/lib/WorkspaceContext"
 
@@ -72,7 +73,7 @@ function TeamMemoryContent() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const workspaceId = activeWorkspace?.id ?? teamId ?? null
-  const { permissions, loading: roleLoading } = useGuardRole(teamId, workspaceId)
+  const { permissions, loading: roleLoading, error: roleError, refetch: refetchPermissions } = useGuardRole(teamId, workspaceId)
   const currentUserEmail = user?.primaryEmailAddress?.emailAddress ?? null
   const developers = Array.from(new Set(entries.map(e => e.developer_email).filter(Boolean) as string[])).sort()
 
@@ -165,11 +166,7 @@ function TeamMemoryContent() {
         </span>
       </div>
 
-      {!roleLoading && !permissions.canViewAllActivity && (
-        <div style={{ borderRadius: 8, border: "1px solid var(--warn-bd)", background: "var(--warn-bg)", padding: "8px 16px", fontSize: 12, color: "var(--warn)", marginBottom: 16 }}>
-          You can view your own sessions only. Contact your admin to request broader access.
-        </div>
-      )}
+      <PermissionsScopeNotice loading={roleLoading} error={roleError} canViewAll={permissions.canViewAllActivity} onRetry={refetchPermissions} scopedMessage="You can view your own sessions only. Contact your admin to request broader access." />
 
       {error && (
         <div style={{ borderRadius: 8, border: "1px solid var(--err-bd)", background: "var(--err-bg)", padding: "10px 16px", fontSize: 13, color: "var(--err)", marginBottom: 16 }}>

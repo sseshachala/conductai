@@ -9,6 +9,12 @@ import type { GuardRole, GuardPermissions } from "@/lib/GuardRoleContext"
 export function useGuardRole(
   _teamId?: string | null,
   _workspaceId?: string | null,
-): { role: GuardRole | null; permissions: GuardPermissions; loading: boolean } {
+): {
+  role: GuardRole | null
+  permissions: GuardPermissions
+  loading: boolean
+  error: boolean
+  refetch: () => void
+} {
   return useGuardRoleContext()
 }

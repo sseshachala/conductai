@@ -127,7 +127,7 @@ describe("GuardRoleClerkProvider fetch flow", () => {
     expect(screen.getByTestId("view-all-activity").textContent).toBe("no")
   })
 
-  it("non-OK response leaves role null and degrades to VIEWER_PERMISSIONS", async () => {
+  it("non-OK response leaves role null and degrades to VIEWER_PERMISSIONS", { timeout: 20000 }, async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
@@ -136,17 +136,17 @@ describe("GuardRoleClerkProvider fetch flow", () => {
 
     mountShell()
 
-    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("no"))
+    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("no"), { timeout: 15000 })
     expect(screen.getByTestId("role").textContent).toBe("null")
     expect(screen.getByTestId("edit-policies").textContent).toBe("no")
   })
 
-  it("fetch throw is swallowed and provider degrades to viewer", async () => {
+  it("fetch throw is swallowed and provider degrades to viewer", { timeout: 20000 }, async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("network down")) as unknown as typeof fetch
 
     mountShell()
 
-    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("no"))
+    await waitFor(() => expect(screen.getByTestId("loading").textContent).toBe("no"), { timeout: 15000 })
     expect(screen.getByTestId("role").textContent).toBe("null")
   })
 
