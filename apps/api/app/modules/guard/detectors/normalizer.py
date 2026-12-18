@@ -52,6 +52,9 @@ HOMOGLYPH_MAP: dict[str, str] = {
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
 }
 
+_STRIP_TABLE = {ord(ch): None for ch in _STRIP_CHARS}
+_HOMOGLYPH_TABLE = {ord(k): v for k, v in HOMOGLYPH_MAP.items()}
+
 _BASE64_BLOCK_RE = re.compile(r"[A-Za-z0-9+/]{20,}={0,2}")
 
 _ROT13_MARKERS = re.compile(
@@ -75,17 +78,17 @@ class Variant:
 
 def strip_evasion_chars(text: str) -> str:
     """Remove zero-width and bidi override characters."""
-    if not text:
+    if not text or text.isascii():  # every stripped char is non-ASCII
         return text
-    return "".join(ch for ch in text if ch not in _STRIP_CHARS)
+    return text.translate(_STRIP_TABLE)
 
 
 def normalize_homoglyphs(text: str) -> str:
     """Apply NFKC then explicit Cyrillic/Greek homoglyph map."""
-    if not text:
+    if not text or text.isascii():  # NFKC and the map are both identity on ASCII
         return text
     text = unicodedata.normalize("NFKC", text)
-    return "".join(HOMOGLYPH_MAP.get(ch, ch) for ch in text)
+    return text.translate(_HOMOGLYPH_TABLE)
 
 
 def decode_base64_blocks(text: str) -> list[str]:

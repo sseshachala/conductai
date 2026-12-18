@@ -13,7 +13,12 @@ so tool_description rules keep working. The first request of a session
 """
 from __future__ import annotations
 
+import threading
+import time
+from collections import OrderedDict
 from typing import Any
+
+from app.guard.phase_timings_constants import SESSION_SEEN_MAX, SESSION_SEEN_TTL_SECONDS
 
 _ASSISTANT_ITEM_TYPES = ("function_call", "reasoning", "custom_tool_call")
 _DROPPED_KEYS = ("system", "instructions")
@@ -42,6 +47,40 @@ def new_content_body(body: Any) -> Any:
     return out
 
 
+# Per-process cache of DB-confirmed positives only. A session that has a prior
+# non-blocked gateway row keeps it (audit rows are append-only), so the answer
+# can only flip False -> True. Negatives are never cached: every request of a
+# not-yet-seen session still hits the DB and is scanned whole, as before.
+_seen_sessions: "OrderedDict[tuple[str, str], float]" = OrderedDict()
+_seen_lock = threading.Lock()
+
+
+def _seen_cached(key: tuple[str, str]) -> bool:
+    now = time.monotonic()
+    with _seen_lock:
+        ts = _seen_sessions.get(key)
+        if ts is None:
+            return False
+        if now - ts >= SESSION_SEEN_TTL_SECONDS:
+            del _seen_sessions[key]
+            return False
+        _seen_sessions.move_to_end(key)
+        return True
+
+
+def _seen_store(key: tuple[str, str]) -> None:
+    with _seen_lock:
+        _seen_sessions[key] = time.monotonic()
+        _seen_sessions.move_to_end(key)
+        while len(_seen_sessions) > SESSION_SEEN_MAX:
+            _seen_sessions.popitem(last=False)
+
+
+def reset_seen_sessions() -> None:
+    with _seen_lock:
+        _seen_sessions.clear()
+
+
 def session_has_prior_gateway_request(db, workspace_id: str, session_id: str | None) -> bool:
     """True when an earlier non-blocked gateway row exists for this session.
 
@@ -50,6 +89,16 @@ def session_has_prior_gateway_request(db, workspace_id: str, session_id: str | N
     """
     if not session_id:
         return False
+    key = (str(workspace_id), session_id)
+    if _seen_cached(key):
+        return True
+    found = _session_row_exists(db, workspace_id, session_id)
+    if found:
+        _seen_store(key)
+    return found
+
+
+def _session_row_exists(db, workspace_id: str, session_id: str) -> bool:
     import uuid
 
     from app.modules.guard.models import GuardAuditEvent as E

@@ -20,6 +20,15 @@ from tests.guard._gateway_handler_char_helpers import (  # noqa: F401 — gw is 
 )
 
 
+
+_TIMING_KEYS = ("decision_ms", "policy_load_ms", "session_lookup_ms", "redaction_ms", "queue_ms", "prep_ms", "budget_ms")
+
+
+def _pop_timings(meta: dict) -> None:
+    for key in _TIMING_KEYS:
+        assert isinstance(meta.pop(key), int)
+
+
 async def _call_raises(gw) -> HTTPException:
     with pytest.raises(HTTPException) as excinfo:
         await gw.call()
@@ -158,7 +167,7 @@ async def test_v1_non_streaming_happy_path(v1):
     # Durable row opened inline; v1 finalize is a queued background task.
     assert len(v1.inserted) == 1
     meta = dict(v1.inserted[0].kwargs["routing_meta"])
-    assert isinstance(meta.pop("decision_ms"), int)  # #2682: policy-phase time, nondeterministic
+    _pop_timings(meta)  # #2682: phase timings, nondeterministic
     assert meta == {"operation": "/v1/chat/completions"}
     assert v1.finalized == []
     tasks = audit_tasks(background)

@@ -12,6 +12,7 @@ locks that in.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import re
 import threading
@@ -23,8 +24,10 @@ from typing import Callable
 import structlog
 
 from app.core.database import SessionLocal
+from app.guard import phase_timings as _timings
+from app.guard import phase_timings_constants as _TK
 from app.core.workspace_context import set_workspace_rls
-from app.modules.guard.detectors.normalizer import normalize as _normalize_text
+from app.modules.guard.detectors.normalizer import normalize as _normalize_uncached
 from app.modules.guard.policy_engine import (
     canonical_workspace_id as _canonical_workspace_id,
     compute_policy,
@@ -41,6 +44,15 @@ _ACTION_RANK = {"allow": 0, "audit": 1, "inject": 2, "warn": 3, "approval": 4, "
 
 def _defense_score(matched: list[dict]) -> int:
     return sum(SEVERITY_WEIGHTS.get((m.get("severity") or "medium").lower(), 3) for m in matched)
+
+
+# One request scans the same (large) flattened text once per rule. Normalising
+# it per rule was the dominant cost on 100k-token Claude Code bodies, so variants
+# are memoised for the duration of one evaluate() call and dropped afterwards
+# (no request text is retained between requests). Variants are immutable.
+@functools.lru_cache(maxsize=8)
+def _normalize_text(text: str):
+    return tuple(_normalize_uncached(text))
 
 
 # ─── Prompt flattening (shared with audit-time prompt summarisation) ──────────
@@ -510,7 +522,8 @@ def _redacted_texts(redacted_body, new_body, redact_rules, with_sources):
     full_sources = content_source_texts(redacted_body, full) if with_sources else None
     if new_body is None:
         return full, full_sources, None, None
-    new_redacted = redact_body(new_body, redact_rules).body
+    with _timings.timed(_TK.REDACTION_MS_KEY):
+        new_redacted = redact_body(new_body, redact_rules).body
     new_text = flatten_prompt(new_redacted)
     new_sources = content_source_texts(new_redacted, new_text) if with_sources else None
     return full, full_sources, new_text, new_sources
@@ -575,7 +588,8 @@ def evaluate(
 
         set_workspace_rls(db, policy_ws_id)
         try:
-            rules = compute_policy(db, uuid.UUID(policy_ws_id), "proxy")
+            with _timings.timed(_TK.POLICY_LOAD_MS_KEY):
+                rules = compute_policy(db, uuid.UUID(policy_ws_id), "proxy")
         except Exception as e:
             log.warning("guard.proxy.policy_load_failed", err=str(e))
             try:
@@ -619,7 +633,8 @@ def evaluate(
             if _redact_rules:
                 # RedactionResult (body + counts only). Popped by RulePolicySource so the
                 # decision dict that reaches audit never carries request text.
-                redaction = redact_body(body, _redact_rules)
+                with _timings.timed(_TK.REDACTION_MS_KEY):
+                    redaction = redact_body(body, _redact_rules)
                 _redacting_ids = {r.get("rule_id") or r.get("id") for r in _redact_rules}
         matched: list[dict] = []
         winner_full: dict | None = None
@@ -720,6 +735,7 @@ def evaluate(
         }
     finally:
         db.close()
+        _normalize_text.cache_clear()  # drop retained request text
 
 
 def _workspace_advisory_mode(db, workspace_id: str) -> bool:
@@ -745,7 +761,12 @@ def evaluate_composed(ctx, sources=None):
 
     collected = []
     for source in sources:
+        _started = time.perf_counter()
         decision = source.evaluate(ctx)
+        _timings.add(
+            _TK.RULE_ENGINE_MS_KEY if getattr(source, "name", "") == "rule" else _TK.OTHER_SOURCES_MS_KEY,
+            _started,
+        )
         collected.append(decision)
         if decision.action in (PolicyAction.BLOCK, PolicyAction.APPROVAL):
             return decision  # short-circuit — later sources not called

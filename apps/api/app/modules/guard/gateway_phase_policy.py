@@ -16,6 +16,8 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.guard import phase_timings as _phase_timings
+from app.guard import phase_timings_constants as _TK
 from app.modules.guard.adoption_metrics_constants import DECISION_MS_KEY
 from app.modules.guard.gateway_request_state import GatewayCall
 
@@ -37,23 +39,34 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
     # (was sync DB-heavy eval on the event loop).
     prompt_summary = st.prompt_summary = _flatten_prompt(body)[:200]
 
+    _submitted = time.perf_counter()
+
     def _eval_prompt_policy_owned():
+        _thread_started = time.perf_counter()
+        with _phase_timings.collect() as _sink:
+            _result = _eval_prompt_policy_timed(_thread_started - _submitted, _sink)
+        return _result
+
+    def _eval_prompt_policy_timed(_queue_s, _sink):
         from app.core.database import SessionLocal as _SL
         from app.core.workspace_context import set_workspace_rls
         from app.guard.policy import evaluate_composed as _eval_composed
         from app.guard.new_content import new_content_body, session_has_prior_gateway_request
         from app.guard.policy_types import PolicyContext as _PolicyContext
+        _prep_started = time.perf_counter()
         _db_local = _SL()
         try:
             set_workspace_rls(_db_local, workspace_id)
             # Block/approval rules scan only content new in this request, except on the
             # first gateway request of a session, which is scanned whole once.
             _new_body = None
+            _lookup_started = time.perf_counter()
             try:
                 if session_has_prior_gateway_request(_db_local, workspace_id, st.hook_session_id):
                     _new_body = new_content_body(body)
             except Exception as exc:  # noqa: BLE001 - unknown history = scan everything
                 log.warning("guard.proxy.session_history_lookup_failed", error_type=type(exc).__name__)
+            _lookup_ms = (time.perf_counter() - _lookup_started) * 1000.0
             _ctx = _PolicyContext(
                 workspace_id=workspace_id,
                 clerk_user_id=clerk_user_id,
@@ -73,15 +86,20 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
                 tool_names_offered=st.tools_offered or None,
                 tool_names_supplied=st.tool_names_supplied or None,
             )
-            return _eval_composed(_ctx), _ctx.extras.get("redaction"), _new_body is not None
+            _eval_started = time.perf_counter()
+            _prep_ms = (_eval_started - _prep_started) * 1000.0 - _lookup_ms
+            _decision = _eval_composed(_ctx)
+            _timings = _phase_timings_summary(
+                _sink, queue_ms=_queue_s * 1000.0, session_lookup_ms=_lookup_ms, prep_ms=_prep_ms)
+            return _decision, _ctx.extras.get("redaction"), _new_body is not None, _timings
         finally:
             _db_local.close()
 
-    _decision_started = time.monotonic()
-    _pd, _redaction, _new_only = await run_in_threadpool(_eval_prompt_policy_owned)
-    # #2682 — policy evaluation time only (excludes model dispatch); read by adoption metrics.
-    st.routing_meta = {**(st.routing_meta or {}),
-                       DECISION_MS_KEY: int((time.monotonic() - _decision_started) * 1000)}
+    _pd, _redaction, _new_only, _phase_ms = await run_in_threadpool(_eval_prompt_policy_owned)
+    # #2682 — decision_ms is policy evaluation only (rule matching), read by adoption metrics.
+    # Policy load, session lookup, redaction, threadpool queueing, budget reads and request
+    # prep are recorded separately so the overhead is attributable.
+    st.routing_meta = {**(st.routing_meta or {}), **_phase_ms}
     decision = st.decision = _pd.extras.get("raw") or {
         "action": _pd.action.value,
         "rule_id": _pd.rule_id,
@@ -135,6 +153,22 @@ async def evaluate_prompt_gate(st: GatewayCall) -> JSONResponse | None:
     if _redaction is not None:
         _apply_redaction(st, _redaction, warned=_action == "WARN")
     return None
+
+
+def _phase_timings_summary(sink: dict, *, queue_ms: float, session_lookup_ms: float, prep_ms: float) -> dict:
+    """routing_meta timing keys (whole ms). decision_ms excludes load, redaction and other sources."""
+    rule_engine = sink.get(_TK.RULE_ENGINE_MS_KEY, 0.0)
+    load = sink.get(_TK.POLICY_LOAD_MS_KEY, 0.0)
+    redaction = sink.get(_TK.REDACTION_MS_KEY, 0.0)
+    return {
+        DECISION_MS_KEY: int(max(rule_engine - load - redaction, 0.0)),
+        _TK.POLICY_LOAD_MS_KEY: int(load),
+        _TK.SESSION_LOOKUP_MS_KEY: int(session_lookup_ms),
+        _TK.REDACTION_MS_KEY: int(redaction),
+        _TK.QUEUE_MS_KEY: int(queue_ms),
+        _TK.PREP_MS_KEY: int(max(prep_ms, 0.0)),
+        _TK.BUDGET_MS_KEY: int(sink.get(_TK.OTHER_SOURCES_MS_KEY, 0.0)),
+    }
 
 
 def _apply_redaction(st: GatewayCall, redaction, *, warned: bool) -> None:
