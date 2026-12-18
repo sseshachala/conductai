@@ -66,6 +66,9 @@ class GatewayCall:
 
     # ── prompt gate (gateway_phase_policy) ───────────────────────────
     prompt_summary: str = ""
+    # Content new in this request, set at ingress (None = first request, scan whole body).
+    # Re-derived from the redacted body after redaction. Reused by the per-target check.
+    new_content_body: Any = None
     decision: dict | None = None
     guidance_text: str | None = None
     audit_decision: str = "allowed"
