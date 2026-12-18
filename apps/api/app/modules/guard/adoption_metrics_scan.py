@@ -13,7 +13,7 @@ from app.modules.guard.adoption_metrics_constants import (
     DECISION_MS_KEY, SAMPLE_BUCKETS, SYNTHETIC_AI_TOOLS, SYNTHETIC_DECISIONS, VERIFICATION_MARKER_KEY,
 )
 from app.modules.guard.models import GuardAuditEvent, GuardEventUsage
-from app.modules.guard.verification import VERIFY_SESSION_PATTERN
+from app.modules.guard.verification import VERIFY_SESSION_PATTERN, VERIFY_SESSION_PREFIX
 
 EV = GuardAuditEvent.__table__
 USAGE = GuardEventUsage.__table__
@@ -28,12 +28,14 @@ CONFIG = sa.table("guard_config", sa.column("workspace_id"), sa.column("fail_mod
 
 
 def scan_cte(workspace_id, since, until) -> sa.CTE:
-    """Narrow per-request projection of the workspace's events up to ``until`` (inlined by the planner)."""
+    """Narrow per-request projection of the workspace's events up to ``until`` (materialized so the synthetic flag is computed once per row)."""
     marked = (sa.select(EV.c.id).where(EV.c.workspace_id == workspace_id,
                                        EV.c.routing_meta.has_key(VERIFICATION_MARKER_KEY))
               .subquery("marked"))
     synthetic = sa.or_(
-        sa.func.coalesce(EV.c.hook_session_id.op("~")(VERIFY_SESSION_PATTERN), sa.false()),
+        # Cheap prefix test first so the regex only runs on canary-shaped sessions (same semantics).
+        sa.func.coalesce(sa.and_(EV.c.hook_session_id.startswith(VERIFY_SESSION_PREFIX, autoescape=True),
+                                 EV.c.hook_session_id.op("~")(VERIFY_SESSION_PATTERN)), sa.false()),
         EV.c.ai_tool.in_(SYNTHETIC_AI_TOOLS),
         EV.c.decision.in_(SYNTHETIC_DECISIONS),
         marked.c.id.is_not(None),
@@ -52,7 +54,7 @@ def scan_cte(workspace_id, since, until) -> sa.CTE:
                      .outerjoin(marked, marked.c.id == EV.c.id))
         .where(EV.c.workspace_id == workspace_id, EV.c.ts < until)
     )
-    return query.cte("scan")
+    return query.cte("scan").prefix_with("MATERIALIZED")
 
 
 def decision_ms_expr():
