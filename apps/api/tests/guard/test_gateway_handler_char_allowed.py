@@ -26,6 +26,15 @@ _WINNER = [{"target_id": "t0", "transport": "native_http", "provider_or_integrat
             "operation": "openai_chat_completions"}]
 
 
+
+from app.guard.phase_timings_constants import ROUTING_META_TIMING_KEYS as _TIMING_KEYS
+
+
+def _pop_timings(meta: dict) -> None:
+    for key in _TIMING_KEYS:
+        assert isinstance(meta.pop(key), int)
+
+
 def _stream_body():
     return {"model": COND_MODEL, "stream": True, "messages": [{"role": "user", "content": "hello"}]}
 
@@ -59,7 +68,7 @@ async def test_allowed_non_streaming_happy_path(gw):
     assert accepted.kwargs["agent_identity_id"] == IDENTITY
     assert accepted.kwargs["user_email"] == "member@example.test"
     accepted_meta = dict(accepted.kwargs["routing_meta"])
-    assert isinstance(accepted_meta.pop("decision_ms"), int)  # #2682: policy-phase time, nondeterministic
+    _pop_timings(accepted_meta)  # #2682: phase timings, nondeterministic
     assert accepted_meta == {"operation": "/v1/chat/completions", **_V2_META}
     assert len(gw.finalized) == 1
     row = gw.finalized[0]
@@ -70,7 +79,7 @@ async def test_allowed_non_streaming_happy_path(gw):
     assert row["model"] == "gpt-4o"
     assert json.loads(row["response_bytes"]) == CHAT
     # v2 coordinator overwrites routing_meta["operation"] (wire path -> v2 op).
-    assert isinstance(row["routing_meta"].pop("decision_ms"), int)
+    _pop_timings(row["routing_meta"])
     assert row["routing_meta"] == {**_V2_META, "operation": "openai_chat_completions",
                                    "winning_target_id": "t0", "attempt_count": 1, "attempts": _WINNER}
     assert audit_tasks(background) == []

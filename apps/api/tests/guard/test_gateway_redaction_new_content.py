@@ -199,11 +199,13 @@ def test_no_session_id_means_no_prior_history():
 
 
 def test_prior_row_found_and_missing():
+    new_content.reset_seen_sessions()
     db = MagicMock()
-    db.query.return_value.filter.return_value.first.return_value = (1,)
-    assert new_content.session_has_prior_gateway_request(db, WS, "sess") is True
     db.query.return_value.filter.return_value.first.return_value = None
     assert new_content.session_has_prior_gateway_request(db, WS, "sess") is False
+    db.query.return_value.filter.return_value.first.return_value = (1,)
+    assert new_content.session_has_prior_gateway_request(db, WS, "sess") is True
+    new_content.reset_seen_sessions()
 
 
 # ── gateway phase: forwarded body, audit, logs ───────────────────────────────
