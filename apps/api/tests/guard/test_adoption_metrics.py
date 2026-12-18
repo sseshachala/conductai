@@ -164,7 +164,7 @@ def test_false_positive_override_latency_reliability(db):
     assert out["false_positives"]["approved_overrides"] == 1
     lat = out["latency"][0]
     assert lat["tool_or_model_duration_ms"] == {"samples": 3, "p50_ms": 20.0, "p95_ms": 29.0}
-    assert lat["decision_overhead_ms"] == {"samples": 0, "p50_ms": None, "p95_ms": None}
+    assert lat["decision_overhead_ms"] == {"samples": 0, "p50_ms": None, "p95_ms": None, "sampled": False}
     rel = out["reliability"]
     assert rel["error_decisions"] == 1 and rel["error_rate"] == round(1 / 6, 4)
 
@@ -193,7 +193,7 @@ def test_decision_overhead_is_reported_separately_from_tool_duration(db):
     _ev(db, user="canary", session=CANARY, meta={"decision_ms": 1}, days_ago=0.5)  # synthetic: excluded
     rows = {r["week_start"]: r for r in _compute(db)["latency"]}
     cur, prev = rows["2026-12-14"], rows["2026-12-07"]
-    assert cur["decision_overhead_ms"] == {"samples": 3, "p50_ms": 15.0, "p95_ms": 24.0}  # "junk" ignored
+    assert cur["decision_overhead_ms"] == {"samples": 3, "p50_ms": 15.0, "p95_ms": 24.0, "sampled": False}  # "junk" ignored
     assert cur["tool_or_model_duration_ms"]["samples"] == 4 and cur["tool_or_model_duration_ms"]["p95_ms"] > 5000
     assert prev["decision_overhead_ms"]["p50_ms"] == 400.0 and prev["source"] == "hook"
 
@@ -229,8 +229,9 @@ def test_telemetry_rows_and_opt_out_never_change_metrics(db):
 
 def test_metrics_read_no_content_columns():
     import inspect
-    from app.modules.guard import adoption_metrics, adoption_metrics_constants
-    source = inspect.getsource(adoption_metrics) + inspect.getsource(adoption_metrics_constants)
+    from app.modules.guard import adoption_metrics, adoption_metrics_constants, adoption_metrics_scan
+    source = (inspect.getsource(adoption_metrics) + inspect.getsource(adoption_metrics_constants)
+              + inspect.getsource(adoption_metrics_scan))
     for column in ("input_summary", "rule_message", "result_summary", "blast_radius", "user_email",
                    "evaluated_rules", "tool_call", "telemetry_events"):
         assert column not in source, column
@@ -245,3 +246,39 @@ def test_hook_event_decision_ms_is_bounded():
     for bad in (-1, 10**9):
         with pytest.raises(ValidationError):
             HookEvent(**base, decision_ms=bad)
+
+
+def test_decision_overhead_is_sampled_beyond_the_limit_and_flagged(db, monkeypatch):
+    from app.modules.guard import adoption_metrics
+    monkeypatch.setattr(adoption_metrics, "DECISION_SAMPLE_LIMIT", 20)
+    for i in range(200):
+        _ev(db, user=f"s{i}", meta={"decision_ms": 10}, dur=5, days_ago=0.5)
+    row = _compute(db)["latency"][0]
+    assert row["decision_overhead_ms"]["sampled"] is True
+    assert 0 < row["decision_overhead_ms"]["samples"] < 200
+    assert row["decision_overhead_ms"]["p50_ms"] == 10.0
+    assert row["tool_or_model_duration_ms"]["samples"] == 200      # tool duration is exact, never sampled
+
+
+def test_adoption_sql_is_not_string_built():
+    import inspect
+    from app.modules.guard import adoption_metrics, adoption_metrics_scan
+    for module in (adoption_metrics, adoption_metrics_scan):
+        source = inspect.getsource(module)
+        # The only raw text is one fixed, parameterless SET LOCAL; everything else is SQLAlchemy Core.
+        raw = [line for line in source.splitlines() if "sa.text(" in line]
+        assert all("SET LOCAL work_mem = '32MB'" in line and not line.strip().startswith(("f", "text(f"))
+                   and "sa.text(f" not in line for line in raw)
+        assert "import text" not in source and 'f"""' not in source
+
+
+def test_section_timings_are_logged_without_workspace_data(db):
+    from structlog.testing import capture_logs
+    _ev(db, user="logged-user@example.test", days_ago=0.1)
+    with capture_logs() as logs:
+        _compute(db)
+    sections = {e["section"]: e for e in logs if e.get("event") == "guard.adoption_metrics.section"}
+    assert set(sections) == {"totals", "weekly_active", "conversion", "retention", "false_positives", "latency"}
+    assert all(isinstance(e["ms"], int) for e in sections.values())
+    assert "example.test" not in str(logs)
+    assert any(e.get("event") == "guard.adoption_metrics.computed" and "total_ms" in e for e in logs)

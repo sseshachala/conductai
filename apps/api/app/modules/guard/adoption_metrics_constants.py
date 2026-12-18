@@ -23,28 +23,19 @@ UNAVAILABLE_RULE_ID = "guard-unavailable"
 SYNTHETIC_AI_TOOLS = ("guard.verify",)
 SYNTHETIC_DECISIONS = ("verify_run",)
 
-SYNTHETIC_SQL = (
-    "(COALESCE(e.hook_session_id ~ :verify_pattern, false)"
-    " OR COALESCE(e.routing_meta ? 'verification', false)"
-    " OR e.ai_tool = ANY(:synthetic_tools)"
-    " OR e.decision = ANY(:synthetic_decisions))"
-)
-SYNTHETIC_PARAMS = {
-    "verify_pattern": VERIFY_SESSION_PATTERN,
-    "synthetic_tools": list(SYNTHETIC_AI_TOOLS),
-    "synthetic_decisions": list(SYNTHETIC_DECISIONS),
-}
-# One agent = one (actor, surface) pair. Per-event installation ids are not
-# persisted on ordinary hook events, so the installation dimension is a
-# documented gap rather than a guess.
-ACTOR_SQL = "COALESCE(e.agent_identity_id, e.clerk_user_id)"
+# One agent = one (actor, surface) pair, actor = COALESCE(agent_identity_id, clerk_user_id).
+# Per-event installation ids are not persisted on ordinary hook events, so the installation
+# dimension is a documented gap rather than a guess.
 
 # Decision overhead (#2682): time spent evaluating policy, recorded by the hook (client-measured)
 # and the gateway (server-measured pre-dispatch policy phase) in routing_meta[DECISION_MS_KEY].
 # Kept apart from duration_ms, which is the tool's or model's own run time.
 DECISION_MS_KEY = "decision_ms"
 DECISION_MS_MAX = 600_000
-DECISION_MS_SQL = (
-    "(CASE WHEN jsonb_typeof(e.routing_meta -> 'decision_ms') = 'number'"
-    " THEN (e.routing_meta ->> 'decision_ms')::numeric END)"
-)
+VERIFICATION_MARKER_KEY = "verification"
+
+# Decision-overhead percentiles need the wide routing_meta, so they use a deterministic hash sample.
+SAMPLE_BUCKETS = 1000
+DECISION_SAMPLE_LIMIT = 5_000
+
+ADOPTION_SECTION_LOG_EVENT = "guard.adoption_metrics.section"

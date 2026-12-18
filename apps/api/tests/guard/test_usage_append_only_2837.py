@@ -195,7 +195,7 @@ def test_usage_rows_are_hash_chained_and_tampering_is_reported_separately(env):
 
 def test_spend_budget_trend_and_latency_match_legacy_in_place_backfill(env):
     """Same inputs, old behaviour (usage written onto the row) vs new (appended): same totals."""
-    from app.modules.guard.adoption_metrics import _latency, _params
+    from app.modules.guard.adoption_metrics import _Ctx, _latency
     from app.modules.guard.routers.events_query import cost_trend
     from app.modules.guard.routers.spend_budgets import _current_month_cost
     from app.modules.guard.routers.spend_summary import _get_spend_summary_inner
@@ -213,7 +213,7 @@ def test_spend_budget_trend_and_latency_match_legacy_in_place_backfill(env):
         new_s, old_s = (_get_spend_summary_inner(db, ws, None) for ws in (env["ws"], legacy))
         new_b, old_b = (_current_month_cost(db, uuid.UUID(ws), None) for ws in (env["ws"], legacy))
         new_t, old_t = (cost_trend(db=db, workspace_id=ws, period="daily", tz_offset=0) for ws in (env["ws"], legacy))
-        new_l, old_l = (_latency(db, _params(uuid.UUID(ws), now - timedelta(days=1), now + timedelta(days=1)))
+        new_l, old_l = (_latency(db, _Ctx(uuid.UUID(ws), now - timedelta(days=1), now + timedelta(days=1)))
                         for ws in (env["ws"], legacy))
     assert new_s.total_cost_usd == pytest.approx(old_s.total_cost_usd) == pytest.approx(3 * cost)
     for s in (new_s, old_s):
