@@ -29,11 +29,16 @@ export function GuardSnapshotPanel({
   tokenUsage,
   spendCapUsd,
   guardSnapshot,
+  guardUnavailable = false,
 }: {
   tokenUsage: TokenUsage | null
   spendCapUsd: number | null
   guardSnapshot: GuardSnapshot | undefined
+  /** Guard endpoints failed: nothing here may read as healthy. */
+  guardUnavailable?: boolean
 }) {
+  // Unknown (not zero) when Guard failed or the API returned no snapshot.
+  const known = guardSnapshot !== undefined && !guardUnavailable
   const spent = tokenUsage?.estimated_cost_usd ?? null
   // #4: use API cap, fall back to null (no hardcoded 500)
   const cap = spendCapUsd
@@ -84,10 +89,14 @@ export function GuardSnapshotPanel({
           <path strokeLinecap="round" strokeLinejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
         </svg>
         <span style={{ fontWeight: 650, fontSize: 14 }}>ConductGuard</span>
-        <span className="sbadge ok" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <span className="dot pulse" style={{ background: "var(--ok)" }} />
-          live
-        </span>
+        {known ? (
+          <span className="sbadge ok" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <span className="dot pulse" style={{ background: "var(--ok)" }} />
+            reporting
+          </span>
+        ) : (
+          <span className="sbadge warn" data-testid="guard-snapshot-unknown" style={{ marginLeft: "auto" }}>status unknown</span>
+        )}
         {/* #11: Link instead of bare <a> */}
         <Link
           href="/theguard"
@@ -127,8 +136,8 @@ export function GuardSnapshotPanel({
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className={"sbadge " + ((pct ?? 0) > 80 ? "warn" : "ok")} style={{ height: 18, fontSize: 10.5 }}>
-              {(pct ?? 0) > 80 ? "Near cap" : "On track"}
+            <span className={"sbadge " + (pct === null || pct > 80 ? "warn" : "ok")} style={{ height: 18, fontSize: 10.5 }}>
+              {pct === null ? "Unknown" : pct > 80 ? "Near cap" : "On track"}
             </span>
             {spent !== null && cap !== null && (
               <span style={{ fontSize: 11, color: "var(--text-muted)" }}>${(cap - spent).toFixed(0)} left</span>
@@ -151,7 +160,9 @@ export function GuardSnapshotPanel({
           <Link href="/theguard/activity" style={{ marginLeft: "auto", fontSize: 11, color: "var(--accent-text)", fontWeight: 600, textDecoration: "none" }}>View all →</Link>
         </div>
         {topPolicyHits.length === 0 ? (
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>No policy blocks today</span>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            {known ? "No policy blocks today" : "Policy hits unavailable, not zero"}
+          </span>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
             {topPolicyHits.slice(0, 3).map((hit, i) => (
@@ -180,7 +191,9 @@ export function GuardSnapshotPanel({
           <Link href="/theguard/spend" style={{ marginLeft: "auto", fontSize: 11, color: "var(--accent-text)", fontWeight: 600, textDecoration: "none" }}>View all →</Link>
         </div>
         {developerNearLimit.length === 0 ? (
-          <span style={{ fontSize: 12, color: "var(--ok)" }}>All developers within limits</span>
+          known
+            ? <span style={{ fontSize: 12, color: "var(--ok)" }}>All developers within limits</span>
+            : <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Spend limits unavailable, not within limits</span>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {developerNearLimit.slice(0, 5).map((dev, i) => {
