@@ -35,3 +35,7 @@ SENSITIVE_KEY_RE = re.compile(
 
 MAX_PAYLOAD_DEPTH = 8
 MAX_ID_LEN = 255
+
+# Entity reference schemas and the catalogue share one MAJOR.MINOR line,
+# versioned independently of the event envelope (additive-only within a major).
+ENTITY_SCHEMA_VERSION = "1.0"
