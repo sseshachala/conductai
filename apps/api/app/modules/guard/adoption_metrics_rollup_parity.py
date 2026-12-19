@@ -7,6 +7,8 @@ is not ready. Latency is raw on both paths and is not compared.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from app.modules.guard.adoption_metrics import compute_adoption_metrics
 
 IGNORED = ("data_source", "latency", "window")
@@ -14,6 +16,9 @@ IGNORED = ("data_source", "latency", "window")
 
 def differing_sections(db, workspace_id, weeks: int = 8, as_of=None) -> list[str] | None:
     """None when the rollup is not ready (it fell back to raw); else the names of sections that differ."""
+    # Pin one instant for both paths: live events landing between the two computations would otherwise
+    # show up as a false difference in the window counts.
+    as_of = as_of or datetime.now(timezone.utc).replace(microsecond=0)
     raw = compute_adoption_metrics(db, workspace_id, weeks=weeks, as_of=as_of, use_rollup=False)
     rolled = compute_adoption_metrics(db, workspace_id, weeks=weeks, as_of=as_of, use_rollup=True)
     if rolled["data_source"] != "rollup":

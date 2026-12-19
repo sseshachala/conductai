@@ -60,13 +60,13 @@ A worker job (`adoption_metrics_prewarm.py`) recomputes the cache every 10 minut
 
 Each request also logs one `guard.adoption_metrics.section` line per section (`section`, `ms`, `result_size`, `workspace_id`), a `guard.adoption_metrics.computed` line with `total_ms`, and a `guard.adoption_metrics.cache` line with `outcome` (`hit`, `miss`, `redis_unavailable`). No other data is logged. Index builds use `CREATE INDEX CONCURRENTLY`; a large production table needs minutes and no write lock.
 
-## Daily rollup (off by default)
+## Daily rollup (on by default)
 
 Tables `guard_adoption_daily` (per workspace, UTC day, actor, surface, source: counts and first-event timestamps), `guard_adoption_user_daily` (funnel facts per member per day) and `guard_adoption_rollup_state` (backfill cursor). All three have row level security forced with the workspace policy. They are derived data and can be rebuilt from events.
 
 - A worker job (`adoption_metrics_rollup_job.py`, Redis-locked, every 5 minutes) finalises closed UTC days from the cursor up to yesterday, at most 30 days per tick in total, committing the cursor after each day (resumable; finalising a day is delete-then-insert, so it is idempotent). Once per UTC day after 01:00 UTC it re-derives the last 2 closed days so late usage rows are picked up.
-- With `GUARD_ADOPTION_ROLLUP_ENABLED=true` and the workspace caught up through yesterday, the weekly active, conversion, retention, first-result, reliability and override figures read the rollup for closed days plus a raw aggregate of today's partial day. Latency and the inbox figures stay raw. If the cursor is behind, the raw path answers (`data_source` says which ran).
-- Enable: roll out with the flag off and let the worker backfill (check `guard.adoption_metrics.rollup` lines, `days` per workspace). Run `python -m app.modules.guard.adoption_metrics_rollup_parity <workspace_uuid> 8` against the live database; it must print `parity OK`. Then set `GUARD_ADOPTION_ROLLUP_ENABLED=true` on the API and restart. Roll back by unsetting it.
+- With `GUARD_ADOPTION_ROLLUP_ENABLED` on (the default since parity was verified on 2026-12-19) and the workspace caught up through yesterday, the weekly active, conversion, retention, first-result, reliability and override figures read the rollup for closed days plus a raw aggregate of today's partial day. Latency and the inbox figures stay raw. If the cursor is behind, the raw path answers (`data_source` says which ran).
+- Enable: roll out with the flag off and let the worker backfill (check `guard.adoption_metrics.rollup` lines, `days` per workspace). Run `python -m app.modules.guard.adoption_metrics_rollup_parity <workspace_uuid> 8` against the live database; it must print `parity OK` (the tool pins one `as_of` for both paths). Roll back by setting `GUARD_ADOPTION_ROLLUP_ENABLED=false` on the API and worker.
 
 ## Known gaps
 

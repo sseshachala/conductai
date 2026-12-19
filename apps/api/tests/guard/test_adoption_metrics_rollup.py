@@ -114,15 +114,16 @@ def test_not_ready_rollup_falls_back_to_raw(db):
     assert out["data_source"] == "raw"                              # no cursor yet
 
 
-def test_flag_default_is_off_and_controls_the_path(db, monkeypatch):
-    from app.core.config import settings
+def test_flag_default_is_on_and_controls_the_path(db, monkeypatch):
+    from app.core.config import Settings, settings
     from app.modules.guard.adoption_metrics import compute_adoption_metrics
     _scenario(db)
     _build(db)
-    assert settings.guard_adoption_rollup_enabled is False
-    assert compute_adoption_metrics(db, WS, weeks=4, as_of=AS_OF)["data_source"] == "raw"
+    assert Settings.model_fields["guard_adoption_rollup_enabled"].default is True
     monkeypatch.setattr(settings, "guard_adoption_rollup_enabled", True)
     assert compute_adoption_metrics(db, WS, weeks=4, as_of=AS_OF)["data_source"] == "rollup"
+    monkeypatch.setattr(settings, "guard_adoption_rollup_enabled", False)
+    assert compute_adoption_metrics(db, WS, weeks=4, as_of=AS_OF)["data_source"] == "raw"
 
 
 def test_rollup_is_tenant_scoped(db):

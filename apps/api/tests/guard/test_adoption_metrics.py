@@ -284,6 +284,8 @@ def test_section_timings_are_logged_without_workspace_data(db, monkeypatch):
         def info(self, event, **fields):
             logs.append({"event": event, **fields})
     monkeypatch.setattr(adoption_metrics, "log", _Log())
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "guard_adoption_rollup_enabled", False)  # raw-path sections only
     _ev(db, user="logged-user@example.test", days_ago=0.1)
     _compute(db)
     sections = {e["section"]: e for e in logs if e.get("event") == "guard.adoption_metrics.section"}
