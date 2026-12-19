@@ -81,6 +81,7 @@ from app.modules.auth.federation.delegation_router import router as federation_d
 from app.modules.auth.federation.management import router as federation_management_router
 from app.routers.whoami import router as whoami_router
 from app.routers.governance import router as governance_router
+from app.contracts.router import router as contracts_router
 from app.routers.sdd import router as sdd_router
 from app.routers.session_reports import router as session_reports_router
 from app.routers.team_memory import router as team_memory_router
@@ -336,6 +337,7 @@ app.include_router(federation_delegation_router)
 app.include_router(federation_management_router)
 app.include_router(whoami_router)
 app.include_router(governance_router)
+app.include_router(contracts_router)
 app.include_router(sdd_router)
 app.include_router(session_reports_router)
 app.include_router(team_memory_router)
