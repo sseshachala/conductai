@@ -18,6 +18,8 @@ import { overviewState, attentionEmptyCopy } from "./_components/dashboardState"
 import { StaleNotice, GuardUnavailableNotice } from "./_components/OverviewNotices"
 import { GuardSnapshotPanel } from "./_components/GuardSnapshotPanel"
 import { AgentHealthRow, EmptyChecklist } from "./_components/AgentHealthRow"
+import { ProtectionBanner } from "./_components/ProtectionBanner"
+import { protectionStatus, recommendedActions } from "@/lib/navigation/overviewProtection"
 
 // #10 #15: statusStyle imported with alias to suppress unused-var; timeAgo from runUtils (removed local duplicate)
 void _statusStyle
@@ -150,6 +152,14 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
   const policyBlocksToday = data?.guard_blocks_today
   const viewState = overviewState({ loading: dashLoading, error, hasData: !!data, agentCount: data?.agent_health.length ?? 0 })
   const calm = viewState === "ready" && !guardUnavailable
+  const protection = protectionStatus({ viewState, guardLoading, guardUnavailable, guardSynced })
+  const actions = recommendedActions({
+    status: protection,
+    needsAttention: data?.needs_attention.length ?? 0,
+    policyBlocksToday,
+    developersNearLimit: data?.guard_snapshot?.developer_near_limit?.length ?? 0,
+    agentCount: data?.agent_health.length ?? 0,
+  })
 
   return (
     <AppShell>
@@ -243,6 +253,7 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
 
         {data && error && <StaleNotice lastUpdated={lastUpdated} onRetry={() => loadDash()} />}
         {!guardLoading && guardUnavailable && <GuardUnavailableNotice />}
+        <ProtectionBanner status={protection} actions={actions} />
 
         {error && !data ? (
           // #13: error card with retry — only shown when no prior data exists
@@ -566,6 +577,7 @@ function DashboardContent({ getToken }: { getToken: (() => Promise<string | null
                       tokenUsage={data.token_usage.total_tokens > 0 ? data.token_usage : null}
                       spendCapUsd={spendCapUsd}
                       guardSnapshot={data.guard_snapshot}
+                      guardUnavailable={guardUnavailable}
                     />
                   )}
                 </div>
