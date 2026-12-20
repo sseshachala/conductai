@@ -21,6 +21,17 @@ These are documentation gaps, not statements that the controls are absent.
 - **Data deletion** (customer-initiated deletion of non-audit data such as runs, credentials and workflow history) is not documented end to end; only audit retention is. The deletion paths and their audit events should be inventoried.
 - **Auditable changes for non-Guard settings** (for example workflow edits) are covered by the `AuditLog` model, but no document lists which mutations emit audit events.
 
+## Probe-burst limiter
+
+`apps/api/app/middleware/probe_burst.py` (constants in `probe_burst_constants.py`) detects clients that generate bursts of probing 4xx responses, added after a 2026-12-20 probing incident.
+
+- **Counts** 401, 403, 404, 405, 410 and 422 per client in Redis (fixed window). **Exempt** (never counted or blocked): `/gateway/*`, `/health`, `/ready`. Gateway 403/451 policy blocks and Guard denials are product behaviour.
+- **Client identity** reuses `_client_ip_from` (the `guard_audit_events.client_ip` derivation, `TRUSTED_PROXY_CIDRS`). Stored and logged as a SHA-256 prefix, never the raw IP. No safe IP (no trusted proxy configured but proxy headers present, or every hop trusted) means the request is not counted, so one prober cannot block users behind a shared proxy.
+- **On threshold** (default 60 in 300 s): one `security.probe_burst_detected` warning log per client per cool-down (client key, count, up to 10 path templates, status mix; no query strings, bodies or raw IP), one platform Slack alert via `post_platform_alert` (log-only if Slack is unconfigured), and 429 with `Retry-After` for the cool-down (default 900 s).
+- **Fails open**: Redis errors log `security.probe_burst_redis_unavailable` (warning, throttled) and the request proceeds.
+- **Settings**: `PROBE_LIMITER_ENABLED`, `PROBE_LIMITER_THRESHOLD`, `PROBE_LIMITER_WINDOW_SECONDS`, `PROBE_LIMITER_COOLDOWN_SECONDS`, `PROBE_LIMITER_ALERT_COOLDOWN_SECONDS`.
+- **Limits**: fixed window (a burst split across a boundary needs about 2x threshold); attackers rotating IPs are slowed per IP, not globally; the block applies to the IP, so NAT'd users share fate when behind a shared egress.
+
 ## Automated checks
 
 The `Source quality` workflow runs two advisory checks on changed lines

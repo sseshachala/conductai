@@ -1,0 +1,119 @@
+"""Probe-burst 4xx limiter: threshold, cool-down, exemptions, fail-open, redaction, alert dedupe."""
+import asyncio
+
+import fakeredis
+import httpx
+import pytest
+import structlog
+from fastapi import FastAPI
+
+from app.core.config import settings
+from app.middleware import probe_burst
+from app.middleware.probe_burst import ProbeBurstLimiterMiddleware
+
+CANARY = "sk" + "-canary-" + "ABC123"
+
+
+@pytest.fixture
+def redis_srv():
+    server = fakeredis.FakeServer()
+    return lambda: fakeredis.FakeAsyncRedis(server=server)
+
+
+@pytest.fixture(autouse=True)
+def _cfg(monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_enabled", True)
+    monkeypatch.setattr(settings, "probe_limiter_threshold", 5)
+    monkeypatch.setattr(settings, "probe_limiter_window_seconds", 300)
+    monkeypatch.setattr(settings, "probe_limiter_cooldown_seconds", 900)
+    monkeypatch.setattr(settings, "probe_limiter_alert_cooldown_seconds", 900)
+    monkeypatch.setattr(settings, "trusted_proxy_cidrs", "")
+    probe_burst._last_redis_warn = 0.0
+
+
+@pytest.fixture
+def alerts(monkeypatch):
+    sent = []
+    import app.modules.guard.observability.platform_slack as ps
+    monkeypatch.setattr(ps, "post_platform_alert", lambda **kw: sent.append(kw) or True)
+    return sent
+
+
+def _client(factory):
+    app = FastAPI()
+
+    @app.api_route("/{p:path}", methods=["GET", "POST"])
+    async def _any(p: str):
+        from fastapi import HTTPException
+        if p.startswith("gateway/blocked"):
+            raise HTTPException(403, "policy")
+        raise HTTPException(404, "nope")
+
+    app.add_middleware(ProbeBurstLimiterMiddleware, redis_factory=factory)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("203.0.113.9", 5000)),
+                             base_url="http://t")
+
+
+async def _hit(c, n, path="/oauth/x"):
+    return [(await c.get(f"{path}{i}")).status_code for i in range(n)]
+
+
+@pytest.mark.asyncio
+async def test_threshold_triggers_429(redis_srv, alerts):
+    async with _client(redis_srv) as c:
+        codes = await _hit(c, 5)
+        assert set(codes) == {404}
+        r = await c.get("/anything")
+        assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_cooldown_expiry(redis_srv, alerts, monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_cooldown_seconds", 1)
+    async with _client(redis_srv) as c:
+        await _hit(c, 5)
+        assert (await c.get("/a")).status_code == 429
+        await asyncio.sleep(1.2)
+        assert (await c.get("/a")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_exempt_paths_never_count(redis_srv, alerts):
+    async with _client(redis_srv) as c:
+        assert set(await _hit(c, 20, "/gateway/blocked")) == {403}
+        assert set(await _hit(c, 20, "/health/x")) == {404}
+        assert (await c.get("/other")).status_code == 404  # still not blocked
+
+
+@pytest.mark.asyncio
+async def test_redis_down_fails_open(alerts, monkeypatch):
+    class Boom:
+        def __getattr__(self, name):
+            raise ConnectionError("redis down")
+    async with _client(lambda: Boom()) as c:
+        with structlog.testing.capture_logs() as logs:
+            assert set(await _hit(c, 12)) == {404}
+    assert any(e["event"] == "security.probe_burst_redis_unavailable" and e["log_level"] == "warning" for e in logs)
+
+
+@pytest.mark.asyncio
+async def test_log_redacted_and_single_alert(redis_srv, alerts):
+    async with _client(redis_srv) as c:
+        with structlog.testing.capture_logs() as logs:
+            for i in range(5):
+                await c.get(f"/share/{CANARY}{i}?token={CANARY}")
+            for _ in range(5):
+                await c.get("/after")  # blocked, must not re-alert
+    det = [e for e in logs if e["event"] == "security.probe_burst_detected"]
+    assert len(det) == 1 and det[0]["count"] == 5 and det[0]["status_mix"] == {"404": 5}
+    blob = repr(det) + repr(alerts)
+    assert CANARY not in blob and "token=" not in blob and "203.0.113.9" not in blob
+    assert len(alerts) == 1
+
+
+@pytest.mark.asyncio
+async def test_proxy_headers_without_trusted_cidrs_skipped(redis_srv, alerts):
+    async with _client(redis_srv) as c:
+        for i in range(10):
+            r = await c.get(f"/x{i}", headers={"x-forwarded-for": "198.51.100.1"})
+            assert r.status_code == 404
