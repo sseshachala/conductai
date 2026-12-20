@@ -30,7 +30,7 @@ Probe the liveness endpoint:
 curl -sf "$API/health" && echo "api ok"
 ```
 
-Confirm the Guard router is mounted:
+Confirm the Guard router is mounted (needs `API_DOCS_ENABLED=true` outside a local environment):
 
 ```bash
 curl -sf "$API/openapi.json" | python3 -c "import json,sys; \

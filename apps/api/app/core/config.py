@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     # Environment — used to gate dev-only defaults (e.g. encryption key check)
     environment: str = "development"
 
+    # Interactive API docs (/docs, /redoc, /openapi.json). None = served only in a local environment;
+    # hosted services hide them unless an operator sets API_DOCS_ENABLED=true (e.g. a private self-hosted API).
+    api_docs_enabled: bool | None = None
+
+    @property
+    def api_docs_public(self) -> bool:
+        return self.is_local_environment if self.api_docs_enabled is None else self.api_docs_enabled
+
     @property
     def is_local_environment(self) -> bool:
         """True only for an explicit local/development value.

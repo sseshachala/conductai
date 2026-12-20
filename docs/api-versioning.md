@@ -55,7 +55,7 @@ This document defines versioning strategy for Conduct enforcement APIs:
 - Recommended artifact location for generated specs:
   - `docs/reference/openapi/` (JSON and/or YAML), versioned by release tag.
 - Release process guidance:
-  1. generate schema from the tagged API build (for example from `/openapi.json` on the tagged API service),
+  1. generate schema from the tagged API build (for example `app.openapi()` from the tagged build, or `/openapi.json` on a local or `API_DOCS_ENABLED=true` instance),
   2. commit artifact under release-specific filename,
   3. link artifact in release notes.
 - Keep MCP tool schema snapshots in the same release artifact set when exported by the release pipeline.
