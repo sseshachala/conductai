@@ -22,3 +22,9 @@ LOG_EVENT_ALERT_FAILED = "security.probe_burst_alert_failed"
 
 ALERT_SURFACE = "probe_burst"
 BLOCKED_BODY = b'{"detail":"Too many failed requests. Try again later."}'
+
+# Shape-only diagnostics when no client key can be derived (names, never values).
+DIAG_IP_HEADERS: tuple[str, ...] = (
+    "x-forwarded-for", "cf-connecting-ip", "true-client-ip", "x-real-ip", "forwarded",
+)
+DIAG_HOPS_MAX = 5

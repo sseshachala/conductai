@@ -152,3 +152,26 @@ async def test_platform_proxy_bad_or_short_header_skipped(redis_srv, alerts, mon
     async with _client(redis_srv) as c:
         for i in range(8):
             assert (await c.get(f"/x{i}", headers={"x-forwarded-for": "not-an-ip"})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_platform_proxy_hop_with_port_counts(redis_srv, alerts, monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 1)
+    async with _client(redis_srv) as c:
+        for i in range(5):
+            await c.get(f"/x{i}", headers={"x-forwarded-for": "198.51.100.7:51234"})
+        assert (await c.get("/y", headers={"x-forwarded-for": "[2001:db8::7]:443"})).status_code == 404
+        assert (await c.get("/y", headers={"x-forwarded-for": "198.51.100.7:1"})).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_no_ip_diagnostic_has_shapes_not_values(redis_srv, alerts, monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 2)
+    probe_burst._last_no_ip_note = 0.0
+    async with _client(redis_srv) as c:
+        with structlog.testing.capture_logs() as logs:
+            await c.get("/x", headers={"x-forwarded-for": "198.51.100.7", "cf-connecting-ip": "198.51.100.7"})
+    diag = [e for e in logs if e["event"] == "security.probe_burst_no_safe_client_ip"]
+    assert len(diag) == 1 and diag[0]["hop_shapes"] == ["ipv4"] and diag[0]["hop_count"] == 1
+    assert diag[0]["headers_present"] == ["x-forwarded-for", "cf-connecting-ip"]
+    assert "198.51.100.7" not in repr(diag)
