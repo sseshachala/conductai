@@ -83,6 +83,7 @@ Every CLI command is a thin wrapper over the HTTP API. Base URL: `https://api.co
 - **Versioning contract** → [API versioning](api-versioning.md)
 - **Interactive schema** → `https://<your-api>/docs` (OpenAPI/Swagger)
 - **Machine schema** → `https://<your-api>/openapi.json`
+- Both are served only in a local environment. The hosted Conduct API doesn't publish them. A self-hosted API can turn them on with `API_DOCS_ENABLED=true`.
 
 ---
 
