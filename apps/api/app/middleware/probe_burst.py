@@ -55,7 +55,7 @@ def client_key(request: Request) -> str | None:
     from app.modules.guard.routers.events_common import _client_ip_from, _trusted_cidrs
     trusted = _trusted_cidrs()
     if not trusted and (request.headers.get("x-forwarded-for") or request.headers.get("cf-connecting-ip")):
-        return None
+        return _platform_proxy_key(request)
     ip = _client_ip_from(request)
     if not ip:
         return None
@@ -63,6 +63,22 @@ def client_key(request: Request) -> str | None:
     if trusted and ip == peer:  # every hop was a trusted proxy: no real client address
         return None
     return hashlib.sha256(ip.encode()).hexdigest()[: C.CLIENT_KEY_HEX_LEN]
+
+
+def _platform_proxy_key(request: Request) -> str | None:
+    """Key from the Nth X-Forwarded-For hop from the right (PROBE_LIMITER_XFF_HOPS).
+
+    Platform proxies such as Render keep client-sent X-Forwarded-For entries and
+    append the address they saw, so only right-hand hops are trustworthy. The
+    TCP peer cannot be used: uvicorn --proxy-headers has already rewritten it.
+    """
+    from app.modules.guard.routers.events_common import _parse_ip, _xff_hops
+    n = settings.probe_limiter_xff_hops
+    hops = _xff_hops(request) if n > 0 else []
+    ip = _parse_ip(hops[-n]) if len(hops) >= n > 0 else None
+    if ip is None:
+        return None
+    return hashlib.sha256(str(ip).encode()).hexdigest()[: C.CLIENT_KEY_HEX_LEN]
 
 
 def _warn_redis(op: str, exc: Exception) -> None:

@@ -28,6 +28,7 @@ def _cfg(monkeypatch):
     monkeypatch.setattr(settings, "probe_limiter_cooldown_seconds", 900)
     monkeypatch.setattr(settings, "probe_limiter_alert_cooldown_seconds", 900)
     monkeypatch.setattr(settings, "trusted_proxy_cidrs", "")
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 0)
     probe_burst._last_redis_warn = 0.0
 
 
@@ -117,3 +118,37 @@ async def test_proxy_headers_without_trusted_cidrs_skipped(redis_srv, alerts):
         for i in range(10):
             r = await c.get(f"/x{i}", headers={"x-forwarded-for": "198.51.100.1"})
             assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_platform_proxy_rightmost_hop_counts(redis_srv, alerts, monkeypatch):
+    """Render-style: client-sent entries kept, proxy appends the real address."""
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 1)
+    async with _client(redis_srv) as c:
+        for i in range(5):  # attacker rotates the forgeable left-hand entry
+            h = {"x-forwarded-for": f"10.9.9.{i}, 198.51.100.7"}
+            assert (await c.get(f"/x{i}", headers=h)).status_code == 404
+        assert (await c.get("/y", headers={"x-forwarded-for": "1.2.3.4, 198.51.100.7"})).status_code == 429
+        # A different real client behind the same proxy is unaffected.
+        assert (await c.get("/y", headers={"x-forwarded-for": "198.51.100.8"})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_platform_proxy_cannot_frame_another_client(redis_srv, alerts, monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 1)
+    async with _client(redis_srv) as c:
+        for i in range(5):  # forged victim address on the left, attacker on the right
+            await c.get(f"/x{i}", headers={"x-forwarded-for": "198.51.100.8, 198.51.100.7"})
+        assert (await c.get("/z", headers={"x-forwarded-for": "198.51.100.8"})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_platform_proxy_bad_or_short_header_skipped(redis_srv, alerts, monkeypatch):
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 2)
+    async with _client(redis_srv) as c:
+        for i in range(8):
+            assert (await c.get(f"/x{i}", headers={"x-forwarded-for": "198.51.100.7"})).status_code == 404
+    monkeypatch.setattr(settings, "probe_limiter_xff_hops", 1)
+    async with _client(redis_srv) as c:
+        for i in range(8):
+            assert (await c.get(f"/x{i}", headers={"x-forwarded-for": "not-an-ip"})).status_code == 404
