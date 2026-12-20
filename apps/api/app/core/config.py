@@ -542,3 +542,5 @@ if not settings.is_local_environment:
         _env_log.warning("SECURITY: CLERK_FRONTEND_API not set — JWT issuer not verified")
     if not settings.clerk_audience:
         _env_log.warning("SECURITY: CLERK_AUDIENCE not set — JWT audience not verified")
+    if not settings.clerk_webhook_secret:
+        _env_log.warning("SECURITY: CLERK_WEBHOOK_SECRET not set — Clerk webhooks are rejected")
