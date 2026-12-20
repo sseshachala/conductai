@@ -404,6 +404,9 @@ class Settings(BaseSettings):
     probe_limiter_window_seconds: int = 300
     probe_limiter_cooldown_seconds: int = 900  # 429 period once tripped
     probe_limiter_alert_cooldown_seconds: int = 900  # one Slack alert per client
+    # Without TRUSTED_PROXY_CIDRS: key on the Nth X-Forwarded-For hop from the right,
+    # appended by a platform proxy that keeps client-sent entries (Render: 1). 0 = skip.
+    probe_limiter_xff_hops: int = 0
 
     # ── Platform-operator Slack (Conduct's own ops channel) ───────────
     # Distinct from any customer workspace's Slack integration. Used by
