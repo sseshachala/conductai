@@ -137,11 +137,37 @@ def test_github_missing_sha256_prefix():
 # _verify_clerk_signature
 # ---------------------------------------------------------------------------
 
-def test_clerk_no_secret_returns_true():
+def test_clerk_no_secret_is_accepted_only_in_local_environment():
     with patch("app.routers.webhooks.settings") as mock_settings:
         mock_settings.clerk_webhook_secret = ""
+        mock_settings.is_local_environment = True
         result = _verify_clerk_signature(b'{"type":"user.created"}', {})
     assert result is True
+
+
+def test_clerk_no_secret_rejects_outside_local_environment():
+    """A hosted service without CLERK_WEBHOOK_SECRET must not accept forged events."""
+    with patch("app.routers.webhooks.settings") as mock_settings:
+        mock_settings.clerk_webhook_secret = ""
+        mock_settings.is_local_environment = False
+        assert _verify_clerk_signature(b'{"type":"user.created"}', {}) is False
+
+
+def test_clerk_rejects_missing_signature_headers():
+    raw_secret = b"clerk_raw_secret_32bytes_padding!"
+    with patch("app.routers.webhooks.settings") as mock_settings:
+        mock_settings.clerk_webhook_secret = "whsec_" + base64.b64encode(raw_secret).decode()
+        mock_settings.is_local_environment = False
+        headers = {"svix-timestamp": str(int(time.time()))}
+        assert _verify_clerk_signature(b'{"type":"user.created"}', headers) is False
+
+
+def test_clerk_rejects_malformed_secret():
+    with patch("app.routers.webhooks.settings") as mock_settings:
+        mock_settings.clerk_webhook_secret = "whsec_not-base64!!"
+        mock_settings.is_local_environment = False
+        headers = {"svix-id": "m", "svix-timestamp": str(int(time.time())), "svix-signature": "v1,x"}
+        assert _verify_clerk_signature(b"{}", headers) is False
 
 
 def test_clerk_valid_signature():

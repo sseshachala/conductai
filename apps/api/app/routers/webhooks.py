@@ -243,16 +243,31 @@ from datetime import datetime as _dt, timezone as _tz
 from sqlalchemy import text as _text
 
 
+_clerk_log = structlog.get_logger("app.routers.webhooks.clerk")
+
+
 def _verify_clerk_signature(request_body: bytes, headers: dict) -> bool:
     """Verify Clerk webhook signature (svix format) using stdlib hmac."""
     secret = settings.clerk_webhook_secret
     if not secret:
-        return True  # skip verification in dev (no secret configured)
+        # Fail closed everywhere except an explicit local/development environment. An unset
+        # secret on a hosted service would otherwise let anyone forge user/org/membership events.
+        if settings.is_local_environment:
+            return True
+        _clerk_log.error("clerk_webhook.secret_missing",
+                         note="set CLERK_WEBHOOK_SECRET; rejecting unsigned Clerk webhooks")
+        return False
     # svix signing secret starts with "whsec_" followed by base64
-    raw_secret = _base64.b64decode(secret.removeprefix("whsec_"))
+    try:
+        raw_secret = _base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+    except (ValueError, TypeError):
+        _clerk_log.error("clerk_webhook.secret_invalid")
+        return False
     svix_id        = headers.get("svix-id", "")
     svix_timestamp = headers.get("svix-timestamp", "")
     svix_signature = headers.get("svix-signature", "")
+    if not svix_id or not svix_signature:
+        return False
     # 1.4 — Replay protection: reject webhooks older than 5 minutes
     try:
         if abs(time.time() - int(svix_timestamp)) > 300:
@@ -280,6 +295,7 @@ async def clerk_webhook(request: Request, db: Session = Depends(get_db)):
     body = await request.body()
 
     if not _verify_clerk_signature(body, dict(request.headers)):
+        _clerk_log.warning("clerk_webhook.rejected", reason="invalid_signature")
         raise HTTPException(status_code=400, detail="Invalid webhook signature")
 
     payload = json.loads(body)
