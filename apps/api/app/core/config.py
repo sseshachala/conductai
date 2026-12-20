@@ -550,5 +550,14 @@ if not settings.is_local_environment:
         _env_log.warning("SECURITY: CLERK_FRONTEND_API not set — JWT issuer not verified")
     if not settings.clerk_audience:
         _env_log.warning("SECURITY: CLERK_AUDIENCE not set — JWT audience not verified")
-    if not settings.clerk_webhook_secret:
-        _env_log.warning("SECURITY: CLERK_WEBHOOK_SECRET not set — Clerk webhooks are rejected")
+    # Secrets whose absence makes the matching endpoint reject (or, for the
+    # captcha, reject anonymous submissions) outside local. Warn so operators
+    # see the feature is dark rather than discovering it from user reports.
+    for _name, _val in (
+        ("CLERK_WEBHOOK_SECRET", settings.clerk_webhook_secret),
+        ("GITHUB_WEBHOOK_SECRET", settings.github_webhook_secret),
+        ("VERCEL_WEBHOOK_SECRET", settings.vercel_webhook_secret),
+        ("RECAPTCHA_SECRET_KEY", settings.recaptcha_secret_key),
+    ):
+        if not _val:
+            _env_log.warning("SECURITY: %s not set — the endpoint it protects rejects requests", _name)
