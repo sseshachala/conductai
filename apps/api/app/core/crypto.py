@@ -18,7 +18,7 @@ _DEV_KEY = "dev-only-32-byte-key-change-this!"
 
 def _key() -> bytes:
     raw = settings.encryption_key
-    if raw == _DEV_KEY and os.getenv("ENVIRONMENT", "development") == "production":
+    if raw == _DEV_KEY and not settings.is_local_environment:
         raise RuntimeError(
             "ENCRYPTION_KEY is still the default dev value in production. "
             "Set a random 32-byte ENCRYPTION_KEY environment variable."

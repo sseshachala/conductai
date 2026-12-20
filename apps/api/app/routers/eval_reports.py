@@ -6,6 +6,7 @@ registers the live-job, benchmark and candidate endpoints after these, which
 keeps the original route registration order.
 """
 from __future__ import annotations
+import hmac
 import threading
 import time
 from typing import Annotated, Any
@@ -123,7 +124,7 @@ def _require_super_admin(
     x_admin_secret: Annotated[str | None, Header()] = None,
 ) -> None:
     """Gate platform-only eval actions with the server ADMIN_SECRET."""
-    if not settings.admin_secret or x_admin_secret != settings.admin_secret:
+    if not settings.admin_secret or not hmac.compare_digest((x_admin_secret or "").encode(), settings.admin_secret.encode()):
         raise HTTPException(status_code=403, detail="Requires super admin")
 
 

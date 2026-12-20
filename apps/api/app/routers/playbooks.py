@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -308,6 +309,8 @@ def submit_user_playbook(
 
 # ── Submission / eval-score router ────────────────────────────────────────────
 
+log = structlog.get_logger(__name__)
+
 router = APIRouter(prefix="/playbooks", tags=["playbooks"])
 
 _VALID_STATUSES = {"pending", "promoted", "needs_work"}
@@ -317,7 +320,10 @@ _RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
 async def _verify_recaptcha(token: str) -> bool:
     """Return True if the reCAPTCHA v3 token is valid and score >= threshold."""
     if not settings.recaptcha_secret_key:
-        return True  # dev mode — skip verification when key not configured
+        if settings.is_local_environment:
+            return True  # local dev only — no captcha key configured
+        log.error("playbooks.recaptcha_secret_missing", note="rejecting anonymous submission")
+        return False  # fail closed: unset RECAPTCHA_SECRET_KEY must not disable the captcha
     async with httpx.AsyncClient(timeout=5) as client:
         resp = await client.post(_RECAPTCHA_VERIFY_URL, data={
             "secret": settings.recaptcha_secret_key,

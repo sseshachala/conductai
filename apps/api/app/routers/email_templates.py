@@ -7,6 +7,7 @@ PUT    /email-templates/{slug}       — update subject + html_body (admin only)
 POST   /email-templates/{slug}/preview — render with sample/provided variables (admin only)
 POST   /email-templates/{slug}/reset   — reset to migration default (admin only)
 """
+import hmac
 from datetime import datetime
 from typing import Annotated
 
@@ -62,7 +63,7 @@ _SAMPLE_CONTEXT: dict[str, dict] = {
 
 
 def _require_admin(x_admin_secret: str | None = Header(default=None)) -> None:
-    if not settings.admin_secret or x_admin_secret != settings.admin_secret:
+    if not settings.admin_secret or not hmac.compare_digest((x_admin_secret or "").encode(), settings.admin_secret.encode()):
         raise HTTPException(status_code=403, detail="Invalid admin secret")
 
 
