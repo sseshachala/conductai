@@ -236,6 +236,10 @@ _gateway_route_mode = parse_gateway_route_mode(os.environ.get(GATEWAY_ROUTE_ENV_
 if _gateway_route_mode != "off":
     app.add_middleware(GatewayRouteAllowlistMiddleware, mode=_gateway_route_mode)
 
+# Outermost: probe-burst 4xx limiter (fails open; see docs/reference/security-baseline.md).
+from app.middleware.probe_burst import ProbeBurstLimiterMiddleware
+app.add_middleware(ProbeBurstLimiterMiddleware)
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     import uuid

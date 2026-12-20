@@ -389,6 +389,14 @@ class Settings(BaseSettings):
     guard_durable_audit_alerter_seconds: int = 60
     guard_durable_audit_alerter_cooldown_seconds: int = 900  # 15 min per reason
 
+    # Probe-burst limiter (app/middleware/probe_burst.py): per-client 4xx counter.
+    # Fails open on Redis outage. Docs: docs/reference/security-baseline.md.
+    probe_limiter_enabled: bool = True
+    probe_limiter_threshold: int = 60          # counted 4xx per window
+    probe_limiter_window_seconds: int = 300
+    probe_limiter_cooldown_seconds: int = 900  # 429 period once tripped
+    probe_limiter_alert_cooldown_seconds: int = 900  # one Slack alert per client
+
     # ── Platform-operator Slack (Conduct's own ops channel) ───────────
     # Distinct from any customer workspace's Slack integration. Used by
     # every internal alerter (durable audit, and eventually fail-open +
