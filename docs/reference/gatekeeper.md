@@ -30,3 +30,47 @@ NUL-byte fuzzing). Not customer-facing; Sentinel (E07) is the customer product.
   `set_config('app.current_workspace', ...)`, so prefer non-RLS tables or
   aggregate per workspace.
 - Thresholds go in a constants module and are overridable by settings.
+
+## Phase 1 rules: signup integrity, usage abuse, errors
+
+Thresholds live in `apps/api/app/modules/gatekeeper/phase1_constants.py`; the
+ones an operator would tune are `GATEKEEPER_*` settings (listed below).
+
+| Rule | Fires when (default) | Severity |
+|---|---|---|
+| `signup.spike` | new workspaces in 1h >= 10, or >= 5 in 10 min | warning; critical at 25/h |
+| `signup.domain_repeat` | one email domain on >= 4 signups in 1h (big providers and our domains excluded) | warning; critical at 10 |
+| `signup.disposable_domain` | a workspace created from a disposable/blocked domain; blocked trial attempts in 1h | created: warning (critical at 4); blocked: info, critical at 10/h |
+| `signup.name_repeat` | same workspace name (case-insensitive, default "Engineering" ignored) on >= 4 workspaces in 1h | warning; critical at 10 |
+| `signup.unused_new_workspaces` | workspaces 1-7 days old with no `guard_audit_events` | info (count only) |
+| `usage.hourly_spike` | a workspace or agent identity: >= 2000 gateway requests or >= $20 in 1h, or >= 10x its previous-day hourly average (min 200 requests) | warning; critical at 5x the absolute thresholds |
+| `usage.new_workspace_heavy` | workspace < 24h old with >= 500 gateway requests or >= $5 | warning |
+| `usage.trial_limit_hits` | `free_trial` workspace with >= 20 rate/quota/budget refusals in 1h | warning; critical at 200 |
+| `errors.server_errors` | 5xx in 15 min >= 10 | warning; critical at 50/15 min or 25/5 min |
+| `errors.route_5xx` | one `METHOD template` with >= 5 5xx in 15 min | warning; critical at 25 |
+| `errors.validation_surge` | 422 in 15 min >= 100 (input fuzzing) | warning; critical at 500 |
+| `errors.not_found_scan` | >= 200 404s across >= 20 distinct route templates in 15 min | warning |
+
+Settings: `GATEKEEPER_SIGNUP_SPIKE_WARN`, `GATEKEEPER_SIGNUP_SPIKE_CRITICAL`,
+`GATEKEEPER_SIGNUP_BURST_MIN`, `GATEKEEPER_SIGNUP_DOMAIN_REPEAT`,
+`GATEKEEPER_SIGNUP_NAME_REPEAT`, `GATEKEEPER_SIGNUP_BLOCKED_CRITICAL`,
+`GATEKEEPER_USAGE_REQUESTS_PER_HOUR`, `GATEKEEPER_USAGE_SPEND_PER_HOUR_USD`,
+`GATEKEEPER_USAGE_NEW_WORKSPACE_REQUESTS`, `GATEKEEPER_USAGE_TRIAL_LIMIT_HITS`,
+`GATEKEEPER_ERRORS_5XX_WARN`, `GATEKEEPER_ERRORS_5XX_CRITICAL`,
+`GATEKEEPER_ERRORS_422_SURGE`.
+
+Data sources:
+
+- Signup emails are not stored queryably (`users` is not filled by onboarding,
+  `workspaces` has no email). `signup_notify.send_queued_signups` (after the
+  signup commit, both web and CLI trial) and the trial blocked-domain branches
+  record the email **domain only** in Redis hashes
+  `gatekeeper:signup:{created|blocked}:<10-minute bucket>` (TTL 3h). No
+  addresses, no IPs. Writes fail open.
+- Usage reads `guard_audit_events` rows with `source='gateway'` (not
+  RLS-forced) through per-workspace LATERAL subqueries so the
+  `(workspace_id, source, ts)` / `(workspace_id, rule_id, ts)` indexes apply.
+- Errors read the per-minute HTTP counters (`s:` and `p:` fields).
+
+Not implemented: an MX-record check (`no_mx`). dnspython is only a transitive
+dependency, not declared in `requirements.txt`, so the rule is skipped.

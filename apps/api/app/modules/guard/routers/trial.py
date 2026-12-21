@@ -484,6 +484,13 @@ class TrialRedeemOut(BaseModel):
     recovery_url: str | None = None
 
 
+def _record_blocked_domain(domain: str) -> None:
+    """Domain-only counter for the gatekeeper signup.disposable_domain rule. Never raises."""
+    from app.modules.gatekeeper import phase1_constants as _gk
+    from app.modules.gatekeeper.signup_counters import record_domain
+    record_domain(_gk.SIGNUP_KIND_BLOCKED, domain)
+
+
 def _redis_or_fail_closed():
     """Return a Redis handle or None. Callers use None to reject the
     request — anonymous credential issuance without abuse controls in
@@ -545,6 +552,7 @@ def provision_trial(
         # Same generic ack as success, no email sent: don't teach the bot.
         log.warning(_abuse_c.LOG_EVENT_BLOCKED_DOMAIN, step="provision",
                     domain=trial_abuse.email_domain(email), ip=_client_ip_from(request))
+        _record_blocked_domain(trial_abuse.email_domain(email))
         return TrialProvisionAck()
 
     company = (body.company or "").strip()
@@ -633,6 +641,7 @@ def redeem_trial(
         if ch is not None:
             log.warning(_abuse_c.LOG_EVENT_BLOCKED_DOMAIN, step="redeem",
                         domain=trial_abuse.email_domain(ch.email), ip=ip)
+            _record_blocked_domain(trial_abuse.email_domain(ch.email))
         raise HTTPException(status_code=410, detail="challenge_invalid_or_expired")
 
     _proxy_base = settings.conduct_proxy_url.rstrip("/")
