@@ -43,6 +43,10 @@ def queue_signup(db: Session, info: SignupInfo) -> None:
 def send_queued_signups(db: Session) -> None:
     """Call right after ``db.commit()``. Never raises."""
     pending = db.info.pop(C.SESSION_INFO_KEY, None) or []
+    if pending:
+        from app.modules.gatekeeper.signup_counters import record_signup_email
+        for info in pending:
+            record_signup_email(info.email)  # domain only, for gatekeeper signup rules
     if not pending or not recipients():
         return
     for info in pending:

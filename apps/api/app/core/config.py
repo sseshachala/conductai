@@ -404,6 +404,20 @@ class Settings(BaseSettings):
     gatekeeper_enabled: bool = True
     gatekeeper_interval_seconds: int = 300
     gatekeeper_dedupe_seconds: int = 3600
+    # Gatekeeper Phase 1 thresholds (defaults in modules/gatekeeper/phase1_constants.py).
+    gatekeeper_signup_spike_warn: int = 10           # new workspaces per hour
+    gatekeeper_signup_spike_critical: int = 25
+    gatekeeper_signup_burst_min: int = 5             # new workspaces per 10 min
+    gatekeeper_signup_domain_repeat: int = 4         # same email domain per hour
+    gatekeeper_signup_name_repeat: int = 4           # same workspace name per hour
+    gatekeeper_signup_blocked_critical: int = 10     # blocked trial attempts per hour
+    gatekeeper_usage_requests_per_hour: int = 2000   # per workspace or agent identity
+    gatekeeper_usage_spend_per_hour_usd: float = 20.0
+    gatekeeper_usage_new_workspace_requests: int = 500
+    gatekeeper_usage_trial_limit_hits: int = 20      # limit refusals per trial workspace per hour
+    gatekeeper_errors_5xx_warn: int = 10             # per 15 min
+    gatekeeper_errors_5xx_critical: int = 50
+    gatekeeper_errors_422_surge: int = 100           # per 15 min
     # Anonymous CLI trial (/guard/trial/provision + /redeem) abuse controls.
     guard_trial_enabled: bool = True            # false = pause trial signups (503)
     guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list
