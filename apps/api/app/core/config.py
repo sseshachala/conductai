@@ -405,6 +405,11 @@ class Settings(BaseSettings):
     gatekeeper_enabled: bool = True
     gatekeeper_interval_seconds: int = 300
     gatekeeper_dedupe_seconds: int = 3600
+    # Gatekeeper Phase 3 (adaptive baselines, rules/anomaly.py): robust-z
+    # thresholds over hour-of-week baselines; see baseline_constants.py.
+    gatekeeper_anomaly_score_threshold: float = 4.0
+    gatekeeper_anomaly_critical_score: float = 10.0
+    gatekeeper_anomaly_drop_fraction: float = 0.1
     # Gatekeeper Phase 2 (auth.* rules): thresholds; defaults in modules/gatekeeper/phase2_constants.py.
     gatekeeper_auth_failed_5m: int = _gk2.FAILED_AUTH_5M_THRESHOLD
     gatekeeper_auth_failed_15m: int = _gk2.FAILED_AUTH_15M_THRESHOLD
