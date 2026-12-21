@@ -20,6 +20,9 @@ if str(APPS_API) not in sys.path:
 
 os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/test_marshal")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
+# Every test client shares one address, so the probe-burst limiter would trip on
+# the suite's own 401/403s and 429 later tests. tests/test_probe_burst.py enables it.
+os.environ["PROBE_LIMITER_ENABLED"] = "false"
 
 # SQLAlchemy 2.1 maps bare postgresql:// to psycopg (v3), which we don't
 # install. Many tests build engines straight from these env vars, so pin

@@ -72,13 +72,47 @@ def _platform_proxy_key(request: Request) -> str | None:
     append the address they saw, so only right-hand hops are trustworthy. The
     TCP peer cannot be used: uvicorn --proxy-headers has already rewritten it.
     """
-    from app.modules.guard.routers.events_common import _parse_ip, _xff_hops
+    from app.modules.guard.routers.events_common import _xff_hops
     n = settings.probe_limiter_xff_hops
     hops = _xff_hops(request) if n > 0 else []
-    ip = _parse_ip(hops[-n]) if len(hops) >= n > 0 else None
+    ip = _hop_ip(hops[-n]) if len(hops) >= n > 0 else None
     if ip is None:
+        _note_no_ip(request, hops, n)
         return None
     return hashlib.sha256(str(ip).encode()).hexdigest()[: C.CLIENT_KEY_HEX_LEN]
+
+
+def _hop_ip(hop: str) -> Any:
+    """Parse one X-Forwarded-For hop, tolerating ``ip:port`` and ``[v6]:port``."""
+    from app.modules.guard.routers.events_common import _parse_ip
+    ip = _parse_ip(hop)
+    if ip is None and hop.startswith("[") and "]" in hop:
+        ip = _parse_ip(hop[1:hop.index("]")])
+    if ip is None and hop.count(":") == 1:
+        ip = _parse_ip(hop.split(":", 1)[0])
+    return ip
+
+
+def _hop_shape(hop: str | None) -> str:
+    if not hop:
+        return "none"
+    ip = _hop_ip(hop)
+    return "unparseable" if ip is None else f"ipv{ip.version}"
+
+
+_last_no_ip_note = 0.0
+
+
+def _note_no_ip(request: Request, hops: list[str], n: int) -> None:
+    """Throttled shape-only diagnostic: header names, hop count, hop kinds. No values."""
+    global _last_no_ip_note
+    now = time.monotonic()
+    if now - _last_no_ip_note < C.REDIS_WARN_INTERVAL_SECONDS:
+        return
+    _last_no_ip_note = now
+    log.info(C.LOG_EVENT_NO_IP, xff_hops_setting=n, hop_count=len(hops),
+             hop_shapes=[_hop_shape(h) for h in hops[-C.DIAG_HOPS_MAX:]],
+             headers_present=[h for h in C.DIAG_IP_HEADERS if request.headers.get(h)])
 
 
 def _warn_redis(op: str, exc: Exception) -> None:
