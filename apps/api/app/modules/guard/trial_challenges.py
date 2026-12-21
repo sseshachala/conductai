@@ -33,6 +33,7 @@ log = structlog.get_logger(__name__)
 
 _TTL_SECONDS = 30 * 60           # 30 min — long enough for the user to click the email link
 _CHALLENGE_KEY_PREFIX = "guard:trial:challenge:"
+_HUMAN_KEY_PREFIX = "guard:trial:human:"   # Turnstile pass marker, same TTL as the challenge
 _EMAIL_RATE_KEY_PREFIX = "guard:trial:email:"
 _GLOBAL_RATE_KEY = "guard:trial:global"
 _PER_EMAIL_CAP = 3               # per hour, per email address
@@ -149,6 +150,10 @@ def redeem(token: str) -> Challenge | None:
     except Exception as exc:
         log.warning("guard.trial.challenge_redeem_failed", err=str(exc))
         return None
+    return _parse(raw)
+
+
+def _parse(raw) -> Challenge | None:
     if raw is None:
         return None
     try:
@@ -162,6 +167,64 @@ def redeem(token: str) -> Challenge | None:
     except Exception as exc:
         log.warning("guard.trial.challenge_parse_failed", err=str(exc))
         return None
+
+
+def peek(token: str) -> Challenge | None:
+    """Read a challenge WITHOUT consuming it. None if unknown/expired/Redis down."""
+    r = _redis()
+    if r is None:
+        return None
+    try:
+        raw = r.get(f"{_CHALLENGE_KEY_PREFIX}{_hash(token)}")
+    except Exception as exc:
+        log.warning("guard.trial.challenge_peek_failed", err=str(exc))
+        return None
+    return _parse(raw)
+
+
+def mark_human(token: str) -> bool:
+    """Record that this challenge passed the Turnstile check.
+
+    Stored as a separate key expiring with the challenge, so the challenge
+    record itself (and its single-use GETDEL redeem) is untouched. False if
+    the challenge is gone or Redis fails.
+    """
+    r = _redis()
+    if r is None:
+        return False
+    digest = _hash(token)
+    try:
+        ttl = int(r.ttl(f"{_CHALLENGE_KEY_PREFIX}{digest}"))
+        if ttl == -2 or ttl == 0:          # -2 = key missing
+            return False
+        r.set(f"{_HUMAN_KEY_PREFIX}{digest}", "1", ex=ttl if ttl > 0 else _TTL_SECONDS)
+        return True
+    except Exception as exc:
+        log.warning("guard.trial.human_mark_failed", err=str(exc))
+        return False
+
+
+def is_human(token: str) -> bool:
+    """True when the challenge was marked human-verified. Fails CLOSED."""
+    r = _redis()
+    if r is None:
+        return False
+    try:
+        return bool(r.exists(f"{_HUMAN_KEY_PREFIX}{_hash(token)}"))
+    except Exception as exc:
+        log.warning("guard.trial.human_check_failed", err=str(exc))
+        return False
+
+
+def clear_human(token: str) -> None:
+    """Best-effort cleanup after a successful redeem (the key also expires)."""
+    r = _redis()
+    if r is None:
+        return
+    try:
+        r.delete(f"{_HUMAN_KEY_PREFIX}{_hash(token)}")
+    except Exception as exc:
+        log.warning("guard.trial.human_clear_failed", err=str(exc))
 
 
 # ── Trusted-proxy X-Forwarded-For parsing (audit S12) ───────────────────────

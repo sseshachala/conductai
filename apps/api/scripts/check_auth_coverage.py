@@ -102,6 +102,7 @@ ALLOWLIST = {
     "modules/guard/routers/blocks.py::get_receipt_public",  # sha256(share_token) in URL must match audit row and workspace on trial plan
     "modules/guard/routers/trial.py::provision_trial",  # public signup: IP rate-limit (5/hr) + email idempotency
     "modules/guard/routers/trial.py::redeem_trial",  # single-use challenge token in body matched against Redis
+    "modules/guard/routers/trial.py::verify_human",  # challenge token + Cloudflare Turnstile siteverify; IP throttle; kill switch
     "modules/telemetry/routes.py::ingest_event",  # Authorization or X-Workspace-Id header alternative auth
     "modules/auth/cli_token.py::refresh_cli_token",  # refresh_token in body (RFC-style rotation)
     "routers/webhooks.py::clerk_webhook",  # webhook signature

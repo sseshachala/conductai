@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings
 import os as _os
 
 from app.core.auth_deployment import LOCAL_ENVIRONMENTS, AuthMode, validate_auth_mode
+from app.modules.gatekeeper import phase2_constants as _gk2
 
 
 def normalize_database_url(url: str) -> str:
@@ -409,10 +410,39 @@ class Settings(BaseSettings):
     gatekeeper_anomaly_score_threshold: float = 4.0
     gatekeeper_anomaly_critical_score: float = 10.0
     gatekeeper_anomaly_drop_fraction: float = 0.1
+    # Gatekeeper Phase 2 (auth.* rules): thresholds; defaults in modules/gatekeeper/phase2_constants.py.
+    gatekeeper_auth_failed_5m: int = _gk2.FAILED_AUTH_5M_THRESHOLD
+    gatekeeper_auth_failed_15m: int = _gk2.FAILED_AUTH_15M_THRESHOLD
+    gatekeeper_auth_failed_route_15m: int = _gk2.FAILED_AUTH_ROUTE_15M_THRESHOLD
+    gatekeeper_auth_webhook_failures_15m: int = _gk2.WEBHOOK_FAILURES_15M_THRESHOLD
+    gatekeeper_auth_trial_probe_15m: int = _gk2.TRIAL_PROBE_15M_THRESHOLD
+    gatekeeper_auth_denials_15m: int = _gk2.DENIALS_15M_THRESHOLD
+    gatekeeper_auth_new_credentials_per_ws: int = _gk2.NEW_CREDENTIALS_PER_WS_THRESHOLD
+    gatekeeper_auth_external_invites_per_ws: int = _gk2.EXTERNAL_INVITES_PER_WS_THRESHOLD
+    # Gatekeeper Phase 1 thresholds (defaults in modules/gatekeeper/phase1_constants.py).
+    gatekeeper_signup_spike_warn: int = 10           # new workspaces per hour
+    gatekeeper_signup_spike_critical: int = 25
+    gatekeeper_signup_burst_min: int = 5             # new workspaces per 10 min
+    gatekeeper_signup_domain_repeat: int = 4         # same email domain per hour
+    gatekeeper_signup_name_repeat: int = 4           # same workspace name per hour
+    gatekeeper_signup_blocked_critical: int = 10     # blocked trial attempts per hour
+    gatekeeper_usage_requests_per_hour: int = 2000   # per workspace or agent identity
+    gatekeeper_usage_spend_per_hour_usd: float = 20.0
+    gatekeeper_usage_new_workspace_requests: int = 500
+    gatekeeper_usage_trial_limit_hits: int = 20      # limit refusals per trial workspace per hour
+    gatekeeper_errors_5xx_warn: int = 10             # per 15 min
+    gatekeeper_errors_5xx_critical: int = 50
+    gatekeeper_errors_422_surge: int = 100           # per 15 min
     # Anonymous CLI trial (/guard/trial/provision + /redeem) abuse controls.
     guard_trial_enabled: bool = True            # false = pause trial signups (503)
     guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list
     guard_trial_global_cap: int = 200            # anonymous provisions per hour, all callers
+    # Cloudflare Turnstile secret for the trial human check (/guard/trial/verify-human).
+    # Unset outside local = trial redeem refuses every challenge (fail closed).
+    turnstile_secret_key: str = ""
+    # Hostnames a Turnstile token may come from (Cloudflare reports where it was
+    # solved). Blocks tokens farmed on another site. Empty = skip the check.
+    turnstile_allowed_hostnames: str = "conductai.ai,www.conductai.ai,app.conductai.ai"
     probe_limiter_enabled: bool = True
     probe_limiter_threshold: int = 60          # counted 4xx per window
     probe_limiter_window_seconds: int = 300
@@ -589,6 +619,7 @@ if not settings.is_local_environment:
         ("GITHUB_WEBHOOK_SECRET", settings.github_webhook_secret),
         ("VERCEL_WEBHOOK_SECRET", settings.vercel_webhook_secret),
         ("RECAPTCHA_SECRET_KEY", settings.recaptcha_secret_key),
+        ("TURNSTILE_SECRET_KEY", settings.turnstile_secret_key),
     ):
         if not _val:
             _env_log.warning("SECURITY: %s not set — the endpoint it protects rejects requests", _name)
