@@ -404,6 +404,11 @@ class Settings(BaseSettings):
     gatekeeper_enabled: bool = True
     gatekeeper_interval_seconds: int = 300
     gatekeeper_dedupe_seconds: int = 3600
+    # Gatekeeper Phase 3 (adaptive baselines, rules/anomaly.py): robust-z
+    # thresholds over hour-of-week baselines; see baseline_constants.py.
+    gatekeeper_anomaly_score_threshold: float = 4.0
+    gatekeeper_anomaly_critical_score: float = 10.0
+    gatekeeper_anomaly_drop_fraction: float = 0.1
     # Anonymous CLI trial (/guard/trial/provision + /redeem) abuse controls.
     guard_trial_enabled: bool = True            # false = pause trial signups (503)
     guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list
