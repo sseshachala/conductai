@@ -25,6 +25,8 @@ _SECRET = "test-" + "turnstile-" + "secret"
 @pytest.fixture
 def secret(monkeypatch):
     monkeypatch.setattr(settings, "turnstile_secret_key", _SECRET)
+    # Hostname allowlist is exercised by its own tests below.
+    monkeypatch.setattr(settings, "turnstile_allowed_hostnames", "")
 
 
 def _siteverify(json_body=None, status=200, exc=None):
@@ -271,3 +273,25 @@ def test_redeem_non_local_without_secret_refused_even_if_marked(monkeypatch):
         assert resp.status_code == 403 and "human_verification_required" in resp.text
     finally:
         _clear()
+
+
+@pytest.mark.parametrize("env,hostname,expected", [
+    ("production", "conductai.ai", True),
+    ("production", "app.conductai.ai", True),
+    ("production", "evil.example", False),
+    ("production", None, False),
+    ("production", "localhost", False),
+    ("local", "localhost", True),
+])
+def test_verify_token_hostname_allowlist(secret, monkeypatch, env, hostname, expected):
+    monkeypatch.setattr(settings, "environment", env)
+    monkeypatch.setattr(settings, "turnstile_allowed_hostnames", "conductai.ai,www.conductai.ai,app.conductai.ai")
+    body = {"success": True} if hostname is None else {"success": True, "hostname": hostname}
+    with _siteverify(body):
+        assert trial_turnstile.verify_token("tok", None) is expected
+
+
+def test_default_allowlist_covers_public_hosts():
+    from app.core.config import Settings
+    hosts = Settings.model_fields["turnstile_allowed_hostnames"].default.split(",")
+    assert {"conductai.ai", "app.conductai.ai"} <= set(hosts)

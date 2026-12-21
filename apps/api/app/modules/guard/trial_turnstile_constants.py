@@ -5,6 +5,8 @@ SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 SITEVERIFY_TIMEOUT_SECONDS = 5.0
 # Turnstile tokens are at most 2048 characters; anything longer is junk.
 MAX_TOKEN_LENGTH = 2048
+# Accepted in addition to TURNSTILE_ALLOWED_HOSTNAMES in local environments.
+LOCAL_HOSTNAMES = ("localhost", "127.0.0.1")
 
 # Response details. Kept generic so a caller learns nothing about whether a
 # challenge exists beyond what the existing 410 already says.

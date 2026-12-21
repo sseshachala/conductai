@@ -49,11 +49,24 @@ def verify_token(token: str, remote_ip: str | None) -> bool:
             log.warning(C.LOG_EVENT_SITEVERIFY_ERROR, status=resp.status_code)
             return False
         body = resp.json()
-    except Exception as exc:  # timeout, connection error, bad JSON
+    except Exception as exc:  # noqa: BLE001 - timeout, connection error, bad JSON: fail closed
         log.warning(C.LOG_EVENT_SITEVERIFY_ERROR, err=exc.__class__.__name__)
         return False
     if not isinstance(body, dict) or body.get("success") is not True:
         codes = body.get("error-codes") if isinstance(body, dict) else None
         log.info(C.LOG_EVENT_SITEVERIFY_REJECTED, error_codes=codes)
         return False
+    allowed = _allowed_hostnames()
+    hostname = str(body.get("hostname") or "").lower()
+    if allowed and hostname not in allowed:
+        log.warning(C.LOG_EVENT_SITEVERIFY_REJECTED, error_codes=["hostname-mismatch"], hostname=hostname[:100])
+        return False
     return True
+
+
+def _allowed_hostnames() -> set[str]:
+    raw = settings.turnstile_allowed_hostnames or ""
+    hosts = {h.strip().lower() for h in raw.split(",") if h.strip()}
+    if hosts and settings.is_local_environment:
+        hosts |= set(C.LOCAL_HOSTNAMES)
+    return hosts

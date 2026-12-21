@@ -406,6 +406,9 @@ class Settings(BaseSettings):
     # Cloudflare Turnstile secret for the trial human check (/guard/trial/verify-human).
     # Unset outside local = trial redeem refuses every challenge (fail closed).
     turnstile_secret_key: str = ""
+    # Hostnames a Turnstile token may come from (Cloudflare reports where it was
+    # solved). Blocks tokens farmed on another site. Empty = skip the check.
+    turnstile_allowed_hostnames: str = "conductai.ai,www.conductai.ai,app.conductai.ai"
     probe_limiter_enabled: bool = True
     probe_limiter_threshold: int = 60          # counted 4xx per window
     probe_limiter_window_seconds: int = 300
