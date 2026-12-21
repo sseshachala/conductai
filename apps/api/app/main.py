@@ -242,6 +242,10 @@ if _gateway_route_mode != "off":
 from app.middleware.probe_burst import ProbeBurstLimiterMiddleware
 app.add_middleware(ProbeBurstLimiterMiddleware)
 
+# Outermost: HSTS + nosniff outside local, on every response including 429s.
+from app.middleware.security_headers import SecurityHeadersMiddleware
+app.add_middleware(SecurityHeadersMiddleware)
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     import uuid
