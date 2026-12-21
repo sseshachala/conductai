@@ -135,7 +135,7 @@ def test_runner_alerts_once_then_dedupes_then_recovers(monkeypatch, tmp_path, ca
     hook = "https://hooks.slack.com/services/" + "T/B/" + "k" * 24
     posted = _patch(monkeypatch, FAIL)
     assert run.main(_env(tmp_path, hook)) == 1 and len(posted) == 1
-    assert run.main(_env(tmp_path, hook)) == 1 and len(posted) == 1  # deduped
+    assert run.main(_env(tmp_path, hook)) == 0 and len(posted) == 1  # deduped, no repeat email
     _patch(monkeypatch, PASS)
     assert run.main(_env(tmp_path, hook)) == 0
     out = capsys.readouterr().out
@@ -146,6 +146,7 @@ def test_runner_alerts_once_then_dedupes_then_recovers(monkeypatch, tmp_path, ca
 def test_runner_without_slack_still_fails_on_failure(monkeypatch, tmp_path):
     _patch(monkeypatch, FAIL)
     assert run.main(_env(tmp_path)) == 1
+    assert run.main(_env(tmp_path)) == 0  # persisting failure reported once
 
 
 def test_runner_new_finding_fails_once(monkeypatch, tmp_path):

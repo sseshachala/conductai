@@ -1,6 +1,7 @@
 """Entry point: python scripts/security_monitor/run.py
 
-Exit status 1 when any live-site probe fails, when a new GitHub finding
+Exit status 1 when a live-site probe newly fails (a persisting failure is
+reported once), when a new GitHub finding
 appears, or when a state-change alert could not be delivered to Slack.
 """
 from __future__ import annotations
@@ -33,7 +34,6 @@ from constants import (
     ENV_STATE_FILE,
     ENV_STEP_SUMMARY,
     ENV_WEB_BASE,
-    FAIL,
     UNAVAILABLE,
 )
 from redact import redact
@@ -97,8 +97,9 @@ def main(env: dict[str, str] | None = None) -> int:
         with open(summary_path, "a", encoding="utf-8") as fh:
             fh.write(alerting.summary_markdown(results, changes, counted, findings, notes))
 
-    probe_failed = any(r.status == FAIL for r in probe_results)
-    exit_code = 1 if (probe_failed or changes.new_findings or not delivered) else 0
+    # Fail (and so email) only on change: a persisting failure was already
+    # reported once; failing every 15 minutes would bury the next real one.
+    exit_code = 1 if (changes.new_failures or changes.new_findings or not delivered) else 0
     log("done", secrets, exit_code=exit_code, counted_4xx=counted,
         new_failures=len(changes.new_failures), new_findings=len(changes.new_findings))
     return exit_code
