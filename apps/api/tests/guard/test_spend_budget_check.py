@@ -79,7 +79,7 @@ class _DB:
 
 
 def _run(*, workspace_id=WS_ID, clerk_user_id=None, ai_tool=None, rows=None, costs=None,
-         credentials=None, filters=None):
+         credentials=None, filters=None, endpoint=None):
     """Invoke budget_check with a mocked DB, plus a GuardConfig existence stub."""
     rows = list(rows or [])
     costs = list(costs or [])
@@ -132,13 +132,14 @@ def _run(*, workspace_id=WS_ID, clerk_user_id=None, ai_tool=None, rows=None, cos
 
     db.query.side_effect = _route_query
 
-    return budget_check(
-        workspace_id=workspace_id,
-        clerk_user_id=clerk_user_id,
-        ai_tool=ai_tool,
-        credentials=credentials,
-        db=db,
-    )
+    # Logic tests call the internal check; auth tests go through the HTTP
+    # handler, which authenticates and strips figures for anonymous callers.
+    if endpoint or (endpoint is None and credentials is not None):
+        return sbc.budget_check_endpoint(
+            workspace_id=workspace_id, clerk_user_id=clerk_user_id, ai_tool=ai_tool,
+            transport=None, credentials=credentials, db=db,
+        )
+    return budget_check(workspace_id=workspace_id, clerk_user_id=clerk_user_id, ai_tool=ai_tool, db=db)
 
 
 # ── F2 — enforcement gate ───────────────────────────────────────────────────
@@ -317,8 +318,11 @@ def test_no_token_still_served_and_warns(monkeypatch):
     monkeypatch.setattr(sbc.logger, "warning", warn)
     monkeypatch.setattr(sbc.settings, "budget_check_require_auth", False)
     before = sbc.BUDGET_CHECK_UNAUTHENTICATED._value.get()
-    result = _run(rows=[_budget(hard_cap_enabled=True, hard_limit_usd=100.0)], costs=[125.0])
+    result = _run(rows=[_budget(hard_cap_enabled=True, hard_limit_usd=100.0)], costs=[125.0], endpoint=True)
     assert result.hard_blocked is True  # older CLIs keep enforcing budgets
+    # ...but an anonymous caller learns nothing about the workspace's spend.
+    assert result.monthly_cost_usd == 0.0 and result.hard_limit_usd is None
+    assert result.reason == sbc.UNAUTHENTICATED_BLOCK_REASON and "$" not in result.reason
     assert warn.call_args.args[0] == "guard.budget_check.unauthenticated"
     assert warn.call_args.kwargs["workspace_id"] == WS_ID
     assert sbc.BUDGET_CHECK_UNAUTHENTICATED._value.get() == before + 1
@@ -327,7 +331,7 @@ def test_no_token_still_served_and_warns(monkeypatch):
 def test_no_token_with_require_auth_is_401(monkeypatch):
     monkeypatch.setattr(sbc.settings, "budget_check_require_auth", True)
     with pytest.raises(HTTPException) as exc:
-        _run(rows=[_budget()])
+        _run(rows=[_budget()], endpoint=True)
     assert exc.value.status_code == 401
 
 
@@ -351,3 +355,19 @@ def test_token_user_overrides_query_user(monkeypatch):
     values = {getattr(getattr(c, "right", None), "value", None) for c in filters}
     assert USER in values
     assert "someone_else" not in values
+
+
+def test_anonymous_under_cap_gets_no_figures(monkeypatch):
+    monkeypatch.setattr(sbc.settings, "budget_check_require_auth", False)
+    result = _run(rows=[_budget(hard_cap_enabled=True, hard_limit_usd=100.0)], costs=[5.0], endpoint=True)
+    assert result.hard_blocked is False and result.reason is None
+    assert result.monthly_cost_usd == 0.0 and result.hard_limit_usd is None
+
+
+def test_internal_check_does_not_authenticate_or_warn(monkeypatch):
+    """Server-side callers (spend-cap policy) get full figures and no auth warning."""
+    warn = MagicMock()
+    monkeypatch.setattr(sbc.logger, "warning", warn)
+    result = _run(rows=[_budget(hard_cap_enabled=True, hard_limit_usd=100.0)], costs=[125.0])
+    assert result.hard_blocked is True and result.hard_limit_usd == 100.0
+    assert not warn.called

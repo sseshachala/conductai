@@ -32,8 +32,8 @@ def _authenticate_budget_check(
     workspace_id: str,
     clerk_user_id: str | None,
     db: Session,
-) -> str | None:
-    """Return the effective clerk_user_id for the check.
+) -> tuple[str | None, bool]:
+    """Return (effective clerk_user_id, authenticated) for the check.
 
     Auth: this is a hook endpoint authenticated by the caller's agent/member
     token (``resolve_agent_token``), so it does not use ``require_permission``
@@ -58,17 +58,23 @@ def _authenticate_budget_check(
                 detail="Authentication required",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return clerk_user_id
+        return clerk_user_id, False
 
     token_ws, token_user = resolved
     if str(token_ws).lower() != str(workspace_id).lower():
         raise HTTPException(status_code=403, detail="Token does not belong to this workspace")
     # The token's identity wins over the query string.
-    return token_user or clerk_user_id
+    return token_user or clerk_user_id, True
+
+
+UNAUTHENTICATED_BLOCK_REASON = (
+    "Your monthly AI budget has been reached. New tool calls are paused. "
+    "Contact your security team."
+)
 
 
 @router.get("/budget-check", response_model=BudgetCheckOut)
-def budget_check(
+def budget_check_endpoint(
     workspace_id: str = Query(...),
     clerk_user_id: str | None = Query(default=None),
     ai_tool: str | None = Query(default=None),
@@ -76,6 +82,30 @@ def budget_check(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)] = None,
     db: Session = Depends(get_db),
 ):
+    """Authenticated callers get the full answer. Callers without a valid token
+    (older CLIs) still get the block decision, so enforcement keeps working, but
+    no spend figures, limits or per-user detail: an anonymous caller who knows
+    a workspace id must not learn its spend."""
+    clerk_user_id, authenticated = _authenticate_budget_check(credentials, workspace_id, clerk_user_id, db)
+    out = budget_check(workspace_id=workspace_id, clerk_user_id=clerk_user_id,
+                       ai_tool=ai_tool, transport=transport, db=db)
+    if authenticated:
+        return out
+    return BudgetCheckOut(
+        hard_blocked=out.hard_blocked,
+        reason=UNAUTHENTICATED_BLOCK_REASON if out.hard_blocked else None,
+        monthly_cost_usd=0.0,
+        hard_limit_usd=None,
+    )
+
+
+def budget_check(
+    workspace_id: str,
+    clerk_user_id: str | None = None,
+    ai_tool: str | None = None,
+    transport: str | None = None,
+    db: Session | None = None,
+) -> BudgetCheckOut:
     """Hard-cap check called by the guard hook before each tool use.
 
     Enforcement is gated by a single workspace-global flag on the default row
@@ -93,8 +123,6 @@ def budget_check(
     this check aggregates events with ``source='gateway'`` against the
     matching budget row's cap.
     """
-    clerk_user_id = _authenticate_budget_check(credentials, workspace_id, clerk_user_id, db)
-
     try:
         ws_uuid = uuid.UUID(workspace_id)
     except ValueError:

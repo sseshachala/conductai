@@ -39,6 +39,9 @@ def _mint_client_id() -> str:
 
 
 def _validate_redirect_uris(uris: list[str]) -> None:
+    from app.core.anon_limit_constants import REDIRECT_URI_MAX_LEN
+    if any(len(u) > REDIRECT_URI_MAX_LEN for u in uris):
+        raise HTTPException(400, detail="invalid_redirect_uri")
     for u in uris:
         try:
             parsed = urlsplit(u)

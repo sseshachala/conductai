@@ -15,7 +15,7 @@ import uuid
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text as _sql
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,21 @@ class EventIn(BaseModel):
     run_id:     Optional[uuid.UUID] = None
     session_id: Optional[str] = Field(None, max_length=128)
     context:    dict = Field(default_factory=dict)
+
+    @field_validator("context")
+    @classmethod
+    def _bound_context(cls, v: dict) -> dict:
+        import json
+
+        from app.core.anon_limit_constants import (
+            TELEMETRY_CONTEXT_MAX_BYTES,
+            TELEMETRY_CONTEXT_MAX_KEYS,
+        )
+        if len(v) > TELEMETRY_CONTEXT_MAX_KEYS:
+            raise ValueError("context has too many keys")
+        if len(json.dumps(v, default=str)) > TELEMETRY_CONTEXT_MAX_BYTES:
+            raise ValueError("context too large")
+        return v
 
 
 def _resolve_workspace(

@@ -257,7 +257,8 @@ def client_ip_from(request) -> str:
     """
     trusted = _parse_cidrs(settings.trusted_proxy_cidrs)
     if not trusted:
-        return request.client.host if request.client else "unknown"
+        from app.core.client_ip import peer_ip
+        return peer_ip(request) or "unknown"
 
     xff = (request.headers.get("x-forwarded-for") or "").strip()
     if not xff:
