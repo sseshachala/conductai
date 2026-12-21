@@ -399,6 +399,11 @@ class Settings(BaseSettings):
 
     # Probe-burst limiter (app/middleware/probe_burst.py): per-client 4xx counter.
     # Fails open on Redis outage. Docs: docs/reference/security-baseline.md.
+    # Gatekeeper: platform detectors over our own production (worker) and the
+    # per-minute HTTP counters they read (API middleware).
+    gatekeeper_enabled: bool = True
+    gatekeeper_interval_seconds: int = 300
+    gatekeeper_dedupe_seconds: int = 3600
     # Anonymous CLI trial (/guard/trial/provision + /redeem) abuse controls.
     guard_trial_enabled: bool = True            # false = pause trial signups (503)
     guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list

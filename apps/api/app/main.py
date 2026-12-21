@@ -238,6 +238,10 @@ _gateway_route_mode = parse_gateway_route_mode(os.environ.get(GATEWAY_ROUTE_ENV_
 if _gateway_route_mode != "off":
     app.add_middleware(GatewayRouteAllowlistMiddleware, mode=_gateway_route_mode)
 
+# Per-minute HTTP counters for gatekeeper detectors (fails open).
+from app.middleware.request_metrics import RequestMetricsMiddleware
+app.add_middleware(RequestMetricsMiddleware)
+
 # Outermost: probe-burst 4xx limiter (fails open; see docs/reference/security-baseline.md).
 from app.middleware.probe_burst import ProbeBurstLimiterMiddleware
 app.add_middleware(ProbeBurstLimiterMiddleware)
