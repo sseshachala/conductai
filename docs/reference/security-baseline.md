@@ -33,6 +33,34 @@ These are documentation gaps, not statements that the controls are absent.
 - **Settings**: `PROBE_LIMITER_ENABLED`, `PROBE_LIMITER_THRESHOLD`, `PROBE_LIMITER_WINDOW_SECONDS`, `PROBE_LIMITER_COOLDOWN_SECONDS`, `PROBE_LIMITER_ALERT_COOLDOWN_SECONDS`, `PROBE_LIMITER_XFF_HOPS`.
 - **Limits**: fixed window (a burst split across a boundary needs about 2x threshold); attackers rotating IPs are slowed per IP, not globally; the block applies to the IP, so NAT'd users share fate when behind a shared egress.
 
+## Anonymous CLI trial human check (Cloudflare Turnstile)
+
+Added after a 2026-12-21 bot run created junk trial workspaces from rotating residential IPs with throwaway inboxes. Layers on top of the kill switch (`GUARD_TRIAL_ENABLED`), disposable-domain blocklist and `GUARD_TRIAL_GLOBAL_CAP`.
+
+**Flow**
+
+1. `install.sh` calls `POST /guard/trial/provision`; the user gets an email with `.../onboard/verify?ct=...`.
+2. The user opens the link in a browser. The public page `apps/web/src/app/(marketing)/onboard/verify` loads Turnstile (only on that page), then POSTs `{ct, turnstile_token}` to `POST /guard/trial/verify-human`.
+3. The API checks the token server-side with Cloudflare siteverify (`remoteip` from the trusted-proxy client-IP helper), then sets `guard:trial:human:<sha256(ct)>` in Redis with the challenge's remaining TTL. The challenge is not consumed.
+4. The page shows "Verified" and the page link. The user pastes it into the terminal; `install.sh` POSTs the ct to `/guard/trial/redeem`, which issues the trial only if the human marker exists.
+
+**Behaviour**
+
+- `/verify-human` is anonymous by design (no account exists yet). Protection: the unguessable single-use ct, siteverify, the per-IP throttle shared with provision/redeem, the kill switch and the domain blocklist. Turnstile is checked before the ct is looked up; unknown, expired and blocked challenges all return the same 410.
+- `/redeem` returns 403 `human_verification_required` when the marker is missing. Unknown challenges have no marker either, so the 403 does not reveal whether a ct exists. The challenge is not consumed, so the user can finish the browser check and retry.
+- Required when `TURNSTILE_SECRET_KEY` is set or the environment is not local. Outside local with no secret, `/verify-human` returns 503 `human_verification_unavailable`, `/redeem` refuses every challenge, and startup logs `SECURITY: TURNSTILE_SECRET_KEY not set`. Local/development without a secret skips the check.
+- Siteverify errors, timeouts and non-200 responses fail closed.
+- The 403/410 responses count toward the probe-burst limiter above (threshold 60 per window); a real user produces a handful at most.
+
+**Keys (set by the owner; never commit them)**
+
+| Key | Where it comes from | Where it is set |
+|---|---|---|
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (public) | Cloudflare dashboard → Turnstile → Add site; hostnames `conductai.ai` and `app.conductai.ai` (add preview hostnames if you test there). No Cloudflare DNS is needed. | Vercel project environment variables (web). Read by the page server-side per request. Unset = page explains trial verification is unavailable. |
+| `TURNSTILE_SECRET_KEY` (secret) | Same Turnstile site in the Cloudflare dashboard. | Render API service environment. |
+
+Set both before re-enabling `GUARD_TRIAL_ENABLED`. CSP already allows `https://challenges.cloudflare.com` in `script-src` and `frame-src` (Clerk uses Turnstile too).
+
 ## Automated checks
 
 The `Source quality` workflow runs two advisory checks on changed lines
