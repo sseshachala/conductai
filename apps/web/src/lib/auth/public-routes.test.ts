@@ -16,5 +16,7 @@ describe("public routes", () => {
     expect(isPublicPath("/theguard/policies")).toBe(false)
     expect(isPublicPath("/install.sh")).toBe(true)
     expect(isPublicPath("/installxsh")).toBe(false)
+    expect(isPublicPath("/onboard/verify")).toBe(true)
+    expect(isPublicPath("/onboard/other")).toBe(false)
   })
 })
