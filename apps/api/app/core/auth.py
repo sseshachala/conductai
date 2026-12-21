@@ -526,6 +526,12 @@ def require_workspace_role(*allowed_roles: str):
     return _check
 
 
+def _count_denial(**kw: str) -> None:
+    """Gatekeeper auth.permission_denials counter (permission name or reason only)."""
+    from app.modules.gatekeeper.denials import record_denial
+    record_denial(**kw)
+
+
 def check_permission(
     *,
     user_id: str | None,
@@ -550,6 +556,7 @@ def check_permission(
 
     import re as _re
     if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", workspace_id, _re.I):
+        _count_denial(reason="invalid_workspace")
         raise HTTPException(status_code=403, detail="Invalid workspace ID")
 
     # Machine tokens (cond_api_*) are workspace-scoped credentials with no
@@ -560,6 +567,7 @@ def check_permission(
         ai, _ = _resolve_agent_token(credentials.credentials, db)
         if ai and str(getattr(ai, "workspace_id", "")) == workspace_id:
             return "admin"
+        _count_denial(reason="token_workspace")
         raise HTTPException(status_code=403, detail="API token workspace does not match request")
 
     # Okta JWTs (#1056) are also workspace-scoped machine credentials —
@@ -570,6 +578,7 @@ def check_permission(
             ai, _ = okta
             if str(getattr(ai, "workspace_id", "")) == workspace_id:
                 return "admin"
+            _count_denial(reason="okta_workspace")
             raise HTTPException(status_code=403, detail="Okta JWT workspace does not match request")
 
     row = db.execute(
@@ -595,6 +604,7 @@ def check_permission(
         ).fetchone()
         if gmc:
             return "admin"
+        _count_denial(reason="not_member")
         raise HTTPException(status_code=403, detail="Not a member of this workspace")
 
     user_role = row.role
@@ -638,6 +648,7 @@ def check_permission(
             # Write permissions need at least developer/security
             if user_role in ("developer", "security"):
                 return user_role
+        _count_denial(permission=permission)
         raise HTTPException(status_code=403, detail=f"Permission denied: {permission}")
 
     return user_role

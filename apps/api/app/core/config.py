@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings
 import os as _os
 
 from app.core.auth_deployment import LOCAL_ENVIRONMENTS, AuthMode, validate_auth_mode
+from app.modules.gatekeeper import phase2_constants as _gk2
 
 
 def normalize_database_url(url: str) -> str:
@@ -404,6 +405,15 @@ class Settings(BaseSettings):
     gatekeeper_enabled: bool = True
     gatekeeper_interval_seconds: int = 300
     gatekeeper_dedupe_seconds: int = 3600
+    # Gatekeeper Phase 2 (auth.* rules): thresholds; defaults in modules/gatekeeper/phase2_constants.py.
+    gatekeeper_auth_failed_5m: int = _gk2.FAILED_AUTH_5M_THRESHOLD
+    gatekeeper_auth_failed_15m: int = _gk2.FAILED_AUTH_15M_THRESHOLD
+    gatekeeper_auth_failed_route_15m: int = _gk2.FAILED_AUTH_ROUTE_15M_THRESHOLD
+    gatekeeper_auth_webhook_failures_15m: int = _gk2.WEBHOOK_FAILURES_15M_THRESHOLD
+    gatekeeper_auth_trial_probe_15m: int = _gk2.TRIAL_PROBE_15M_THRESHOLD
+    gatekeeper_auth_denials_15m: int = _gk2.DENIALS_15M_THRESHOLD
+    gatekeeper_auth_new_credentials_per_ws: int = _gk2.NEW_CREDENTIALS_PER_WS_THRESHOLD
+    gatekeeper_auth_external_invites_per_ws: int = _gk2.EXTERNAL_INVITES_PER_WS_THRESHOLD
     # Gatekeeper Phase 1 thresholds (defaults in modules/gatekeeper/phase1_constants.py).
     gatekeeper_signup_spike_warn: int = 10           # new workspaces per hour
     gatekeeper_signup_spike_critical: int = 25
