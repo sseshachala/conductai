@@ -444,6 +444,8 @@ class Settings(BaseSettings):
     # solved). Blocks tokens farmed on another site. Empty = skip the check.
     turnstile_allowed_hostnames: str = "conductai.ai,www.conductai.ai,app.conductai.ai"
     probe_limiter_enabled: bool = True
+    # Per-IP hourly caps on anonymous endpoints (app/core/anon_limit.py).
+    anon_limit_enabled: bool = True
     probe_limiter_threshold: int = 60          # counted 4xx per window
     probe_limiter_window_seconds: int = 300
     probe_limiter_cooldown_seconds: int = 900  # 429 period once tripped

@@ -53,6 +53,11 @@ def test_trial_and_audit_ip_helpers_ignore_forged_hop(monkeypatch):
 
 # ── per-IP cap ───────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _limits_on(monkeypatch):
+    monkeypatch.setattr(settings, "anon_limit_enabled", True)
+
+
 def test_cap_enforced_per_ip(monkeypatch):
     monkeypatch.setattr(settings, "probe_limiter_xff_hops", 2)
     r = fakeredis.FakeRedis()

@@ -28,6 +28,9 @@ def _redis():
 
 def enforce(bucket: str, request: HTTPConnection, cap: int, *, redis_client=None) -> None:
     """Raise 429 once this client IP exceeds ``cap`` calls to ``bucket`` this hour."""
+    from app.core.config import settings
+    if not settings.anon_limit_enabled:
+        return
     ip = peer_ip(request)
     if not ip:
         return
