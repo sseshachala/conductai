@@ -216,6 +216,11 @@ def record_failure(st: GatewayCall, status: int, message: str, *, rule_id: str |
     )
 
 
+def rate_limit_fail_closed(canonical_profile: bool) -> bool:
+    """Canonical profiles fail closed on a rate-limit store outage outside local."""
+    return bool(canonical_profile) and not settings.is_local_environment
+
+
 async def check_rate_limits(st: GatewayCall) -> JSONResponse | None:
     """v2 checks shared profile and agent-wide quotas atomically.
     Legacy traffic keeps its original workspace/agent limits."""
@@ -246,7 +251,7 @@ async def check_rate_limits(st: GatewayCall) -> JSONResponse | None:
                 workspace_id=workspace_id,
                 agent_identity_id=str(_agent_identity_id) if _agent_identity_id else None,
                 input_tokens=_estimate_tokens(body).input_tokens,
-                fail_closed=st.canonical_profile and settings.environment == "production",
+                fail_closed=rate_limit_fail_closed(st.canonical_profile),
             )
         finally:
             _db_local.close()

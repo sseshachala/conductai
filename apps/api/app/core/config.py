@@ -540,13 +540,19 @@ if not settings.is_local_environment and settings.encryption_key == _DEFAULT_ENC
     raise RuntimeError(
         "ENCRYPTION_KEY must be set in non-local environments. Refusing to start."
     )
-if settings.environment == "production":
-    if settings.allowed_origins == "*":
+
+
+def validate_cors_origins(s: Settings) -> None:
+    """Refuse a wildcard CORS origin outside local, whatever the environment is named."""
+    if not s.is_local_environment and s.allowed_origins.strip() == "*":
         raise RuntimeError(
-            "CORS allowed_origins is set to '*' in production. "
+            f"CORS allowed_origins is set to '*' in non-local environment {s.environment!r}. "
             "Set ALLOWED_ORIGINS to a comma-separated list of allowed origins "
             "(e.g. 'https://conductai.ai,https://app.conductai.ai')."
         )
+
+
+validate_cors_origins(settings)
 
 # 1.2 — Warn on missing JWT verification vars in all non-dev environments.
 # Not a boot failure: services that never verify Clerk JWTs (worker) share
