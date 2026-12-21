@@ -399,6 +399,10 @@ class Settings(BaseSettings):
 
     # Probe-burst limiter (app/middleware/probe_burst.py): per-client 4xx counter.
     # Fails open on Redis outage. Docs: docs/reference/security-baseline.md.
+    # Anonymous CLI trial (/guard/trial/provision + /redeem) abuse controls.
+    guard_trial_enabled: bool = True            # false = pause trial signups (503)
+    guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list
+    guard_trial_global_cap: int = 200            # anonymous provisions per hour, all callers
     probe_limiter_enabled: bool = True
     probe_limiter_threshold: int = 60          # counted 4xx per window
     probe_limiter_window_seconds: int = 300

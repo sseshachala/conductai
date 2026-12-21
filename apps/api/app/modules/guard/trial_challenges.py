@@ -106,7 +106,8 @@ def check_global_rate() -> bool:
         pipe.incr(key, 1)
         pipe.expire(key, 3600)
         count, _ = pipe.execute()
-        return int(count or 0) <= _GLOBAL_CAP
+        from app.core.config import settings as _settings
+        return int(count or 0) <= int(getattr(_settings, "guard_trial_global_cap", _GLOBAL_CAP))
     except Exception as exc:
         log.warning("guard.trial.global_rate_check_failed", err=str(exc))
         return False
