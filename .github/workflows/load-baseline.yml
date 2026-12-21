@@ -30,6 +30,10 @@ jobs:
       DATABASE_URL: postgresql://marshal:marshal@localhost:5432/marshal_test
       REDIS_URL: redis://localhost:6379
       ENCRYPTION_KEY: test-key-32-bytes-long-xxxxxxxx!
+      # Local CI boot: no Clerk credentials here, so use development auth
+      # (the API refuses AUTH_MODE=clerk without them; failing since Nov).
+      ENVIRONMENT: development
+      AUTH_MODE: development
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
