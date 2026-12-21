@@ -1,0 +1,105 @@
+"""Run every registered rule, log findings, alert new ones once, survive failures."""
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from typing import Any
+
+import structlog
+
+from app.core.config import settings
+from app.modules.gatekeeper import constants as C
+from app.modules.gatekeeper.metrics import http_counts
+from app.modules.gatekeeper.registry import RegisteredRule, all_rules
+from app.modules.gatekeeper.types import Finding, RuleContext
+
+log = structlog.get_logger(__name__)
+
+
+def _redis() -> Any:
+    try:
+        import redis as _r
+        return _r.Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
+    except Exception:  # noqa: BLE001 - detectors degrade without Redis
+        return None
+
+
+def _alertable(f: Finding) -> bool:
+    return C.SEVERITIES.index(f.severity) >= C.SEVERITIES.index(C.ALERT_MIN_SEVERITY)
+
+
+def _first_sighting(redis: Any, f: Finding) -> bool:
+    """True the first time a fingerprint is seen within the dedupe window.
+
+    Without Redis every finding counts as new (over-alerting beats silence).
+    """
+    if redis is None:
+        return True
+    try:
+        key = f"{C.REDIS_DEDUPE_PREFIX}:{f.rule_id}:{f.fingerprint}"
+        return bool(redis.set(key, "1", nx=True, ex=settings.gatekeeper_dedupe_seconds))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _format(findings: list[Finding]) -> str:
+    lines = [f":rotating_light: Gatekeeper: {len(findings)} new finding(s)"]
+    for f in findings[: C.SLACK_MAX_FINDINGS_PER_RUN]:
+        lines.append(f"• [{f.severity}] {f.title} ({f.rule_id})\n   {f.detail[: C.DETAIL_MAX_CHARS]}")
+    if len(findings) > C.SLACK_MAX_FINDINGS_PER_RUN:
+        lines.append(f"…and {len(findings) - C.SLACK_MAX_FINDINGS_PER_RUN} more (see gatekeeper.finding logs)")
+    return "\n".join(lines)
+
+
+def run_once(
+    db_factory: Callable[[], Any],
+    *,
+    redis: Any = None,
+    now: datetime | None = None,
+    rules: list[RegisteredRule] | None = None,
+    alert: Callable[..., bool] | None = None,
+) -> dict[str, int]:
+    """One detector pass. Each rule gets its own session; a failing rule never stops the rest."""
+    now = now or datetime.now(timezone.utc)
+    if alert is None:
+        from app.modules.guard.observability.platform_slack import (
+            post_platform_alert as alert,
+        )
+    findings: list[Finding] = []
+    errors = 0
+    for r in rules if rules is not None else all_rules():
+        try:
+            with db_factory() as db:
+                ctx = RuleContext(db=db, redis=redis, now=now,
+                                  http_counts=lambda m: http_counts(redis, now, m))
+                out = list(r(ctx) or [])
+        except Exception as exc:  # noqa: BLE001
+            errors += 1
+            log.error(C.RULE_ERROR_EVENT, rule_id=r.id, error_type=type(exc).__name__)
+            continue
+        for f in out:
+            log.warning(C.FINDING_EVENT, rule_id=f.rule_id, severity=f.severity, title=f.title,
+                        fingerprint=f.fingerprint, evidence=f.evidence)
+        findings.extend(out)
+    new = [f for f in findings if _alertable(f) and _first_sighting(redis, f)]
+    if new:
+        alert(surface=C.ALERT_SURFACE, text=_format(new))
+    summary = {"findings": len(findings), "alerted": len(new), "rule_errors": errors}
+    log.info(C.RUN_EVENT, **summary)
+    return summary
+
+
+def gatekeeper_loop() -> None:
+    """Worker daemon: run all rules every GATEKEEPER_INTERVAL_SECONDS."""
+    from app.core.database import SessionLocal
+    interval = max(30, settings.gatekeeper_interval_seconds)
+    log.info("gatekeeper.started", interval_seconds=interval)
+    while True:
+        time.sleep(interval)
+        if not settings.gatekeeper_enabled:
+            continue
+        try:
+            run_once(SessionLocal, redis=_redis())
+        except Exception:
+            log.exception("gatekeeper.loop_error")
