@@ -7,3 +7,4 @@ from app.modules.gatekeeper.rules import (  # noqa: F401 - Phase 2 auth.*
     auth_db,
     auth_http,
 )
+from app.modules.gatekeeper.rules import errors, signup, usage  # noqa: F401 - Phase 1

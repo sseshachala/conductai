@@ -7,6 +7,8 @@ export const PUBLIC_ROUTE_PATTERNS = ["/", "/sign-in(.*)", "/sign-up(.*)", "/com
   // #2010 — `curl -fsSL conductai.ai/install | sh`: the shell installer must
   // never be redirected to sign-in (the shell would execute the HTML page).
   "/install", "/install.sh",
+  // Anonymous CLI trial: emailed verify link runs the Turnstile human check.
+  "/onboard/verify",
 ] as const
 
 /** Same matching rule as createRouteMatcher for these literal patterns. */

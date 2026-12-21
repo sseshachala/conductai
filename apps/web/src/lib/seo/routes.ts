@@ -99,6 +99,7 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
 /** Static marketing pages deliberately left out of the sitemap, with the reason. */
 export const NON_INDEXED_ROUTES: Record<string, string> = {
   "/cli-login-success": "Transient CLI sign-in landing page",
+  "/onboard/verify": "One-time CLI trial verification link (carries a challenge token)",
 }
 
 /**
