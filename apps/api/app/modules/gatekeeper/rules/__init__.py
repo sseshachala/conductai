@@ -3,4 +3,9 @@
 Phase 1: signup.py, usage.py, errors.py. Phase 2: auth.py.
 Phase 3: baseline-driven rules (see ../baseline.py).
 """
-from app.modules.gatekeeper.rules import errors, signup, usage  # noqa: F401 - Phase 1
+from app.modules.gatekeeper.rules import (  # noqa: F401 - Phase 1
+    errors,
+    signup,
+    signup_mx,
+    usage,
+)
