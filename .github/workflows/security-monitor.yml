@@ -1,0 +1,93 @@
+name: security-monitor
+
+# Gatekeeper step 1: outside-in security monitoring of the live site.
+# Probes the public API/web/gateway hosts every 15 minutes, reads open GitHub
+# security findings, and alerts Slack only when state changes.
+# See docs/reference/security-monitoring.md.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/security_monitor/**"
+      - ".github/workflows/security-monitor.yml"
+
+permissions:
+  contents: read
+  security-events: read
+
+concurrency:
+  group: security-monitor-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Security monitor unit tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests (no network)
+        run: |
+          python -m pip install pytest==9.2.0
+          python -m pytest -q -p no:cacheprovider scripts/security_monitor/tests
+
+  monitor:
+    name: Live-site security monitor
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      # Dedupe state lives in the Actions cache. Cache keys are immutable, so
+      # each run saves under a new key and the next run restores the newest
+      # entry by prefix. The state holds only check names, pass/fail words and
+      # finding ids; no URLs, tokens or response bodies.
+      - name: Restore previous monitor state
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/security-monitor
+          key: security-monitor-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            security-monitor-state-
+
+      - name: Run monitor
+        id: monitor
+        env:
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECURITY_MONITOR_GITHUB_TOKEN: ${{ secrets.SECURITY_MONITOR_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SECMON_STATE_FILE: ${{ runner.temp }}/security-monitor/state.json
+          SECMON_API_BASE: ${{ vars.SECMON_API_BASE }}
+          SECMON_WEB_BASE: ${{ vars.SECMON_WEB_BASE }}
+          SECMON_GATEWAY_BASE: ${{ vars.SECMON_GATEWAY_BASE }}
+          SECMON_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SECURITY_SLACK_WEBHOOK_URL" ]; then
+            echo "::warning::SECURITY_SLACK_WEBHOOK_URL is not set; Slack alerts are off. Failures still fail this job (GitHub failure email)."
+          fi
+          python scripts/security_monitor/run.py
+
+      - name: Save monitor state
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/security-monitor
+          key: security-monitor-state-${{ github.run_id }}-${{ github.run_attempt }}

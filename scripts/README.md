@@ -28,6 +28,12 @@ Prefixed `dev_*` so they don't get mistaken for smokes:
 - `dev_github_webhook.py` — GitHub PAT webhook capability probe.
 - `dev_hooks_and_booster.sh` — Claude Code hook + Agent Booster RRF check.
 
+## Security monitor
+
+`security_monitor/` runs every 15 minutes from `.github/workflows/security-monitor.yml`:
+outside-in probes of the live site plus open GitHub security findings, Slack on
+state change. See `docs/reference/security-monitoring.md`.
+
 ## CI hook
 
 `.github/workflows/smoke-gateway.yml` runs `apps/api/scripts/smoke_gateway_live.py`
