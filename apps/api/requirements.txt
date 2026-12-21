@@ -31,4 +31,4 @@ sentry-sdk[fastapi]==2.78.0
 mcp>=2.3.0,<3  # v2 requires client rewrite — see #1169 for the migration plan
 pgvector==0.5.1
 prometheus-client==0.26.0
-dnspython==2.8.0  # gatekeeper signup.no_mx (was only a transitive dep)
+dnspython==2.9.2  # gatekeeper signup.no_mx (was only a transitive dep)
