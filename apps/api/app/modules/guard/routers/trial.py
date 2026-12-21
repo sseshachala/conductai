@@ -532,9 +532,20 @@ def provision_trial(
         find_user_by_email as _clerk_find_user_by_email,
     )
 
+    from app.modules.guard import trial_abuse
+    from app.modules.guard import trial_abuse_constants as _abuse_c
+    if not trial_abuse.trial_enabled():
+        log.warning(_abuse_c.LOG_EVENT_PAUSED, step="provision")
+        raise HTTPException(status_code=503, detail=_abuse_c.PAUSED_DETAIL)
+
     email = (body.email or "").strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="invalid_email")
+    if trial_abuse.domain_blocked(email):
+        # Same generic ack as success, no email sent: don't teach the bot.
+        log.warning(_abuse_c.LOG_EVENT_BLOCKED_DOMAIN, step="provision",
+                    domain=trial_abuse.email_domain(email), ip=_client_ip_from(request))
+        return TrialProvisionAck()
 
     company = (body.company or "").strip()
     if not company:
@@ -609,10 +620,19 @@ def redeem_trial(
     if not ct:
         raise HTTPException(status_code=422, detail="challenge_required")
 
+    from app.modules.guard import trial_abuse
+    from app.modules.guard import trial_abuse_constants as _abuse_c
+    if not trial_abuse.trial_enabled():
+        log.warning(_abuse_c.LOG_EVENT_PAUSED, step="redeem")
+        raise HTTPException(status_code=503, detail=_abuse_c.PAUSED_DETAIL)
+
     ch = _redeem_challenge(ct)
-    if ch is None:
-        # Unknown / expired / already redeemed — same generic response
-        # regardless of which, so an attacker can't distinguish.
+    if ch is None or trial_abuse.domain_blocked(ch.email):
+        # Unknown / expired / already redeemed / blocked domain — same generic
+        # response regardless of which, so an attacker can't distinguish.
+        if ch is not None:
+            log.warning(_abuse_c.LOG_EVENT_BLOCKED_DOMAIN, step="redeem",
+                        domain=trial_abuse.email_domain(ch.email), ip=ip)
         raise HTTPException(status_code=410, detail="challenge_invalid_or_expired")
 
     _proxy_base = settings.conduct_proxy_url.rstrip("/")
