@@ -12,6 +12,8 @@
 # Why two steps: the old one-shot flow returned an existing user's
 # token to anyone who guessed their email (audit S01). The two-step
 # flow proves ownership of the mailbox before any credential is issued.
+# The emailed link opens /onboard/verify, which runs a Cloudflare Turnstile
+# human check; /redeem refuses (403 human_verification_required) until then.
 #
 # Design notes:
 #   - POSIX sh, not bash. Works on macOS default sh (dash-like) + Linux.
@@ -73,7 +75,10 @@ if [ "$HTTP_CODE" != "200" ]; then
 fi
 
 printf '%s✓ Verification email sent to %s%s\n\n' "$GREEN" "$EMAIL" "$RESET"
-printf '%sOpen the email and paste the verification URL below.%s\n' "$BOLD" "$RESET"
+printf '%sNext:%s\n' "$BOLD" "$RESET"
+printf '  1. Open the link in the email in your browser.\n'
+printf '  2. Complete the quick human check on that page.\n'
+printf '  3. Copy the page link (or the email link) and paste it below.\n'
 printf '%s(The link expires in 30 minutes. Existing accounts get a sign-in link only — no token.)%s\n\n' "$DIM" "$RESET"
 
 # ── Step 2 — user pastes the verify URL back ────────────────────────────────
@@ -92,21 +97,35 @@ if [ -z "$CT" ]; then
     exit 1
 fi
 
-printf '\n%sRedeeming challenge...%s\n' "$DIM" "$RESET"
-
 REDEEM_PAYLOAD=$(printf '{"ct":"%s"}' "$CT")
-HTTP_RESPONSE=$(curl -sS -w '\n%{http_code}' \
-    -X POST "$CONDUCT_API_URL/guard/trial/redeem" \
-    -H 'content-type: application/json' \
-    -d "$REDEEM_PAYLOAD")
-HTTP_CODE=$(printf '%s\n' "$HTTP_RESPONSE" | tail -n1)
-HTTP_BODY=$(printf '%s\n' "$HTTP_RESPONSE" | sed '$d')
+ATTEMPT=1
+while :; do
+    printf '\n%sRedeeming challenge...%s\n' "$DIM" "$RESET"
+    HTTP_RESPONSE=$(curl -sS -w '\n%{http_code}' \
+        -X POST "$CONDUCT_API_URL/guard/trial/redeem" \
+        -H 'content-type: application/json' \
+        -d "$REDEEM_PAYLOAD")
+    HTTP_CODE=$(printf '%s\n' "$HTTP_RESPONSE" | tail -n1)
+    HTTP_BODY=$(printf '%s\n' "$HTTP_RESPONSE" | sed '$d')
+    [ "$HTTP_CODE" = "200" ] && break
 
-if [ "$HTTP_CODE" != "200" ]; then
     printf '%serror: redeem failed (HTTP %s)%s\n' "$YELLOW" "$HTTP_CODE" "$RESET" >&2
-    printf '%s\n' "$HTTP_BODY" >&2
+    case "$HTTP_BODY" in
+        *human_verification_required*)
+            printf 'The human check is not complete for this link.\n' >&2
+            printf 'Open the link in your browser and finish the check on that page.\n' >&2
+            if [ "$ATTEMPT" -lt 3 ]; then
+                ATTEMPT=$((ATTEMPT + 1))
+                printf 'Press Enter once the page says "Verified" to try again: ' >&2
+                read _CONTINUE < /dev/tty
+                continue
+            fi ;;
+        *challenge_invalid_or_expired*)
+            printf 'This link is invalid, expired or already used. Re-run the installer for a new one.\n' >&2 ;;
+        *) printf '%s\n' "$HTTP_BODY" >&2 ;;
+    esac
     exit 1
-fi
+done
 
 # ── Parse response ───────────────────────────────────────────────────────────
 if ! command -v python3 >/dev/null 2>&1; then

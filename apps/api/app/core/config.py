@@ -422,6 +422,12 @@ class Settings(BaseSettings):
     guard_trial_enabled: bool = True            # false = pause trial signups (503)
     guard_trial_blocked_email_domains: str = ""  # comma-separated, adds to the built-in disposable list
     guard_trial_global_cap: int = 200            # anonymous provisions per hour, all callers
+    # Cloudflare Turnstile secret for the trial human check (/guard/trial/verify-human).
+    # Unset outside local = trial redeem refuses every challenge (fail closed).
+    turnstile_secret_key: str = ""
+    # Hostnames a Turnstile token may come from (Cloudflare reports where it was
+    # solved). Blocks tokens farmed on another site. Empty = skip the check.
+    turnstile_allowed_hostnames: str = "conductai.ai,www.conductai.ai,app.conductai.ai"
     probe_limiter_enabled: bool = True
     probe_limiter_threshold: int = 60          # counted 4xx per window
     probe_limiter_window_seconds: int = 300
@@ -598,6 +604,7 @@ if not settings.is_local_environment:
         ("GITHUB_WEBHOOK_SECRET", settings.github_webhook_secret),
         ("VERCEL_WEBHOOK_SECRET", settings.vercel_webhook_secret),
         ("RECAPTCHA_SECRET_KEY", settings.recaptcha_secret_key),
+        ("TURNSTILE_SECRET_KEY", settings.turnstile_secret_key),
     ):
         if not _val:
             _env_log.warning("SECURITY: %s not set — the endpoint it protects rejects requests", _name)

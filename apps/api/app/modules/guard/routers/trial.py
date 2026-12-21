@@ -439,8 +439,12 @@ from app.guard.receipts import web_base_url as _web_base_url
 from app.modules.guard.trial_challenges import (
     check_email_rate as _check_email_rate,
     check_global_rate as _check_global_rate,
+    clear_human as _clear_human,
     client_ip_from as _client_ip_from,
+    is_human as _is_human,
+    mark_human as _mark_human,
     mint as _mint_challenge,
+    peek as _peek_challenge,
     redeem as _redeem_challenge,
 )
 
@@ -469,6 +473,15 @@ class TrialProvisionAck(BaseModel):
 
 class TrialRedeemIn(BaseModel):
     ct: str    # opaque challenge token from the verification email link
+
+
+class TrialVerifyHumanIn(BaseModel):
+    ct: str                # opaque challenge token from the verification email link
+    turnstile_token: str   # Cloudflare Turnstile widget response
+
+
+class TrialVerifyHumanOut(BaseModel):
+    status: str = "verified"
 
 
 class TrialRedeemOut(BaseModel):
@@ -598,6 +611,53 @@ def provision_trial(
     return TrialProvisionAck()
 
 
+@router.post("/verify-human", response_model=TrialVerifyHumanOut)
+def verify_human(body: TrialVerifyHumanIn, request: Request) -> TrialVerifyHumanOut:
+    """Mark a trial challenge human-verified after a Cloudflare Turnstile pass.
+
+    Deliberately anonymous, like /provision and /redeem: the caller has no
+    account yet. It is protected by the challenge itself (an unguessable,
+    single-use, 30-minute token only the mailbox owner received), a
+    server-side Turnstile siteverify, the per-IP throttle, the kill switch
+    and the disposable-domain blocklist. It never consumes the challenge and
+    never issues a credential; /redeem still does that, once.
+
+    Turnstile is checked BEFORE the challenge is looked up, so probing ct
+    values costs a solved Turnstile each. Unknown, expired and blocked
+    challenges share one generic 410.
+    """
+    from app.modules.guard import trial_abuse, trial_turnstile
+    from app.modules.guard import trial_abuse_constants as _abuse_c
+    from app.modules.guard import trial_turnstile_constants as _ts_c
+
+    ip = _client_ip_from(request)
+    if not _throttle_by_ip(ip):
+        raise HTTPException(status_code=429, detail="rate_limited")
+    if not trial_abuse.trial_enabled():
+        log.warning(_abuse_c.LOG_EVENT_PAUSED, step="verify_human")
+        raise HTTPException(status_code=503, detail=_abuse_c.PAUSED_DETAIL)
+
+    ct = (body.ct or "").strip()
+    token = (body.turnstile_token or "").strip()
+    if not ct:
+        raise HTTPException(status_code=422, detail="challenge_required")
+    if not token:
+        raise HTTPException(status_code=422, detail=_ts_c.DETAIL_VERIFICATION_FAILED)
+    if not trial_turnstile.secret_configured():
+        raise HTTPException(status_code=503, detail=_ts_c.DETAIL_VERIFICATION_UNAVAILABLE)
+    if not trial_turnstile.verify_token(token, ip):
+        raise HTTPException(status_code=400, detail=_ts_c.DETAIL_VERIFICATION_FAILED)
+
+    ch = _peek_challenge(ct)
+    if ch is None or trial_abuse.domain_blocked(ch.email) or not _mark_human(ct):
+        if ch is not None and trial_abuse.domain_blocked(ch.email):
+            log.warning(_abuse_c.LOG_EVENT_BLOCKED_DOMAIN, step="verify_human",
+                        domain=trial_abuse.email_domain(ch.email), ip=ip)
+        raise HTTPException(status_code=410, detail="challenge_invalid_or_expired")
+    log.info(_ts_c.LOG_EVENT_VERIFIED, ip=ip)
+    return TrialVerifyHumanOut()
+
+
 @router.post("/redeem", response_model=TrialRedeemOut)
 def redeem_trial(
     body: TrialRedeemIn,
@@ -606,7 +666,7 @@ def redeem_trial(
 ) -> TrialRedeemOut:
     """Redeem a verified challenge (audit S01).
 
-    Called by the web page the verification email links to. Atomic
+    Called by the CLI installer with the ct from the pasted link. Atomic
     single-use consumption via Redis GETDEL — no double-redeem race even
     under concurrent clicks. NEW emails get a workspace + trial token.
     Existing emails get a sign-in URL only, never a token.
@@ -634,7 +694,18 @@ def redeem_trial(
         log.warning(_abuse_c.LOG_EVENT_PAUSED, step="redeem")
         raise HTTPException(status_code=503, detail=_abuse_c.PAUSED_DETAIL)
 
+    # Turnstile gate (checked before consuming, so the user can finish the
+    # browser check and retry). Unknown challenges also lack the mark, so
+    # this 403 says nothing about whether a ct exists.
+    from app.modules.guard import trial_turnstile
+    from app.modules.guard import trial_turnstile_constants as _ts_c
+    if trial_turnstile.required() and not (trial_turnstile.secret_configured() and _is_human(ct)):
+        log.info(_ts_c.LOG_EVENT_REDEEM_UNVERIFIED, ip=ip)
+        raise HTTPException(status_code=403, detail=_ts_c.DETAIL_VERIFICATION_REQUIRED)
+
     ch = _redeem_challenge(ct)
+    if ch is not None:
+        _clear_human(ct)
     if ch is None or trial_abuse.domain_blocked(ch.email):
         # Unknown / expired / already redeemed / blocked domain — same generic
         # response regardless of which, so an attacker can't distinguish.
