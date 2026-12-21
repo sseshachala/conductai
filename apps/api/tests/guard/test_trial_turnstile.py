@@ -6,10 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
-
 from app.core.config import settings
 from app.modules.guard import trial_challenges as tc
 from app.modules.guard import trial_turnstile
+
 from tests.guard.test_trial_provision import (
     _clear,
     _client,
