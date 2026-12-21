@@ -101,7 +101,7 @@ both environment variables on the API service:
 - `CONDUCT_INTERNAL_ALERT_SLACK_CHANNEL` (channel id the bot is a member of)
 
 If either is empty the alert is log-only (`platform.alert_would_fire`). On
-Render, also set `PROBE_LIMITER_XFF_HOPS=1` so the limiter keys on the real
+Render, also set `PROBE_LIMITER_XFF_HOPS=2` so the limiter keys on the real
 client address (see [security baseline](security-baseline.md#probe-burst-limiter)).
 
 ## Limits

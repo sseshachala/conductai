@@ -246,6 +246,10 @@ app.add_middleware(ProbeBurstLimiterMiddleware)
 from app.middleware.security_headers import SecurityHeadersMiddleware
 app.add_middleware(SecurityHeadersMiddleware)
 
+from app.core.input_errors import value_error_handler as _value_error_handler
+app.add_exception_handler(ValueError, _value_error_handler)
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     import uuid
