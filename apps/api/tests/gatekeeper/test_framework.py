@@ -92,3 +92,26 @@ async def test_request_metrics_counts_and_reads(monkeypatch):
 def test_all_rules_imports_package():
     from app.modules.gatekeeper.registry import all_rules
     assert isinstance(all_rules(), list)
+
+
+def test_failed_alert_is_retried_next_pass():
+    r = fakeredis.FakeRedis()
+    rules = [_rule("w", [_f("w")])]
+    sent = []
+    s1 = runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: False)
+    s2 = runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: sent.append(kw) or True)
+    s3 = runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: sent.append(kw) or True)
+    assert s1["alerted"] == 1 and s2["alerted"] == 1 and s3["alerted"] == 0 and len(sent) == 1
+
+
+def test_raising_alert_does_not_crash_and_retries():
+    r = fakeredis.FakeRedis()
+    rules = [_rule("w", [_f("w")])]
+
+    def boom(**kw):
+        raise RuntimeError("slack down")
+
+    runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=boom)
+    sent = []
+    runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: sent.append(kw) or True)
+    assert len(sent) == 1
