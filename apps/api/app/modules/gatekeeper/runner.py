@@ -37,10 +37,30 @@ def _first_sighting(redis: Any, f: Finding) -> bool:
     if redis is None:
         return True
     try:
-        key = f"{C.REDIS_DEDUPE_PREFIX}:{f.rule_id}:{f.fingerprint}"
-        return bool(redis.set(key, "1", nx=True, ex=settings.gatekeeper_dedupe_seconds))
+        return bool(redis.set(_dedupe_key(f), "1", nx=True, ex=settings.gatekeeper_dedupe_seconds))
     except Exception:  # noqa: BLE001
         return True
+
+
+def _dedupe_key(f: Finding) -> str:
+    return f"{C.REDIS_DEDUPE_PREFIX}:{f.rule_id}:{f.fingerprint}"
+
+
+def _send(alert: Callable[..., bool], findings: list[Finding]) -> bool:
+    """True only when the alert was delivered."""
+    try:
+        return alert(surface=C.ALERT_SURFACE, text=_format(findings)) is not False
+    except Exception:  # noqa: BLE001 - a failed alert must not kill the loop
+        return False
+
+
+def _forget(redis: Any, findings: list[Finding]) -> None:
+    if redis is None:
+        return
+    try:
+        redis.delete(*[_dedupe_key(f) for f in findings])
+    except Exception as exc:  # noqa: BLE001
+        log.warning(C.ALERT_FAILED_EVENT, stage="dedupe_clear", error_type=type(exc).__name__)
 
 
 def _format(findings: list[Finding]) -> str:
@@ -83,8 +103,9 @@ def run_once(
                         fingerprint=f.fingerprint, evidence=f.evidence)
         findings.extend(out)
     new = [f for f in findings if _alertable(f) and _first_sighting(redis, f)]
-    if new:
-        alert(surface=C.ALERT_SURFACE, text=_format(new))
+    if new and not _send(alert, new):
+        _forget(redis, new)  # retry next pass instead of staying silent for the dedupe window
+        log.warning(C.ALERT_FAILED_EVENT, findings=len(new))
     summary = {"findings": len(findings), "alerted": len(new), "rule_errors": errors}
     log.info(C.RUN_EVENT, **summary)
     return summary

@@ -23,3 +23,4 @@ RULE_ERROR_EVENT = "gatekeeper.rule_error"
 FINDING_EVENT = "gatekeeper.finding"
 RUN_EVENT = "gatekeeper.run"
 REDIS_WARN_INTERVAL_SECONDS = 60.0
+ALERT_FAILED_EVENT = "gatekeeper.alert_failed"

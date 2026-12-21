@@ -6,6 +6,7 @@ import dns.exception
 import dns.resolver
 import fakeredis
 import pytest
+
 from app.modules.gatekeeper import mx_constants as M
 from app.modules.gatekeeper import phase1_constants as C
 from app.modules.gatekeeper.rules import signup_mx
