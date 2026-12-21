@@ -7,8 +7,10 @@ from urllib.parse import urlparse
 
 import http_client
 from constants import (
+    EXTRA_TLS_HOSTS,
     FAIL,
     HSTS_HEADER,
+    HSTS_URLS,
     LIMITER_COUNTED_STATUSES,
     MAX_COUNTED_4XX_PER_RUN,
     PASS,
@@ -57,7 +59,7 @@ ANY_4XX = Expect(low=400, high=499)
 class HttpProbe:
     name: str
     method: str
-    base: str  # "api" | "web"
+    base: str  # "api" | "web" | "gateway", or "url" when path is an absolute URL
     path: str
     expect: Expect
     body: object | None = None
@@ -82,8 +84,10 @@ def api_probes() -> list[HttpProbe]:
 
 
 def web_probes() -> list[HttpProbe]:
-    return [HttpProbe("web HSTS header", "GET", "web", "/", Expect(low=200, high=399),
-                      require_header=HSTS_HEADER)]
+    """HSTS on every public URL. ``base="url"`` means ``path`` is absolute."""
+    return [HttpProbe(f"HSTS {urlparse(u).hostname}", "GET", "url", u,
+                      Expect(low=200, high=399), require_header=HSTS_HEADER)
+            for u in HSTS_URLS]
 
 
 def worst_case_counted(probes: list[HttpProbe]) -> int:
@@ -129,7 +133,7 @@ def run_probes(
     results: list[CheckResult] = []
     counted = 0
     for probe in probes:
-        url = bases[probe.base].rstrip("/") + probe.path
+        url = probe.path if probe.base == "url" else bases[probe.base].rstrip("/") + probe.path
         resp = request(probe.method, url, json_body=probe.body)
         if probe.base == "api" and resp.status in LIMITER_COUNTED_STATUSES:
             counted += 1
@@ -144,7 +148,7 @@ def run_probes(
 
 def _hosts(bases: dict[str, str]) -> list[str]:
     seen: list[str] = []
-    for base in bases.values():
+    for base in [*bases.values(), *(f"https://{h}" for h in EXTRA_TLS_HOSTS)]:
         host = urlparse(base).hostname
         if host and host not in seen and urlparse(base).scheme == "https":
             seen.append(host)

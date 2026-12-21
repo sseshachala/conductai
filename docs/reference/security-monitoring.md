@@ -34,7 +34,7 @@ and `https://gateway.conductai.ai`. Override with repository variables
 | GitHub webhook signature | unsigned `POST /webhooks/github` `{}` | any 4xx (2xx means accepted) |
 | Vercel webhook signature | unsigned `POST /webhooks/vercel` `{}` | any 4xx |
 | Anonymous playbook submit | `POST /playbooks/submit` `{"yaml_content":"name: x","recaptcha_token":"fake"}` | 401 or 403 |
-| HSTS | `GET /` on the web host | 2xx/3xx with `Strict-Transport-Security` |
+| HSTS | `GET` on every public URL in `HSTS_URLS`: conductai.ai, www, app, and `/health` on api and gateway | 2xx/3xx with `Strict-Transport-Security` |
 | TLS certificate | TLS handshake to each host | valid chain, more than 14 days to expiry |
 | Dependabot | `GET /repos/{repo}/dependabot/alerts?state=open&severity=critical,high` | no open alerts |
 | Code scanning | `GET /repos/{repo}/code-scanning/alerts?state=open` | no open alert with severity error, high or critical |
@@ -110,7 +110,8 @@ client address (see [security baseline](security-baseline.md#probe-burst-limiter
   headers are sound. It does not discover new routes, test authenticated
   paths, or read API logs.
 - Detection latency is the schedule interval plus GitHub scheduling delay.
-- The web host check covers HSTS only; CSP and other headers are not checked.
+- Public hosts are listed in `constants.py` (`HSTS_URLS`, `EXTRA_TLS_HOSTS`); TLS expiry also covers www, app, staging and clerk. staging is behind Vercel SSO, so it gets a certificate check only. flight, docs and schemas.conductai.ai do not resolve today; add them when they go live.
+- Only HSTS is checked; CSP and other headers are not.
 - Code-scanning severity uses `security_severity_level` when present, else the
   rule severity.
 - Run the probe manually with `workflow_dispatch` after changing targets.

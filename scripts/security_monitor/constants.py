@@ -6,6 +6,22 @@ DEFAULT_API_BASE = "https://api.conductai.ai"
 DEFAULT_WEB_BASE = "https://conductai.ai"
 DEFAULT_GATEWAY_BASE = "https://gateway.conductai.ai"
 
+# Every live public host. HSTS is checked on each URL; TLS expiry on each host
+# (plus the API/web/gateway bases). API and gateway use /health, which the
+# probe-burst limiter exempts. clerk.* is Clerk-hosted (cert only);
+# staging.* sits behind Vercel SSO (401), so cert only. flight/docs/schemas.conductai.ai do not
+# resolve today: add them here when they go live.
+HSTS_URLS: tuple[str, ...] = (
+    "https://conductai.ai/",
+    "https://www.conductai.ai/",
+    "https://app.conductai.ai/",
+    "https://api.conductai.ai/health",
+    "https://gateway.conductai.ai/health",
+)
+EXTRA_TLS_HOSTS: tuple[str, ...] = (
+    "www.conductai.ai", "app.conductai.ai", "staging.conductai.ai", "clerk.conductai.ai",
+)
+
 ENV_API_BASE = "SECMON_API_BASE"
 ENV_WEB_BASE = "SECMON_WEB_BASE"
 ENV_GATEWAY_BASE = "SECMON_GATEWAY_BASE"

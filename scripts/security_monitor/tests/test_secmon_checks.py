@@ -23,7 +23,7 @@ def fake_request(overrides=None, web_headers=None):
 
     def _req(method, url, json_body=None):
         calls.append((method, url, json_body))
-        if url.startswith(BASES["web"]):
+        if not url.startswith(BASES["api"]):  # HSTS URLs on public hosts
             hdrs = {"strict-transport-security": "max-age=63072000"} if web_headers is None else web_headers
             return Response(200, hdrs)
         path = url[len(BASES["api"]):]
@@ -43,7 +43,7 @@ def test_healthy_site_all_pass_and_limiter_budget_respected():
     results, counted = probes.run_probes(BASES, request=req, tls_days=lambda h: 80.0)
     assert all(r.status == PASS for r in results), [r for r in results if r.status != PASS]
     assert counted < MAX_COUNTED_4XX_PER_RUN
-    assert len([r for r in results if r.name.startswith("tls cert")]) == 3
+    assert len([r for r in results if r.name.startswith("tls cert")]) == 7
     submit = next(c for c in req.calls if c[1].endswith("/playbooks/submit"))
     assert submit[0] == "POST" and submit[2]["recaptcha_token"] == "fake"
 
@@ -85,7 +85,10 @@ def test_any_4xx_accepted_for_github_and_vercel():
 def test_missing_hsts_fails():
     results, _ = probes.run_probes(BASES, request=fake_request(web_headers={}),
                                    tls_days=lambda h: 80.0)
-    assert _by_name(results)["web HSTS header"].status == FAIL
+    hsts = [r for r in results if r.name.startswith("HSTS ")]
+    assert {r.name for r in hsts} >= {"HSTS conductai.ai", "HSTS app.conductai.ai",
+                                      "HSTS api.conductai.ai", "HSTS gateway.conductai.ai"}
+    assert all(r.status == FAIL for r in hsts)
 
 
 def test_tls_expiry_and_handshake_failure():
