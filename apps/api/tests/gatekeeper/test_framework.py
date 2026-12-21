@@ -5,12 +5,13 @@ from datetime import datetime, timezone
 import fakeredis
 import httpx
 import pytest
+from fastapi import FastAPI, HTTPException
+
 from app.core.config import settings
 from app.modules.gatekeeper import runner
 from app.modules.gatekeeper.metrics import http_counts
 from app.modules.gatekeeper.registry import RegisteredRule
 from app.modules.gatekeeper.types import Finding
-from fastapi import FastAPI, HTTPException
 
 NOW = datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc)
 
