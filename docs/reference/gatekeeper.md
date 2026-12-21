@@ -174,3 +174,16 @@ Data sources:
 
 Not implemented: an MX-record check (`no_mx`). dnspython is only a transitive
 dependency, not declared in `requirements.txt`, so the rule is skipped.
+
+## signup.no_mx: domains that cannot receive email
+
+`rules/signup_mx.py` looks up each email domain seen in new signups during
+the last hour (big providers excluded, at most 20 lookups per pass, 2 s
+each). A domain with no MX record and no A/AAAA record (no implicit MX,
+RFC 5321 §5.1) cannot receive the verification email, so a signup from it
+means the flow was bypassed or automated: warning, critical at 3 signups.
+DNS timeouts or resolver errors count as unknown and never alert. Verdicts
+are cached in Redis (`gatekeeper:mx:<domain>`) for 24h. This proves only
+that the domain can receive mail, not that a particular mailbox exists or
+belongs to a real person; the emailed link plus the Turnstile check cover
+that.

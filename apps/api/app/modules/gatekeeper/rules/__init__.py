@@ -1,11 +1,14 @@
 """Gatekeeper rule modules. Import each module here so it registers.
 
-Phase 1: signup.py, usage.py, errors.py. Phase 2: auth.py.
-Phase 3: baseline-driven rules (see ../baseline.py).
+Phase 1: signup.py, signup_mx.py, usage.py, errors.py.
+Phase 2: auth_http.py, auth_db.py. Phase 3: anomaly.py (see ../baseline.py).
 """
-from app.modules.gatekeeper.rules import anomaly  # noqa: F401 - Phase 3
-from app.modules.gatekeeper.rules import (  # noqa: F401 - Phase 2 auth.*
+from app.modules.gatekeeper.rules import (  # noqa: F401 - registers rules
+    anomaly,
     auth_db,
     auth_http,
+    errors,
+    signup,
+    signup_mx,
+    usage,
 )
-from app.modules.gatekeeper.rules import errors, signup, usage  # noqa: F401 - Phase 1
