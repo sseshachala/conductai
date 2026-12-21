@@ -10,7 +10,7 @@ The three routers exported here:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -33,8 +33,12 @@ async def oauth_metadata() -> dict:
 @router.post("/register")
 def dcr_register(
     body: _dcr.RegisterRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
+    from app.core import anon_limit
+    from app.core.anon_limit_constants import DCR_REGISTER_PER_HOUR
+    anon_limit.enforce("oauth_register", request, DCR_REGISTER_PER_HOUR)
     return _dcr.register_client(body, db, created_by_clerk_user_id=None)
 
 

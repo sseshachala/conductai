@@ -86,7 +86,8 @@ def _client_ip_from(request: Request) -> str | None:
     """
     trusted = _trusted_cidrs()
     if not trusted:
-        return request.client.host if request.client else None
+        from app.core.client_ip import peer_ip
+        return peer_ip(request)
     cf_ip = _cf_connecting_ip(request, trusted)
     if cf_ip:
         return cf_ip

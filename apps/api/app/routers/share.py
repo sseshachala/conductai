@@ -83,6 +83,9 @@ def create_share_link(
 
 @router.get("/{token}")
 def resolve_share(token: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.core.anon_limit_constants import SHARE_TOKEN_MAX_LEN
+    if len(token) > SHARE_TOKEN_MAX_LEN:
+        raise HTTPException(status_code=404, detail="Share link not found or expired")
     raw = _redis().get(f"share:{token}")
     if not raw:
         raise HTTPException(status_code=404, detail="Share link not found or expired")

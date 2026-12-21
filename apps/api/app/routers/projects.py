@@ -11,7 +11,7 @@ from typing import Annotated
 import structlog
 log = structlog.get_logger(__name__)
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -38,10 +38,15 @@ from app.routers.projects_members import (  # noqa: E402,F401
 @router.post("/admin/approve", status_code=200)
 def admin_approve(
     body: dict,
+    request: Request,
     x_admin_secret: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
 ):
-    if not settings.admin_secret or not hmac.compare_digest(x_admin_secret or "", settings.admin_secret):
+    from app.core import anon_limit
+    from app.core.anon_limit_constants import ADMIN_APPROVE_PER_HOUR, ADMIN_SECRET_MIN_LEN
+    anon_limit.enforce("admin_approve", request, ADMIN_APPROVE_PER_HOUR)
+    secret = settings.admin_secret or ""
+    if len(secret) < ADMIN_SECRET_MIN_LEN or not hmac.compare_digest(x_admin_secret or "", secret):
         raise HTTPException(status_code=403, detail="Invalid admin secret")
 
     owner_id = body.get("owner_id")

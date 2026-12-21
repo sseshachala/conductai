@@ -57,7 +57,7 @@ ALLOWLIST = {
     "modules/auth/oauth/router.py::oauth_metadata",  # RFC 8414 server metadata
     "modules/guard/routers/audit_keys.py::conduct_audit_keys",  # public verification keys only; auditors must fetch them independent of the audited workspace
     # OAuth 2.1 + DCR - public by spec.
-    "modules/auth/oauth/router.py::dcr_register",  # RFC 7591 dynamic client registration
+    "modules/auth/oauth/router.py::dcr_register",  # RFC 7591 dynamic client registration; per-IP hourly cap, bounded redirect URIs
     "modules/auth/oauth/router.py::authorize",  # browser round-trip; verifies Clerk JWT internally
     "modules/auth/oauth/router.py::authorize_confirm",  # browser round-trip; verifies Clerk JWT internally
     "modules/auth/oauth/router.py::oauth_token",  # PKCE / refresh / RFC 8693 grants
@@ -103,7 +103,7 @@ ALLOWLIST = {
     "modules/guard/routers/trial.py::provision_trial",  # public signup: IP rate-limit (5/hr) + email idempotency
     "modules/guard/routers/trial.py::redeem_trial",  # single-use challenge token in body matched against Redis
     "modules/guard/routers/trial.py::verify_human",  # challenge token + Cloudflare Turnstile siteverify; IP throttle; kill switch
-    "modules/telemetry/routes.py::ingest_event",  # Authorization or X-Workspace-Id header alternative auth
+    "modules/telemetry/routes.py::ingest_event",  # Bearer member token required; X-Workspace-Id only narrows the lookup; context size-capped
     "modules/auth/cli_token.py::refresh_cli_token",  # refresh_token in body (RFC-style rotation)
     "routers/webhooks.py::clerk_webhook",  # webhook signature
     "routers/webhooks.py::github_webhook",  # X-Hub-Signature-256 HMAC vs platform secret, fail-closed
@@ -112,11 +112,10 @@ ALLOWLIST = {
     "routers/webhooks_inbound.py::vercel_webhook",  # x-vercel-signature HMAC, fail-closed
     "routers/webhooks_slack.py::slack_interactions",  # Slack signing-secret verification (platform or workspace)
     "routers/credentials.py::retrieve_cred",  # X-Cred-Token cond_cred_*
-    "routers/projects.py::admin_approve",  # X-Admin-Secret HMAC
-    "routers/share.py::resolve_share",  # opaque token in URL path
+    "routers/projects.py::admin_approve",  # X-Admin-Secret constant-time compare (secret >= 32 chars); per-IP hourly cap
+    "routers/share.py::resolve_share",  # 128-bit token in URL path, Redis TTL, length-capped
     "routers/playbooks.py::submit_playbook",  # Clerk JWT (X-Workspace-Id honoured only for members) or reCAPTCHA for anonymous (header ignored)
-    # --- Deferred --------------------------------------------------------
-    "modules/guard/routers/spend_budget_check.py::budget_check",  # auth added in follow-up; CLI compat window
+    "modules/guard/routers/spend_budget_check.py::budget_check_endpoint",  # agent token optional for older CLIs (BUDGET_CHECK_REQUIRE_AUTH makes it mandatory); without one only the block decision is returned, no spend figures
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "websocket", "api_route", "api_websocket_route"}
