@@ -56,6 +56,17 @@ TRIAL_DAILY_CAP = int(limit_for(TRIAL_PLAN, LIMIT_TRIAL_DAILY_REQUESTS))
 TRIAL_CAP_WINDOW_HOURS = int(limit_for(TRIAL_PLAN, LIMIT_TRIAL_CAP_WINDOW_HOURS))
 TrialStatus = Literal["active", "expired", "exceeded", "ineligible"]
 
+# A platform-funded key may only ever travel to the vendor's own API host.
+# A workspace-configured upstream (proxy_config LLM_UPSTREAM or a profile
+# upstream_url) is attacker-controllable on a trial workspace, and forwarding
+# the key there hands it over (incident 2026-12-24).
+TRIAL_CUSTOM_UPSTREAM_EVENT = "guard.trial.custom_upstream_refused"
+TRIAL_CUSTOM_UPSTREAM_RULE = "trial-custom-upstream"
+TRIAL_CUSTOM_UPSTREAM_DETAIL = (
+    "trial_custom_upstream: the trial key only works with the provider's own API. "
+    "Remove the custom upstream or add your own key in Settings → Environments."
+)
+
 
 def _redis_client():
     """Same shape as `app.modules.guard.rate_limit._redis_client` — lazy
@@ -189,3 +200,29 @@ def resolve_trial_key(
     check_and_alert_trial_spend(db)
 
     return env_key, "active"
+
+
+def trial_upstream_allowed(provider: str, upstream: str | None) -> bool:
+    """True only when ``upstream`` is exactly the vendor default for ``provider``
+    (https, same host, default port, no path). Anything else is refused so the
+    platform-funded trial key never leaves for a caller-chosen host."""
+    from urllib.parse import urlsplit
+
+    from app.modules.guard.gateway_helpers import VENDOR_DEFAULTS
+
+    default = VENDOR_DEFAULTS.get(provider)
+    if not default or not upstream:
+        return False
+    try:
+        got, want = urlsplit(upstream.strip()), urlsplit(default)
+        port = got.port
+    except ValueError:
+        return False
+    return (
+        got.scheme == "https"
+        and (got.hostname or "").lower() == want.hostname
+        and port in (None, 443)
+        and not got.username and not got.password
+        and got.path.rstrip("/") == ""
+        and not got.query and not got.fragment
+    )
