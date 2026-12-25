@@ -405,6 +405,13 @@ class Settings(BaseSettings):
     gatekeeper_enabled: bool = True
     gatekeeper_interval_seconds: int = 300
     gatekeeper_dedupe_seconds: int = 3600
+    gatekeeper_containment_enabled: bool = True     # auto-pause trials / block domains on critical signup abuse
+    gatekeeper_containment_pause_seconds: int = 86400
+    gatekeeper_alert_emails: str = "hello@conductai.ai"  # comma-separated; empty disables email
+    gatekeeper_email_min_severity: str = "critical"
+    gatekeeper_email_min_interval_seconds: int = 900
+    gatekeeper_incident_quiet_seconds: int = 7200   # Slack thread stays open this long after the last alert
+    gatekeeper_trial_many_ips: int = 20             # distinct client IPs per young workspace per hour
     # Gatekeeper Phase 3 (adaptive baselines, rules/anomaly.py): robust-z
     # thresholds over hour-of-week baselines; see baseline_constants.py.
     gatekeeper_anomaly_score_threshold: float = 4.0

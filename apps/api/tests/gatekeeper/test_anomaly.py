@@ -185,7 +185,7 @@ def test_redis_down_no_findings_no_crash():
     def factory():
         yield db
     s = runner.run_once(factory, redis=Down(), now=NOW, rules=rules, alert=lambda **kw: True)
-    assert s == {"findings": 0, "alerted": 0, "rule_errors": 0}
+    assert s == {"findings": 0, "alerted": 0, "rule_errors": 0, "actions": 0, "emailed": 0}
 
 
 # --- real Postgres: the SQL itself ----------------------------------------
