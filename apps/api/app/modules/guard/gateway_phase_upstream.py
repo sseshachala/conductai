@@ -84,7 +84,19 @@ async def resolve_upstream_credentials(st: GatewayCall) -> JSONResponse | None:
             # #1567 PR 2: trial workspaces with no BYO key fall through to a
             # platform-funded env key, fenced by plan + provider + identity + daily cap.
             # PR 3 fix — trial key resolution off event loop.
-            from app.modules.guard.trial_upstream import resolve_trial_key
+            from app.modules.guard.trial_upstream import (
+                TRIAL_CUSTOM_UPSTREAM_DETAIL,
+                TRIAL_CUSTOM_UPSTREAM_EVENT,
+                TRIAL_CUSTOM_UPSTREAM_RULE,
+                resolve_trial_key,
+                trial_upstream_allowed,
+            )
+            if not trial_upstream_allowed(provider, upstream):
+                # Never fall back to the platform key for a custom upstream:
+                # the request would carry our key to a caller-chosen host.
+                log.warning(TRIAL_CUSTOM_UPSTREAM_EVENT, workspace_id=str(workspace_id), provider=provider)
+                record_failure(st, 403, "trial_custom_upstream", rule_id=TRIAL_CUSTOM_UPSTREAM_RULE)
+                return _fail_closed(403, TRIAL_CUSTOM_UPSTREAM_DETAIL)
             _aid = st.agent_identity_str
             def _resolve_trial_key_owned():
                 from app.core.database import SessionLocal as _SL
