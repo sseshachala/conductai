@@ -30,7 +30,6 @@ import structlog
 
 from app.core.config import settings
 
-
 log = structlog.get_logger(__name__)
 
 
@@ -72,3 +71,29 @@ def post_platform_alert(
     except Exception as exc:  # noqa: BLE001
         log.warning("platform.alert_slack_failed", surface=surface, err=str(exc))
         return False
+
+
+def post_platform_alert_ts(
+    *,
+    surface: str,
+    text: str,
+    thread_ts: str | None = None,
+    broadcast: bool = False,
+) -> str | None:
+    """Like ``post_platform_alert`` but returns the message ts (None when not
+    sent), and can reply in a thread so one incident stays in one thread."""
+    token = settings.slack_bot_token
+    channel = settings.conduct_internal_alert_slack_channel
+    if not token or not channel:
+        log.info("platform.alert_would_fire", surface=surface,
+                 note="SLACK_BOT_TOKEN or CONDUCT_INTERNAL_ALERT_SLACK_CHANNEL not set — log only")
+        return None
+    try:
+        from app.runtime.integrations.slack import post_message
+        out = post_message(token=token, channel=channel, text=text,
+                           thread_ts=thread_ts, reply_broadcast=broadcast)
+        log.info("platform.alert_sent", surface=surface, threaded=bool(thread_ts))
+        return str(out.get("ts") or "") or None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("platform.alert_slack_failed", surface=surface, err=str(exc))
+        return None

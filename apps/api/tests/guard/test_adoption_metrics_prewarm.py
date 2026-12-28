@@ -67,8 +67,14 @@ def test_job_populates_cache_for_each_window_with_ttl_above_interval(fake, stub_
 
 def test_only_workspaces_with_recent_events_are_active(db):  # noqa: F811
     from app.modules.guard import adoption_metrics_prewarm as job
-    _ev(db, days_ago=1)                          # WS active
-    _ev(db, ws=OTHER, days_ago=30)               # OTHER inactive (older than 7 days)
+    # _ev dates from the fixed AS_OF; active_workspaces looks back from the real
+    # clock, so shift both events to be relative to now.
+    from datetime import datetime, timezone
+
+    from tests.guard.test_adoption_metrics import AS_OF
+    shift = (datetime.now(timezone.utc) - AS_OF).total_seconds() / 86400
+    _ev(db, days_ago=1 - shift)                  # WS active (1 day ago)
+    _ev(db, ws=OTHER, days_ago=30 - shift)       # OTHER inactive (older than 7 days)
     assert job.active_workspaces(db) == [str(WS)]
 
 

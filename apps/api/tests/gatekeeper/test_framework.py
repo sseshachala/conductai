@@ -39,7 +39,7 @@ def test_failing_rule_does_not_stop_others_and_alerts_once():
     rules = [_rule("boom", exc=RuntimeError("x")), _rule("ok", [_f("ok")])]
     s1 = runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: sent.append(kw) or True)
     s2 = runner.run_once(_db, redis=r, now=NOW, rules=rules, alert=lambda **kw: sent.append(kw) or True)
-    assert s1 == {"findings": 1, "alerted": 1, "rule_errors": 1}
+    assert s1 == {"findings": 1, "alerted": 1, "rule_errors": 1, "actions": 0, "emailed": 0}
     assert s2["alerted"] == 0 and len(sent) == 1
     assert "title ok" in sent[0]["text"] and sent[0]["surface"] == "gatekeeper"
 

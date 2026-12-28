@@ -30,9 +30,14 @@ def _ensure_in_channel(token: str, channel: str) -> None:
         pass
 
 
-def post_message(token: str, channel: str, text: str, blocks: list | None = None) -> dict:
+def post_message(token: str, channel: str, text: str, blocks: list | None = None,
+                 thread_ts: str | None = None, reply_broadcast: bool = False) -> dict:
     _ensure_in_channel(token, channel)
     payload: dict = {"channel": channel, "text": text}
+    if thread_ts:
+        payload["thread_ts"] = thread_ts
+        if reply_broadcast:
+            payload["reply_broadcast"] = True
     if blocks:
         payload["blocks"] = blocks
         # Block Kit messages own their CTA — never let Slack duplicate one of

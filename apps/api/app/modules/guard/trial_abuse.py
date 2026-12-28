@@ -6,7 +6,11 @@ from app.modules.guard import trial_abuse_constants as C
 
 
 def trial_enabled() -> bool:
-    return bool(settings.guard_trial_enabled)
+    """False when ops paused trials (env) or the gatekeeper auto-paused them (Redis)."""
+    if not settings.guard_trial_enabled:
+        return False
+    from app.modules.gatekeeper.containment import trials_paused
+    return not trials_paused()
 
 
 def _extra_domains() -> set[str]:
@@ -26,6 +30,7 @@ def domain_blocked(email: str) -> bool:
     domain = email_domain(email)
     if not domain:
         return False
-    blocked = C.DISPOSABLE_EMAIL_DOMAINS | _extra_domains()
+    from app.modules.gatekeeper.containment import blocked_domains
+    blocked = C.DISPOSABLE_EMAIL_DOMAINS | _extra_domains() | blocked_domains()
     parts = domain.split(".")
     return any(".".join(parts[i:]) in blocked for i in range(len(parts) - 1))
