@@ -5,7 +5,7 @@
 // operation is not certified" before the round-trip. Stale mirror =
 // less-helpful UI, never a bad profile in the DB.
 
-export const CATALOG_VERSION = "2026.10.02.v2-litellm-1.99-streaming"
+export const CATALOG_VERSION = "2026.12.29.v2-bedrock-messages"
 
 export type Operation =
   | "anthropic_messages"
@@ -34,6 +34,7 @@ export type Integration =
 // preserves the vendor's protocol contract end-to-end, no SDK translation.
 const _NATIVE_HTTP: Record<string, Operation[]> = {
   anthropic: ["anthropic_messages", "anthropic_count_tokens"],
+  bedrock: ["anthropic_messages"],
   openai: ["openai_chat_completions", "openai_responses"],
 }
 

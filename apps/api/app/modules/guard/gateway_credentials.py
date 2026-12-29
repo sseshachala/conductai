@@ -2,12 +2,47 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.credentials import get_vault_credential
+from app.core.credentials import get_credential, get_vault_credential
 from app.models.environment import Environment
+from app.modules.guard.bedrock_constants import ACCESS_KEY, SECRET_KEY, SESSION_TOKEN
+
+if TYPE_CHECKING:
+    from botocore.credentials import Credentials
+
+
+def resolve_bedrock_credentials(
+    db: Session, workspace_id: str, credential_ref: str
+) -> Credentials | None:
+    """Resolve a single Vault handle. Never use a service alias or a server role."""
+    from botocore.credentials import Credentials
+
+    from app.modules.guard.gateway_config import parse_credential_ref
+
+    env_id, handle = parse_credential_ref(credential_ref)
+    values = get_credential(db, workspace_id, handle, environment_id=str(env_id))
+    access, secret, token = (
+        values.get(ACCESS_KEY),
+        values.get(SECRET_KEY),
+        values.get(SESSION_TOKEN),
+    )
+    fields = (access, secret) if token is None else (access, secret, token)
+    if any(
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isprintable()
+        or not value
+        or " " in value
+        for value in fields
+    ):
+        return None
+    if isinstance(access, str) and access.startswith("ASIA") and not token:
+        return None
+    return Credentials(access, secret, token)
 
 
 # Canonical vault key names per gateway integration. The passthrough

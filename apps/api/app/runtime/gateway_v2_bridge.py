@@ -24,10 +24,12 @@ against a LiteLLM target returns 501 (see the guard in
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Callable
 
 from sqlalchemy.orm import Session
 
+from app.modules.guard.bedrock_constants import BEDROCK
 from app.modules.guard.gateway_config import (
     GatewayProfileV2,
     HTTPPassthroughTarget,
@@ -36,9 +38,13 @@ from app.modules.guard.gateway_config import (
     Operation,
 )
 from app.modules.guard.gateway_credentials import (
+    resolve_bedrock_credentials,
     resolve_gateway_key,
     resolve_vendor_key,
 )
+
+if TYPE_CHECKING:
+    from botocore.credentials import Credentials
 
 
 # Integrations whose targets need a second (upstream vendor) API key
@@ -104,6 +110,26 @@ class CredentialsUnavailable(RuntimeError):
         )
 
 
+@dataclass(repr=False)
+class ResolvedVaultKeys:
+    """Keep AWS signing material out of every API-key lookup, even for shared refs."""
+
+    keys: dict[str, str] = field(default_factory=dict)
+    signing: dict[str, Credentials] = field(default_factory=dict)
+
+    def __call__(self, credential_ref: str) -> str:
+        key = self.keys.get(credential_ref)
+        if not key:
+            raise CredentialsUnavailable("<unknown>", credential_ref)
+        return key
+
+    def bedrock(self, target: NativeHTTPTarget) -> Credentials:
+        credentials = self.signing.get(target.credential_ref)
+        if credentials is None:
+            raise CredentialsUnavailable(target.id, target.credential_ref)
+        return credentials
+
+
 def build_credential_resolver(
     db: Session,
     *,
@@ -111,7 +137,7 @@ def build_credential_resolver(
     environment_id: str | None,
     provider: str,
     profile: GatewayProfileV2,
-) -> Callable[[str], str]:
+) -> ResolvedVaultKeys:
     """Pre-resolve every target's credential while the DB session is
     open. Return a pure callable the coordinator can use per attempt.
 
@@ -131,8 +157,14 @@ def build_credential_resolver(
     every target's key ready, because a partial resolution means a
     fallback attempt could silently degrade to an unavailable route.
     """
-    resolved: dict[str, str] = {}
+    resolved = ResolvedVaultKeys()
     for target in profile.targets:
+        if isinstance(target, NativeHTTPTarget) and target.provider == BEDROCK:
+            signing = resolve_bedrock_credentials(db, workspace_id, target.credential_ref)
+            if signing is None:
+                raise CredentialsUnavailable(target.id, target.credential_ref)
+            resolved.signing[target.credential_ref] = signing
+            continue
         if not isinstance(
             target,
             (NativeHTTPTarget, LiteLLMSDKTarget, HTTPPassthroughTarget),
@@ -159,19 +191,9 @@ def build_credential_resolver(
         )
         if not key:
             raise CredentialsUnavailable(target.id, target.credential_ref)
-        resolved[target.credential_ref] = key
+        resolved.keys[target.credential_ref] = key
 
-    def _resolver(credential_ref: str) -> str:
-        key = resolved.get(credential_ref)
-        if not key:
-            # Should never fire in practice — build_credential_resolver
-            # already refused to return if any target's key was missing.
-            # Belt-and-braces so a coordinator bug can't surface as a
-            # silent empty api_key to LiteLLM.
-            raise CredentialsUnavailable("<unknown>", credential_ref)
-        return key
-
-    return _resolver
+    return resolved
 
 
 def build_vendor_credential_resolver(

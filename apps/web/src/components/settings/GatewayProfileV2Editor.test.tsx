@@ -35,6 +35,64 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it("saves a native Bedrock target only with its own vault handle, model and region", async () => {
+  mocks.credentials.mockResolvedValue([{ handle: "anthropic" }, { handle: "bedrock" }])
+  renderEditor()
+  const provider = await screen.findByRole("combobox", { name: /^Provider/ })
+  fireEvent.change(provider, { target: { value: "bedrock" } })
+  const save = screen.getByRole("button", { name: "Save working copy" })
+  expect(save).toBeDisabled()
+  const model = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  fireEvent.change(screen.getByRole("textbox", { name: /^Model/ }), { target: { value: model } })
+  const environment = screen.getByRole("combobox", { name: /^Credential vault/ })
+  fireEvent.change(environment, { target: { value: "bbbbbbbb-0000-4000-8000-000000000001" } })
+  const handle = await screen.findByRole("combobox", { name: /^Credential handle/ })
+  expect(handle).toHaveValue("")
+  fireEvent.change(handle, { target: { value: "bedrock" } })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByRole("textbox", { name: /^AWS region/ }), { target: { value: "us-east-1" } })
+  fireEvent.click(save)
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(mocks.fetch, "workspace", "profile",
+    expect.objectContaining({
+      accepts: ["anthropic_messages"],
+      targets: [{
+        id: "primary", transport: "native_http", provider: "bedrock", model,
+        credential_ref: "vault://bbbbbbbb-0000-4000-8000-000000000001/bedrock",
+        provider_options: { region: "us-east-1" },
+      }],
+    })))
+})
+
+it.each([200, 503])("does not require workspace tier settings for Bedrock (%s)", async status => {
+  mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ tier_map: {} }), { status }))
+  renderEditor()
+  const banner = status === 200 ? "No providers configured" : "LLM Model Primitives unreachable"
+  await screen.findByText(banner)
+  fireEvent.change(screen.getByRole("combobox", { name: /^Provider/ }), { target: { value: "bedrock" } })
+  expect(screen.queryByText(banner)).toBeNull()
+  expect(screen.getByRole("textbox", { name: /^AWS region/ })).toBeEnabled()
+})
+
+it("restores a saved Bedrock model and clears its settings on a provider change", async () => {
+  const existing = profile()
+  const model = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  existing.working_copy = {
+    ...existing.working_copy,
+    targets: [{
+      id: "primary", transport: "native_http",
+      provider: "bedrock", model, provider_options: { region: "us-west-2" },
+      credential_ref: "vault://bbbbbbbb-0000-4000-8000-000000000001/bedrock",
+    }],
+  }
+  renderEditor(existing)
+  expect(screen.getByRole("textbox", { name: /^Model/ })).toHaveValue(model)
+  expect(screen.getByRole("textbox", { name: /^AWS region/ })).toHaveValue("us-west-2")
+  await screen.findByRole("option", { name: "anthropic" })
+  fireEvent.change(screen.getByRole("combobox", { name: /^Provider/ }), { target: { value: "anthropic" } })
+  expect(screen.queryByRole("textbox", { name: /^AWS region/ })).toBeNull()
+  expect(screen.getByRole("button", { name: "Save working copy" })).toBeDisabled()
+})
+
 it("flags the missing alias next to the field and prevents invalid saves", () => {
   renderEditor(profile(""))
   const alias = screen.getByRole("textbox", { name: "Alias" })

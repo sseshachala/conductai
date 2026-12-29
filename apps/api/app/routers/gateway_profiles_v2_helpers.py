@@ -85,8 +85,11 @@ def _verify_credentials_exist(
     from app.core.credentials import get_vault_credential
     from app.models.environment import Environment
     from app.models.integration import Integration
+    from app.modules.guard.bedrock_constants import BEDROCK
+    from app.modules.guard.gateway_credentials import resolve_bedrock_credentials
     from app.modules.guard.gateway_config import (
         HTTPPassthroughTarget as _HTTPPassthroughTarget,
+        NativeHTTPTarget,
         parse_credential_ref,
     )
 
@@ -136,6 +139,17 @@ def _verify_credentials_exist(
                     f"in Settings → Vault before publishing"
                 ),
             )
+
+        if isinstance(target, NativeHTTPTarget) and target.provider == BEDROCK:
+            if resolve_bedrock_credentials(db, workspace_id, target.credential_ref) is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"target {target.id!r} requires BEDROCK_ACCESS_KEY_ID and "
+                        "BEDROCK_SECRET_ACCESS_KEY in Vault. Include BEDROCK_SESSION_TOKEN "
+                        "for temporary credentials."
+                    ),
+                )
 
         # Two-key contract enforcement (Helicone).
         if isinstance(target, _HTTPPassthroughTarget):

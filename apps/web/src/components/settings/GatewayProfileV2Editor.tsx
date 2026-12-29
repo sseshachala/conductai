@@ -15,12 +15,8 @@ import { TargetRow } from "./gateway-profile-v2-editor/TargetRow"
 // target list with add/remove/reorder), and saves the draft through the
 // Gateway Profile v2 API.
 
-// LLM Model Primitives is the single source of truth for the model
-// catalog. No hardcoded fallback — if the fetch fails the editor
-// surfaces the error and the dropdown stays empty until the operator
-// fixes primitives. Preserves the "one source of truth" invariant even
-// when the API is down (better a visible empty state than a stale
-// hardcoded list that lies about which models the workspace approved).
+// Model dropdowns use the workspace catalog. Account-specific Bedrock
+// profile IDs and passthrough models are entered directly on the target.
 
 export default function GatewayProfileV2Editor({
   workspaceId, profile, envs, isAdmin, onSaved, mode = "edit",
@@ -50,6 +46,9 @@ export default function GatewayProfileV2Editor({
   const [primitivesLoading, setPrimitivesLoading] = useState(true)
   const [primitivesError, setPrimitivesError] = useState("")
   const providerKeys = useMemo(() => Object.keys(tierMap).sort(), [tierMap])
+  const needsPrimitives = state.targets.some(t =>
+    t.transport !== "http_passthrough" && !(t.transport === "native_http" && t.provider === "bedrock"),
+  )
 
   useEffect(() => {
     setState(stateFromProfile(profile))
@@ -106,6 +105,10 @@ export default function GatewayProfileV2Editor({
         issues.push("provider is required")
       }
       if (!t.model.trim()) issues.push("model is required")
+      if (t.transport === "native_http" && t.provider === "bedrock" &&
+          (typeof t.provider_options?.region !== "string" || !t.provider_options.region.trim())) {
+        issues.push("enter the AWS region")
+      }
       if (!t.credential_env_id) issues.push("pick a credential vault")
       if (!t.credential_handle) issues.push("pick a credential handle")
       return { index: i, targetId: t.id || `#${i + 1}`, issues }
@@ -249,24 +252,22 @@ export default function GatewayProfileV2Editor({
         </div>
       </div>
 
-      {primitivesError && (
+      {needsPrimitives && primitivesError && (
         <div className="sbadge err" style={{ display: "block", height: "auto", padding: "10px 12px", borderRadius: 8, whiteSpace: "normal" }}>
           <strong>LLM Model Primitives unreachable</strong>
           <div style={{ fontSize: 12, fontWeight: 400, marginTop: 4 }}>
-            {primitivesError}. Provider + Model dropdowns are empty until
-            this loads. Fix under Settings → LLM Model Primitives, then
-            reload this page.
+            {primitivesError}. Workspace model lists are unavailable.
+            Check Settings → LLM Model Primitives, then reload this page.
           </div>
         </div>
       )}
 
-      {!primitivesLoading && !primitivesError && providerKeys.length === 0 && (
+      {needsPrimitives && !primitivesLoading && !primitivesError && providerKeys.length === 0 && (
         <div className="sbadge warn" style={{ display: "block", height: "auto", padding: "10px 12px", borderRadius: 8, whiteSpace: "normal" }}>
           <strong>No providers configured</strong>
           <div style={{ fontSize: 12, fontWeight: 400, marginTop: 4 }}>
-            The workspace's LLM Model Primitives has no providers. Add
-            at least one under Settings → LLM Model Primitives before
-            saving this profile.
+            Add providers under Settings → LLM Model Primitives for targets
+            that use the workspace model list.
           </div>
         </div>
       )}

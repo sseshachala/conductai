@@ -141,7 +141,7 @@ class Settings(BaseSettings):
 
     # Sentry — leave blank to disable
     sentry_dsn: str = ""
-    app_version: str = "1.0.0"
+    app_version: str = "1.1.0"
 
     # Platform operators — Clerk user IDs that can access cross-tenant ops
     # endpoints (e.g. /guard/trial/ops). Comma-separated. Empty = nobody,

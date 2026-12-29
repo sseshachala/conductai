@@ -18,7 +18,11 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-_PROVIDERS = {"google": {"gemini", "vertex_ai-language-models"}}
+_PROVIDERS = {
+    # LiteLLM indexes Claude inference profiles by this AWS channel.
+    "bedrock": {"bedrock_converse"},
+    "google": {"gemini", "vertex_ai-language-models"},
+}
 _PER_1M = Decimal(1_000_000)
 
 

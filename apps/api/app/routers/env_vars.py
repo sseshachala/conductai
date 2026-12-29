@@ -37,6 +37,7 @@ from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
 from app.core.integration_writer import conditional_delete, conditional_update
 from app.models.integration import Integration
+from app.modules.guard.bedrock_constants import ACCESS_KEY, BEDROCK, SECRET_KEY, SESSION_TOKEN
 from app.routers.env_vars_helpers import verify_env_ownership
 from app.routers.env_vars_references import reference_report as _reference_report
 
@@ -70,6 +71,10 @@ _ENV_VAR_MAP: dict[str, tuple[str, str]] = {
     # certified as an HTTP passthrough. Perplexity is a legacy entry from
     # the pre-catalog era.
     "ANTHROPIC_API_KEY":  ("anthropic",    "api_key"),
+    # A dedicated handle avoids reassigning existing general-purpose AWS variables.
+    "BEDROCK_ACCESS_KEY_ID": (BEDROCK, ACCESS_KEY),
+    "BEDROCK_SECRET_ACCESS_KEY": (BEDROCK, SECRET_KEY),
+    "BEDROCK_SESSION_TOKEN": (BEDROCK, SESSION_TOKEN),
     "OPENAI_API_KEY":     ("openai",       "api_key"),
     "OPENROUTER_API_KEY": ("openrouter",   "api_key"),
     "PERPLEXITY_API_KEY": ("perplexity",   "api_key"),

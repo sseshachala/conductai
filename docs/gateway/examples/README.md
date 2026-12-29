@@ -21,6 +21,7 @@ conduct import --gateway-config docs/gateway/examples/claude-sonnet.json
 | File | Transport | Provider / Integration | Notes |
 |---|---|---|---|
 | `claude-sonnet.json` | `native_http` | anthropic / claude-sonnet-4-6 | single target |
+| [bedrock-claude.json](bedrock-claude.json) | `native_http` | Amazon Bedrock / Claude Haiku 4.5 | [Configure the Vault signing fields and AWS region](../use-cases.md#claude-messages-on-amazon-bedrock) |
 | `claude-fallback.json` | `native_http` | anthropic (Sonnet → Haiku) | same-vendor fallback |
 | `gpt-4o.json` | `native_http` | openai / gpt-4o | single target, both accepts |
 | `litellm-anthropic.json` | `litellm_sdk` | anthropic | Messages and Chat, including streaming |

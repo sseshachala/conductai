@@ -32,9 +32,10 @@ export function TargetRow({
     return modelsFromTierMap(tierMap[provider])
   }
   const modelsForCurrent = modelsForProvider(target.provider)
-  // Provider list = keys the workspace declared in primitives.
-  // Sorted for stable render. Empty state handled in the render below.
-  const providers = Object.keys(tierMap).sort()
+  // Bedrock model and inference profile IDs are specific to the AWS account.
+  const isBedrock = target.transport === "native_http" && target.provider === "bedrock"
+  const providers = Object.keys(tierMap).filter(p => p !== "bedrock").sort()
+  if (target.transport === "native_http") providers.push("bedrock")
   return (
     <div className="card grid grid-cols-1 items-end gap-2.5 sm:grid-cols-2 xl:grid-cols-[auto_repeat(4,minmax(0,1fr))_auto]" style={{ padding: 12 }}>
       <div className="flex items-center gap-1 sm:col-span-2 xl:col-span-1 xl:flex-col">
@@ -53,10 +54,13 @@ export function TargetRow({
 
       <FieldLabel
         label="Transport"
-        hint="Native HTTPS connects directly to Anthropic or OpenAI. LiteLLM SDK translates between supported provider protocols. HTTPS Passthrough connects to an external gateway."
+        hint="Native HTTPS connects directly to Anthropic, Amazon Bedrock or OpenAI. LiteLLM SDK translates between supported provider protocols. HTTPS Passthrough connects to an external gateway."
       >
         <select value={target.transport} disabled={!isAdmin}
-          onChange={e => onChange({ transport: e.target.value as Transport })}
+          onChange={e => onChange({
+            transport: e.target.value as Transport,
+            ...(isBedrock ? { provider: "anthropic", model: "", provider_options: undefined, credential_handle: "" } : {}),
+          })}
           style={inputStyle}>
           <option value="native_http">Native HTTPS (recommended)</option>
           <option value="litellm_sdk">LiteLLM SDK</option>
@@ -81,7 +85,7 @@ export function TargetRow({
           </select>
         </FieldLabel>
       ) : (
-        <FieldLabel label="Provider" hint="Upstream provider — sourced from workspace LLM Model Primitives. Add providers under Settings → LLM Model Primitives. Only anthropic + openai + LiteLLM-compat (perplexity/together) are catalog-certified for native_http / litellm_sdk today; others surface a publish-time capability error.">
+        <FieldLabel label="Provider" hint="Choose Amazon Bedrock for Claude Messages, or a provider from Settings → LLM Model Primitives.">
           <select value={target.provider} disabled={!isAdmin || providers.length === 0}
             onChange={e => {
               const provider = e.target.value
@@ -90,12 +94,16 @@ export function TargetRow({
               onChange({
                 provider,
                 model: modelStillValid ? target.model : (models[0]?.id ?? ""),
+                ...(isBedrock || provider === "bedrock" ? { provider_options: undefined, credential_handle: "" } : {}),
               })
             }} style={inputStyle}>
             {providers.length === 0 ? (
               <option value="">— no providers in primitives — configure Settings → LLM Model Primitives —</option>
             ) : null}
-            {providers.map(p => <option key={p} value={p}>{p}</option>)}
+            {providers.length > 0 && !providers.includes(target.provider) && (
+              <option value={target.provider}>{target.provider || "Choose provider"}</option>
+            )}
+            {providers.map(p => <option key={p} value={p}>{p === "bedrock" ? "Amazon Bedrock" : p}</option>)}
           </select>
         </FieldLabel>
       )}
@@ -109,10 +117,17 @@ export function TargetRow({
                 : target.integration === "custom"
                     ? "Model id the request body carries — whatever your proxy expects (e.g. gpt-4o or claude-sonnet-4-6)."
                     : "Upstream model id in the integration's format (OpenRouter: `anthropic/claude-3.5-sonnet`, Portkey: `gpt-4o` or vendor-prefixed via virtual key).")
+            : isBedrock ? "Enter the Claude model ID or cross-region inference profile ID available in your AWS account."
             : "Real upstream model ID the request goes to."
         }
       >
-        {target.transport === "http_passthrough" ? (
+        {isBedrock ? (
+          <input value={target.model} disabled={!isAdmin}
+            title={target.model}
+            placeholder="us.anthropic.claude-haiku-4-5-20251001-v1:0"
+            onChange={e => onChange({ model: e.target.value.trim() })}
+            style={inputStyle} />
+        ) : target.transport === "http_passthrough" ? (
           <input value={target.model} disabled={!isAdmin}
             placeholder={
               target.integration === "azure_openai" ? "gpt-4o-prod-deploy"
@@ -141,7 +156,7 @@ export function TargetRow({
       ) : <div />}
 
       <div className="grid grid-cols-1 gap-2.5 sm:col-span-2 sm:grid-cols-2 xl:col-start-2 xl:col-end-7">
-        <FieldLabel label="Credential vault" hint="Which environment holds the upstream API key.">
+        <FieldLabel label="Credential vault" hint="Choose the environment that holds the upstream credentials.">
           <select value={target.credential_env_id} disabled={!isAdmin}
             onChange={e => {
               const envId = e.target.value
@@ -173,6 +188,19 @@ export function TargetRow({
             </span>
           ) : null}
         </FieldLabel>
+        {isBedrock && (
+          <>
+            <FieldLabel label="AWS region" hint="Commercial region used for signing requests to Bedrock Runtime.">
+              <input value={String(target.provider_options?.region ?? "")}
+                disabled={!isAdmin} placeholder="us-east-1" style={inputStyle}
+                onChange={e => onChange({ provider_options: { region: e.target.value.trim() } })} />
+            </FieldLabel>
+            <p className="text-xs" style={{ color: "var(--text-3)" }}>
+              In Settings → Vault, save BEDROCK_ACCESS_KEY_ID and BEDROCK_SECRET_ACCESS_KEY.
+              Add BEDROCK_SESSION_TOKEN for temporary credentials. Select the <code>bedrock</code> handle.
+            </p>
+          </>
+        )}
       </div>
 
       {/* PR 4 — Portkey needs an upstream selector alongside the

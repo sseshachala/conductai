@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from app.modules.guard.bedrock_constants import BEDROCK
 from app.modules.guard.gateway_config import (
     HTTPPassthroughTarget,
     Integration,
@@ -41,6 +42,7 @@ from app.modules.guard.gateway_config import (
 # but the transports are different: native_http proxies the request body
 # to the vendor with only the credential swapped in.
 _NATIVE_HTTP_CERTIFIED: dict[tuple[str, Operation], list[str] | None] = {
+    (BEDROCK, "anthropic_messages"): None,
     ("anthropic", "anthropic_messages"): None,
     ("anthropic", "anthropic_count_tokens"): None,
     ("openai", "openai_chat_completions"): None,
@@ -117,7 +119,7 @@ _CUSTOM_OPS_BY_PROTOCOL: dict[str, set[Operation]] = {
 }
 
 
-CATALOG_VERSION = "2026.10.02.v2-litellm-1.99-streaming"
+CATALOG_VERSION = "2026.12.29.v2-bedrock-messages"
 
 
 class CapabilityMismatch(Exception):
