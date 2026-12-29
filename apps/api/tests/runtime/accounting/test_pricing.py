@@ -25,6 +25,27 @@ def _svc() -> PricingService:
     return PricingService()
 
 
+def test_bedrock_uses_only_the_matching_aws_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    rates = {
+        "litellm_provider": "bedrock_converse",
+        "input_cost_per_token": 0.000001,
+        "output_cost_per_token": 0.000005,
+    }
+    monkeypatch.setattr("app.runtime.litellm_rates._cost_map", lambda: {model: rates})
+    svc = _svc()
+    result = svc.price_tokens(
+        "bedrock", model, uncached_input_tokens=12, output_tokens=8, strict=True,
+    )
+    assert result.completeness is PricingCompleteness.PRICED
+    assert result.microdollars == 52
+    for provider, key in [("bedrock", "unknown"), ("openai", model)]:
+        missing = svc.price_tokens(
+            provider, key, uncached_input_tokens=12, output_tokens=8, strict=True,
+        )
+        assert missing.microdollars is None
+
+
 def test_known_model_returns_priced_rate_card():
     card = _svc().get_rate_card("anthropic", "claude-sonnet-4-6")
     assert card.completeness is PricingCompleteness.PRICED

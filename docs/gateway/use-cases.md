@@ -12,8 +12,8 @@ Native HTTPS, LiteLLM SDK, and external Gateway targets support streaming.
 2. **V2 enabled for your workspace**:
    - `GUARD_GATEWAY_PROFILE_V2=true`
    - Your workspace UUID in `GUARD_GATEWAY_PROFILE_V2_ALLOWLIST`
-3. **Vault credentials** for each provider you'll route to (Anthropic /
-   OpenAI / OpenRouter). Settings → Vault → New credential.
+3. **Vault credentials** for each provider you route to. For Amazon Bedrock,
+   use the [signing fields](#claude-messages-on-amazon-bedrock) in your chosen vault.
 4. **Base URLs** — pick the one matching your SDK:
 
    | SDK you're using | Base URL |
@@ -81,6 +81,7 @@ profile limits. New profiles start unlimited until configured.
 |---|---|---|---|
 | `native_http` | anthropic | anthropic_messages | ✅ |
 | `native_http` | anthropic | anthropic_count_tokens | ❌ (sync only) |
+| `native_http` | bedrock | anthropic_messages | Yes |
 | `native_http` | openai | openai_chat_completions | ✅ |
 | `native_http` | openai | openai_responses | ✅ |
 | `litellm_sdk` | anthropic | anthropic_messages, openai_chat_completions | Yes |
@@ -104,6 +105,46 @@ streaming starts, never after the stream is committed.
 ---
 
 # Use cases
+
+## Claude Messages on Amazon Bedrock
+
+Use this target to send Claude Messages directly to Bedrock Runtime from
+Gateway v2. The caller still uses the Anthropic endpoint and a Conduct
+member token. The gateway signs each attempt with the workspace's AWS
+credentials. Requests use the existing policy, tool checks and audit path.
+
+1. In **Settings → Vault**, choose an environment and save
+   `BEDROCK_ACCESS_KEY_ID` and `BEDROCK_SECRET_ACCESS_KEY`. For a temporary
+   session include `BEDROCK_SESSION_TOKEN`. These fields form one
+   `bedrock` handle. Rotate all three together before expiry. The gateway
+   reads the handle on each request. It never uses a worker role, local
+   AWS profile or Bedrock bearer token for this target.
+2. In **Gateways**, import the [example](examples/bedrock-claude.json)
+   or select **Native HTTPS → Amazon Bedrock**. Select the environment
+   and handle. Enter a commercial AWS region and a Claude model or
+   inference profile ID available there. The example's US profile can
+   route requests to another US region. Use a single target to keep all
+   requests on AWS.
+3. Grant the signing identity `bedrock:InvokeModel` and, for streams,
+   `bedrock:InvokeModelWithResponseStream` for the chosen resource and
+   any required destination models. No list permission is needed. Keep
+   all secrets in Vault. The only provider option is `region`.
+4. Save, publish and send a synthetic prompt through
+   `/gateway/v1/anthropic/v1/messages` with the profile alias as `model`.
+   This calls AWS and incurs inference charges. Try `stream: true` too.
+   Check the audit attempt for `provider_or_integration: bedrock`, the
+   configured model ID and `operation: anthropic_messages`.
+
+Claude receives the native Messages body with the Bedrock version.
+Model selection and streaming mode move to the signed URL. The gateway
+decodes AWS event frames into Messages SSE. An interrupted stream fails
+without a second attempt. Select a model that accepts the requested
+features and sampling options. Token counting, OpenAI operations,
+custom endpoints and model ARNs are outside this target's catalog.
+The target supports client tools with JSON input schemas. The Gateway
+validates the proposed calls before returning a tool batch. Pricing uses
+an exact AWS model ID, including the profile prefix. A missing rate stays
+unpriced in strict accounting.
 
 ## UC1 — Claude Sonnet 4.6, single target, native HTTP
 
@@ -510,7 +551,7 @@ Look for:
 Profiles can only advertise operations supported by every target.
 
 **Providers not in the catalog:**
-- Groq, Cohere, Mistral, Bedrock, and Vertex need a tested catalog entry.
+- Groq, Cohere, Mistral and Vertex need a tested catalog entry.
 
 **Protocol constraints:**
 - Native HTTPS does not translate between Anthropic and OpenAI. Use LiteLLM
@@ -524,7 +565,7 @@ Profiles can only advertise operations supported by every target.
 From `apps/api`, with its requirements installed:
 
 ```bash
-python -m pytest tests/guard/test_gateway_transport_matrix.py tests/guard/test_gateway_native_tool_protocols.py -q
+python -m pytest tests/guard/test_gateway_transport_matrix.py tests/guard/test_gateway_native_tool_protocols.py tests/guard/test_gateway_bedrock.py -q
 ```
 
 These tests run the real pinned LiteLLM SDK with mocked vendor HTTP, without
@@ -532,8 +573,9 @@ provider keys or inference charges. They cover certified transports, streaming,
 token counting, fallback, tool validation, usage shapes, and response cleanup.
 
 **Adding a new provider** is a two-step PR:
-1. Add a row in `capability_catalog.py` (`_LITELLM_SDK_CERTIFIED`
-   for LiteLLM route, `_HTTP_PASSTHROUGH_CERTIFIED` for passthrough).
+1. Add a row in `capability_catalog.py` (`_NATIVE_HTTP_CERTIFIED` for
+   Native HTTPS, `_LITELLM_SDK_CERTIFIED` for LiteLLM or
+   `_HTTP_PASSTHROUGH_CERTIFIED` for passthrough) and update the editor catalog.
 2. If passthrough: add the `IntegrationConfig` in
    `http_passthrough_transport.py::_INTEGRATION_ENDPOINTS`.
 

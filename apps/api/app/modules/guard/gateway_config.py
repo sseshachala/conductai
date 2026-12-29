@@ -28,6 +28,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.guard.bedrock_constants import BEDROCK, BEDROCK_MODEL, bedrock_regions
+
 
 def _reject_private_endpoint(url: str) -> None:
     """Reject endpoints that are not public https (http allowed in dev).
@@ -351,6 +353,23 @@ class NativeHTTPTarget(BaseModel):
     @classmethod
     def validate_credential(cls, value: str) -> str:
         return _validate_credential_ref(value)
+
+    @model_validator(mode="after")
+    def check_bedrock(self) -> NativeHTTPTarget:
+        if self.provider == BEDROCK:
+            region = self.provider_options.get("region")
+            if (
+                set(self.provider_options) != {"region"}
+                or not isinstance(region, str)
+                or region not in bedrock_regions()
+            ):
+                raise ValueError(
+                    "Bedrock requires only a commercial AWS region in provider_options. "
+                    "Store signing credentials in Vault."
+                )
+            if not BEDROCK_MODEL.fullmatch(self.model):
+                raise ValueError("Use a Bedrock Claude model or inference profile ID.")
+        return self
 
 
 class HTTPPassthroughTarget(BaseModel):

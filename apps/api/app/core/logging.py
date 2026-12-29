@@ -46,6 +46,8 @@ def setup_logging() -> None:
         "sqlalchemy.engine",
         "httpx",
         "httpcore",
+        # SigV4 debug diagnostics contain the signed session-token header.
+        "botocore.auth",
         "urllib3",
         "asyncio",
     ):

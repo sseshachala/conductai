@@ -31,6 +31,7 @@ from typing import Any
 import httpx
 import structlog
 
+from app.modules.guard.bedrock_constants import BEDROCK, MESSAGES
 from app.modules.guard.gateway_config import NativeHTTPTarget, Operation
 
 
@@ -143,6 +144,19 @@ class NativeHTTPTransport:
         auth-header shape while the client keeps feature/version
         control.
         """
+        if target.provider == BEDROCK:
+            from app.runtime.bedrock_transport import invoke_bedrock
+
+            if operation != MESSAGES or api_base is not None:
+                raise ValueError("Bedrock supports Messages on the regional endpoint only.")
+            return await invoke_bedrock(
+                client=await self._get_client(),
+                target=target,
+                credentials=credential_resolver.bedrock(target),
+                payload=payload,
+                stream=stream,
+                client_headers=client_headers,
+            )
         if target.provider not in _ENDPOINTS:
             raise ValueError(
                 f"native_http target {target.id!r} uses provider "

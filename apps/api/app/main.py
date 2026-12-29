@@ -115,7 +115,7 @@ if settings.sentry_dsn:
 
 # Hosted environments don't publish the API map (/docs, /redoc, /openapi.json): a 2026-12-20 scan started there.
 _DOCS = {} if settings.api_docs_public else {"docs_url": None, "redoc_url": None, "openapi_url": None}
-app = FastAPI(title="Marshal API", version="0.1.0", **_DOCS)
+app = FastAPI(title="Marshal API", version="0.2.0", **_DOCS)
 
 _STATIC = Path(__file__).parent / "static"
 
